@@ -187,6 +187,8 @@ class EntryInitialization:
             skipped = sum(bool(entry['blocked']) for entry in plan['entries'])
             plan['entries'] = ([] if regroup and skipped else
                                [entry for entry in plan['entries'] if not entry['blocked']])
+            if context['mode'] == 'audio':
+                plan['automatic_vocal_timing'] = True
             plan.pop('signature', None)
             plan['signature'] = _digest(plan)
             return plan, skipped

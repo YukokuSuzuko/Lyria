@@ -30,6 +30,7 @@ Panel {
     onHasStoredRegionsChanged: if (showRoiTools) cropVisible = hasStoredRegions
     property bool roiSelecting: false
     property bool drawingNewRegion: false
+    property int hiddenRepeaterLabels: 0
     property var stableMarkers: []
     property string markersSignature: ""
     property var stableSubtitleRows: []
@@ -43,6 +44,17 @@ Panel {
     property string subtitleCommitCues: ""
     property bool subtitleSnapX: false
     property bool subtitleSnapY: false
+    property string singleDragCueId: ""
+    property real singleDragAnchorX: 0
+    property real singleDragAnchorY: 0
+    property real singleDragBoxX: 0
+    property real singleDragBoxY: 0
+    property real singleDragBoxW: 0
+    property real singleDragBoxH: 0
+    property real singleDragDx: 0
+    property real singleDragDy: 0
+    readonly property var interactiveBoxes: media.interactiveCueBoxes || []
+    readonly property bool useIndependentCueDrag: interactiveBoxes.length > 1 || (interactiveBoxes.length === 1 && (!!interactiveBoxes[0].isSvg || !!interactiveBoxes[0].hasFx))
     property string subtitleSignature: ""
     property string subtitleCueSignature: ""
     property string dismissedLayoutWarning: ""
@@ -58,9 +70,101 @@ Panel {
     readonly property bool showRoiTools: !review && (state.entryMode || "ocr") === "ocr" && !nonVideo
     readonly property bool nonVideo: media.mediaKind === "audio" || media.mediaKind === "virtual"
     readonly property bool hasPicture: !nonVideo && ready && frame > 0 && video.contentRect.width > 0 && video.contentRect.height > 0
+
+    // Shared with the full-width stage. Keep one rendering and sampling path; no
+    // extra QML import/module or packaged resource is needed for the audio view.
+    component AudioWaveStage: Rectangle {
+        id: wave
+        required property var bridge
+        required property var audioMedia
+        property bool rounded: true
+        readonly property real position: Number(audioMedia.positionSeconds || 0)
+        readonly property bool playing: !!audioMedia.playing
+        readonly property int barCount: 48
+        property var amplitudes: []
+        radius: rounded ? 9 : 0
+        gradient: Gradient {
+            GradientStop { position: 0; color: "#151122" }
+            GradientStop { position: 1; color: "#1F1834" }
+        }
+
+        function refresh() {
+            if (!visible || audioMedia.mediaKind !== "audio" || !audioMedia.ready) return
+            amplitudes = bridge && typeof bridge.audioVisualizerBars === "function"
+                       ? bridge.audioVisualizerBars(position, barCount) : []
+            bars.requestPaint()
+        }
+        onPositionChanged: if (!playing) refresh()
+        onPlayingChanged: if (!playing) refresh()
+        onVisibleChanged: if (visible) Qt.callLater(refresh)
+        Component.onCompleted: Qt.callLater(refresh)
+        Connections {
+            target: wave.bridge
+            ignoreUnknownSignals: true
+            function onAudioAnalysisChanged() { if (!wave.playing) wave.refresh() }
+        }
+        Timer {
+            interval: 33; repeat: true
+            running: wave.visible && wave.playing && !!wave.audioMedia.ready && wave.audioMedia.mediaKind === "audio"
+            onTriggered: wave.refresh()
+        }
+        Canvas {
+            id: bars
+            objectName: "audioWaveCanvas"
+            anchors.fill: parent
+            onWidthChanged: requestPaint()
+            onHeightChanged: requestPaint()
+            onPaint: {
+                var c = getContext("2d")
+                c.reset()
+                if (width < 3 || height < 3) return
+                var n = wave.barCount, margin = width * .08, step = (width - 2 * margin) / n
+                var cy = height * .5, lw = Math.max(.6, Math.min(7, step * .48))
+                c.lineWidth = 1; c.strokeStyle = "#5B486E"; c.globalAlpha = .65
+                c.beginPath(); c.moveTo(margin, cy); c.lineTo(width - margin, cy); c.stroke()
+                c.globalAlpha = 1; c.lineCap = "round"
+                // Each segment is mirrored about the zero line. A quiet track stays
+                // flat; the bright central pair marks the current instant.
+                for (var i = 0; i < n; ++i) {
+                    var x = margin + (i + .5) * step
+                    var h = Math.max(.35, Math.min(1, Math.max(0, Number(wave.amplitudes[i]) || 0)) * height * .28)
+                    var center = Math.abs(i + .5 - n / 2) < 1.5
+                    if (center) {
+                        c.lineWidth = lw + 5; c.strokeStyle = "#B58CFF"; c.globalAlpha = .16
+                        c.beginPath(); c.moveTo(x, cy - h); c.lineTo(x, cy + h); c.stroke()
+                    }
+                    c.globalAlpha = center ? 1 : .84; c.lineWidth = lw; c.strokeStyle = center ? "#DECFFE" : "#B58CFF"
+                    c.beginPath(); c.moveTo(x, cy - h); c.lineTo(x, cy + h); c.stroke()
+                }
+            }
+        }
+        Label {
+            objectName: "audioStageTimeBadge"
+            anchors.left: parent.left; anchors.top: parent.top; anchors.margins: 8
+            visible: parent.width > 175 && parent.height > 80
+            textFormat: Text.PlainText
+            readonly property int seconds: Math.max(0, Math.floor(wave.position))
+            text: (wave.playing ? "播放中" : "音频打轴") + "  ·  " + Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0")
+            color: "#D2C1E7"; font.pixelSize: 10; leftPadding: 6; rightPadding: 6; topPadding: 2; bottomPadding: 2
+            background: Rectangle { radius: 4; color: "#30263F" }
+        }
+    }
+
+    readonly property bool hasSubtitleStage: hasPicture || (nonVideo && ready)
+    readonly property rect stagePictureRect: {
+        if (!nonVideo) return video.contentRect
+        if (!ready) return Qt.rect(0, 0, 0, 0)
+        var aspect = media.width > 0 && media.height > 0 ? media.width / media.height : 16 / 9
+        var w = Math.max(0, Math.min(stage.width, stage.height * aspect)), h = w / aspect
+        return Qt.rect((stage.width - w) / 2, (stage.height - h) / 2, w, h)
+    }
+    onStagePictureRectChanged: { cancelSubtitleDrag(); scheduleSubtitlePreviewLayout() }
     onWindowActiveChanged: if (!windowActive) { if (seekMouse.dragging) seekMouse.finish(); cancelSubtitleDrag() }
-    onVisibleChanged: if (!visible) { if (seekMouse.dragging) seekMouse.finish(); cancelSubtitleDrag() }
-    onHasPictureChanged: if (!hasPicture) cancelSubtitleDrag()
+    onVisibleChanged: {
+        if (!visible) { if (seekMouse.dragging) seekMouse.finish(); cancelSubtitleDrag() }
+        else { syncMarkers(); syncSubtitles() }
+    }
+    onHasSubtitleStageChanged: if (!hasSubtitleStage) cancelSubtitleDrag()
     onRoiSelectingChanged: { if (roiSelecting) cancelSubtitleDrag(); else drawingNewRegion = false }
     onSettingsChanged: if (settings.subtitlePreview === false) cancelSubtitleDrag()
     function beginRoiSetup() { if (!ready || !showRoiTools) return; regionSetup.open() }
@@ -69,12 +173,13 @@ Panel {
         if (!keepPreviewLayout) subtitlePreservePreviewLayout = false
         subtitleDragging = false; subtitleCommitPending = false
         subtitleDragX = 0; subtitleDragY = 0; subtitleSnapX = false; subtitleSnapY = false
+        singleDragCueId = ""; singleDragDx = 0; singleDragDy = 0
     }
     function scheduleSubtitlePreviewLayout() { Qt.callLater(layoutSubtitlePreview) }
     function layoutSubtitlePreview() {
         if (subtitleDragging || subtitleCommitPending) return
         var rows = [], keyRows = []
-        var area = video.contentRect, gap = 4
+        var area = panel.stagePictureRect, gap = 4
         for (var n = 0; n < subtitleRepeater.count; ++n) {
             var item = subtitleRepeater.itemAt(n)
             rows.push({top: item.sourceTop, height: item.height})
@@ -148,11 +253,13 @@ Panel {
     }
     function formatTime(seconds) { var n = Math.max(0, Math.floor(seconds)); var h = Math.floor(n / 3600); var m = Math.floor(n / 60) % 60; var s = n % 60; function pad(v) { return (v < 10 ? "0" : "") + v } return (h ? pad(h) + ":" : "") + pad(m) + ":" + pad(s) }
     function syncMarkers() {
+        if (!panel.visible) return
         var values = state.markers || []
         var signature = JSON.stringify(values)
         if (signature !== markersSignature) { markersSignature = signature; stableMarkers = values }
     }
     function syncSubtitles() {
+        if (!panel.visible) return
         var cues = JSON.stringify(media.activeCueIds || [])
         // Repeated lyric text can have identical layout rows in two cues.
         // Identity, not only text/geometry, invalidates a grabbed preview.
@@ -162,7 +269,7 @@ Panel {
         // Keep the exact dragged pixels while the committed layout is built.
         // A different active cue, failure or source must never inherit them.
         if (subtitleCommitPending && signature === "[]" && media.subtitleLayoutPending &&
-                subtitleCommitCues === JSON.stringify(media.activeCueIds || []) && hasPicture) return
+                subtitleCommitCues === JSON.stringify(media.activeCueIds || []) && hasSubtitleStage) return
         var committedLayout = subtitleCommitPending && signature !== "[]"
         if (committedLayout) cancelSubtitleDrag(true)
         // Repeater replacement destroys the grabbed MouseArea without always
@@ -249,13 +356,32 @@ Panel {
                 objectName: "videoPreview"
                 anchors.fill: parent
                 fillMode: VideoOutput.PreserveAspectFit
-                onContentRectChanged: { panel.cancelSubtitleDrag(); panel.scheduleSubtitlePreviewLayout() }
                 Component.onCompleted: panel.controller.attachVideoSink(video.videoSink)
             }
             FrameSurface {
                 anchors.fill: video
                 visible: panel.controller ? panel.controller.softwareRendering : false
                 Component.onCompleted: panel.controller.attachFrameSurface(this)
+            }
+
+            Rectangle {
+                objectName: "virtualSubtitleStage"
+                visible: panel.ready && panel.media.mediaKind === "virtual"
+                x: panel.stagePictureRect.x; y: panel.stagePictureRect.y
+                width: panel.stagePictureRect.width; height: panel.stagePictureRect.height
+                radius: panel.settings.playerRounded !== false ? 9 : 0; color: "#1B1626"
+                Label {
+                    anchors.left: parent.left; anchors.top: parent.top; anchors.margins: 8
+                    color: "#C3B4D4"; font.pixelSize: 10; text: "纯时间轴"
+                }
+            }
+            AudioWaveStage {
+                objectName: "audioWaveStage"
+                bridge: panel.controller; audioMedia: panel.media
+                visible: panel.ready && panel.media.mediaKind === "audio"
+                rounded: panel.settings.playerRounded !== false
+                x: panel.stagePictureRect.x; y: panel.stagePictureRect.y
+                width: panel.stagePictureRect.width; height: panel.stagePictureRect.height
             }
             Canvas {
                 id: cornerMask
@@ -268,7 +394,7 @@ Panel {
                 height: Math.ceil(video.contentRect.y + video.contentRect.height - y) + 1
                 readonly property rect pictureRect: Qt.rect(video.contentRect.x-x, video.contentRect.y-y, video.contentRect.width, video.contentRect.height)
                 onPictureRectChanged: requestPaint()
-                visible: panel.ready && panel.settings.playerRounded !== false && width > 24 && height > 24
+                visible: !panel.nonVideo && panel.ready && panel.settings.playerRounded !== false && width > 24 && height > 24
                 onWidthChanged: requestPaint()
                 onHeightChanged: requestPaint()
                 onVisibleChanged: if (visible) requestPaint()
@@ -283,13 +409,13 @@ Panel {
                 }
             }
             Column {
-                anchors.centerIn: parent; spacing: 8; visible: !panel.ready || panel.nonVideo
+                anchors.centerIn: parent; spacing: 8; visible: !panel.ready
                 Rectangle {
                     width: 52; height: 52; radius: 15; color: Theme.lilacSoft; anchors.horizontalCenter: parent.horizontalCenter
                     Image { anchors.centerIn: parent; width: 25; height: 25; source: "../assets/icons/sub.svg" }
                 }
-                Label { textFormat: Text.PlainText; text: panel.media.mediaKind === "virtual" ? "纯时间轴模式" : panel.media.mediaKind === "audio" ? "音频打轴模式" : "让每一句歌词，落在正确的画面"; color: Theme.label; font.pixelSize: 13; anchors.horizontalCenter: parent.horizontalCenter }
-                Label { textFormat: Text.PlainText; text: panel.nonVideo ? "10 毫秒精度时间轴 · 支持波形与频谱对轴" : panel.media.status || "导入本地音视频即可开始 · 本地处理不上传"; color: Theme.muted; font.pixelSize: 11; anchors.horizontalCenter: parent.horizontalCenter }
+                Label { textFormat: Text.PlainText; text: "让每一句歌词，落在正确的画面"; color: Theme.label; font.pixelSize: 13; anchors.horizontalCenter: parent.horizontalCenter }
+                Label { textFormat: Text.PlainText; text: panel.media.status || "导入本地音视频即可开始 · 本地处理不上传"; color: Theme.muted; font.pixelSize: 11; anchors.horizontalCenter: parent.horizontalCenter }
             }
             OcrRegionOverlay {
                 z: panel.roiSelecting ? 0 : 4
@@ -368,42 +494,68 @@ Panel {
                 anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 12
                 text: (panel.media.playPending ? "定位后播放 · " : "正在定位 ") + "F" + panel.media.requestedFrame; color: "#E8DDF8"; font.pixelSize: 10
             }
-            Label { textFormat: Text.PlainText;
+            AssSubtitleOverlay {
+                id: assSubtitleOverlay
+                objectName: "assSubtitleOverlay"
+                x: panel.stagePictureRect.x + panel.subtitleDragX; y: panel.stagePictureRect.y + panel.subtitleDragY
+                width: panel.stagePictureRect.width; height: panel.stagePictureRect.height
+                readonly property string activeAssScript: panel.controller ? (panel.controller.previewAssText || "") : (panel.media.previewAssText || "")
+                visible: panel.visible && panel.hasSubtitleStage && panel.settings.subtitlePreview !== false && panel.settings.libassPreview !== false && available && !!activeAssScript && !(subtitleRepeater.count > 0 && panel.hiddenRepeaterLabels >= subtitleRepeater.count)
+                enabled: visible
+                renderWidth: Math.max(1, panel.media.width || Math.round(width))
+                renderHeight: Math.max(1, panel.media.height || Math.round(height))
+                scriptText: activeAssScript
+                timestampMs: Math.max(0, Math.round((panel.media.positionSeconds || 0) * 1000))
+            }
+            Label { id: fallbackCaption; textFormat: Text.PlainText;
                 // The stage can contain large letter/pillar boxes. During
                 // asynchronous layout (or its error fallback), keep the text
                 // on the actual picture just like the fully laid-out rows.
-                x: video.contentRect.x + video.contentRect.width * (panel.fallbackStyle.x || .5) - width/2
-                y: video.contentRect.y + video.contentRect.height * (panel.fallbackStyle.y || .9) - (panel.fallbackStyle.alignment === 8 ? 0 : implicitHeight)
-                width: video.contentRect.width * 0.87
+                x: panel.stagePictureRect.x + panel.stagePictureRect.width * (panel.fallbackStyle.x || .5) - width/2 + panel.subtitleDragX
+                y: panel.stagePictureRect.y + panel.stagePictureRect.height * (panel.fallbackStyle.y || .9) - (panel.fallbackStyle.alignment === 8 ? 0 : implicitHeight) + panel.subtitleDragY
+                width: panel.stagePictureRect.width * 0.87
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 text: panel.media.subtitleText || ""
                 objectName: "subtitleFallback"
-                visible: panel.hasPicture && panel.settings.subtitlePreview !== false && !!panel.media.subtitleText && panel.stableSubtitleRows.length === 0
+                visible: panel.hasSubtitleStage && panel.settings.subtitlePreview !== false && !!panel.media.subtitleText && panel.stableSubtitleRows.length === 0
+                opacity: assSubtitleOverlay.visible ? 0 : 1
                 color: "white"; style: Text.Outline; styleColor: "#29213A"
                 font.family: panel.fallbackStyle.font || Theme.fontFamily
-                font.pixelSize: Math.max(1, (panel.fallbackStyle.size || .044) * video.contentRect.height)
+                font.pixelSize: Math.max(1, (panel.fallbackStyle.size || .044) * panel.stagePictureRect.height)
             }
             Repeater {
                 id: subtitleRepeater
-                model: panel.hasPicture && panel.settings.subtitlePreview !== false ? panel.stableSubtitleRows : []
+                model: panel.hasSubtitleStage && panel.settings.subtitlePreview !== false ? panel.stableSubtitleRows : []
                 Label { textFormat: Text.PlainText;
                     required property var modelData
                     required property int index
                     objectName: "previewSubtitle_" + index
-                    width: video.contentRect.width * 0.87
-                    x: video.contentRect.x + (modelData.xNormalized || 0.5) * video.contentRect.width - width / 2 + panel.subtitleDragX
-                    readonly property real sourceTop: video.contentRect.y + modelData.yNormalized * video.contentRect.height - (modelData.alignment === 2 ? implicitHeight : 0)
+                    property bool _countedHidden: false
+                    function _syncHiddenCount() {
+                        var nowHidden = !visible
+                        if (nowHidden !== _countedHidden) {
+                            _countedHidden = nowHidden
+                            panel.hiddenRepeaterLabels = Math.max(0, panel.hiddenRepeaterLabels + (nowHidden ? 1 : -1))
+                        }
+                    }
+                    onVisibleChanged: _syncHiddenCount()
+                    Component.onCompleted: _syncHiddenCount()
+                    Component.onDestruction: if (_countedHidden) { _countedHidden = false; panel.hiddenRepeaterLabels = Math.max(0, panel.hiddenRepeaterLabels - 1) }
+                    width: panel.stagePictureRect.width * 0.87
+                    x: panel.stagePictureRect.x + (modelData.xNormalized || 0.5) * panel.stagePictureRect.width - width / 2 + panel.subtitleDragX
+                    readonly property real sourceTop: panel.stagePictureRect.y + modelData.yNormalized * panel.stagePictureRect.height - (modelData.alignment === 2 ? implicitHeight : 0)
                     y: sourceTop + (panel.subtitlePreviewOffsets[index] || 0) + panel.subtitleDragY
                     onHeightChanged: panel.scheduleSubtitlePreviewLayout()
                     text: modelData.text || ""
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
+                    opacity: assSubtitleOverlay.visible ? 0 : 1
                     color: modelData.color || "white"; style: Text.Outline; styleColor: "#29213A"
                     font.bold: modelData.bold === true
                     font.italic: modelData.italic === true
                     font.family: modelData.fontFamily || Theme.fontFamily
-                    font.pixelSize: Math.max(1, modelData.fontSizeNormalized * video.contentRect.height)
+                    font.pixelSize: Math.max(1, modelData.fontSizeNormalized * panel.stagePictureRect.height)
                 }
             }
             // A stationary receiver keeps pointer displacement independent of snapped text.
@@ -412,15 +564,34 @@ Panel {
                 // Retain accepted subtitle gestures inside the outer workspace Flickable.
                 preventStealing: true
                 anchors.fill: parent
-                enabled: !panel.roiSelecting && !panel.subtitleCommitPending && !panel.state.candidateReadOnly && !(panel.state.alignmentPreview || {}).active && video.contentRect.width > 0 && video.contentRect.height > 0
+                enabled: panel.hasSubtitleStage && panel.settings.subtitlePreview !== false && !panel.roiSelecting && !panel.subtitleCommitPending && !panel.state.candidateReadOnly && !(panel.state.alignmentPreview || {}).active && panel.stagePictureRect.width > 0 && panel.stagePictureRect.height > 0
                 hoverEnabled: true
-                cursorShape: pressed || hitRow(mouseX, mouseY) >= 0 ? Qt.SizeAllCursor : Qt.ArrowCursor
+                cursorShape: pressed || !!panel.singleDragCueId || hitInteractiveBox(mouseX, mouseY) !== null || hitRow(mouseX, mouseY) >= 0 ? Qt.SizeAllCursor : Qt.ArrowCursor
+                function hitInteractiveBox(x, y) {
+                    var list = panel.interactiveBoxes || []
+                    var area = panel.stagePictureRect
+                    for (var n = list.length - 1; n >= 0; --n) {
+                        var b = list[n]
+                        var bx = area.x + b.xNormalized * area.width
+                        var by = area.y + b.yNormalized * area.height
+                        var bw = Math.max(24, b.widthNormalized * area.width)
+                        var bh = Math.max(20, b.heightNormalized * area.height)
+                        if (x >= bx - 8 && x <= bx + bw + 8 && y >= by - 8 && y <= by + bh + 8) return b
+                    }
+                    return null
+                }
                 function hitRow(x, y) {
                     for (var n = subtitleRepeater.count - 1; n >= 0; --n) {
                         var row = subtitleRepeater.itemAt(n)
                         var w = Math.min(row.width, Math.max(24, row.implicitWidth))
-                        if (x >= row.x + (row.width-w)/2 && x <= row.x + (row.width+w)/2 &&
-                                y >= row.y && y <= row.y+row.height) return n
+                        if (x >= row.x + (row.width-w)/2 - 8 && x <= row.x + (row.width+w)/2 + 8 &&
+                                y >= row.y - 8 && y <= row.y + row.height + 8) return n
+                    }
+                    if (subtitleRepeater.count === 0 && fallbackCaption.visible) {
+                        var fw = Math.min(fallbackCaption.width, Math.max(24, fallbackCaption.implicitWidth))
+                        var cx = fallbackCaption.x + fallbackCaption.width / 2
+                        if (Math.abs(x - cx) <= fw / 2 + 8 && y >= fallbackCaption.y - 8 &&
+                                y <= fallbackCaption.y + fallbackCaption.height + 8) return 0
                     }
                     return -1
                 }
@@ -431,6 +602,22 @@ Panel {
                 property real startBottom: 0
                 property int lockedAxis: 0
                 onPressed: mouse => {
+                    var useSingle = !(mouse.modifiers & Qt.AltModifier) && panel.useIndependentCueDrag
+                    var hitBox = useSingle ? hitInteractiveBox(mouse.x, mouse.y) : null
+                    if (hitBox) {
+                        panel.cancelSubtitleDrag()
+                        startPoint = Qt.point(mouse.x, mouse.y)
+                        var area = panel.stagePictureRect
+                        panel.singleDragCueId = String(hitBox.cueId || "")
+                        panel.singleDragAnchorX = Number(hitBox.anchorX || 960)
+                        panel.singleDragAnchorY = Number(hitBox.anchorY || 920)
+                        panel.singleDragBoxX = area.x + hitBox.xNormalized * area.width
+                        panel.singleDragBoxY = area.y + hitBox.yNormalized * area.height
+                        panel.singleDragBoxW = Math.max(24, hitBox.widthNormalized * area.width)
+                        panel.singleDragBoxH = Math.max(20, hitBox.heightNormalized * area.height)
+                        panel.singleDragDx = 0; panel.singleDragDy = 0
+                        return
+                    }
                     if (hitRow(mouse.x, mouse.y) < 0) { mouse.accepted = false; return }
                     startPoint = Qt.point(mouse.x, mouse.y)
                     panel.cancelSubtitleDrag(); lockedAxis = 0
@@ -439,12 +626,18 @@ Panel {
                         var row = subtitleRepeater.itemAt(n)
                         top = Math.min(top, row.y); bottom = Math.max(bottom, row.y + row.height)
                     }
+                    var first = subtitleRepeater.count ? subtitleRepeater.itemAt(0) : fallbackCaption
+                    if (!subtitleRepeater.count) { top = first.y; bottom = top + first.height }
                     startTop = top; startBottom = bottom
-                    var first = subtitleRepeater.itemAt(0)
                     startCenter = Qt.point(first.x + first.width / 2, (top + bottom) / 2)
                     panel.subtitleDragging = true
                 }
                 onPositionChanged: mouse => {
+                    if (pressed && panel.singleDragCueId) {
+                        panel.singleDragDx = mouse.x - startPoint.x
+                        panel.singleDragDy = mouse.y - startPoint.y
+                        return
+                    }
                     if (!pressed || !panel.subtitleDragging) return
                     var pt = Qt.point(mouse.x, mouse.y)
                     var dx = pt.x - startPoint.x, dy = pt.y - startPoint.y
@@ -453,28 +646,40 @@ Panel {
                         if (lockedAxis === 1) dy = 0
                         if (lockedAxis === 2) dx = 0
                     } else lockedAxis = 0
-                    var cx = video.contentRect.x + video.contentRect.width / 2
-                    var cy = video.contentRect.y + video.contentRect.height / 2
+                    var cx = panel.stagePictureRect.x + panel.stagePictureRect.width / 2
+                    var cy = panel.stagePictureRect.y + panel.stagePictureRect.height / 2
                     panel.subtitleSnapX = lockedAxis !== 2 && Math.abs(startCenter.x + dx - cx) <= (panel.subtitleSnapX ? 12 : 8)
                     panel.subtitleSnapY = lockedAxis !== 1 && Math.abs(startCenter.y + dy - cy) <= (panel.subtitleSnapY ? 12 : 8)
                     if (panel.subtitleSnapX) dx = cx - startCenter.x
                     if (panel.subtitleSnapY) dy = cy - startCenter.y
                     // Match the backend anchor limits during the gesture,
                     // so release cannot jump back from an out-of-range preview.
-                    var ax = (panel.fallbackStyle.x || .5) * video.contentRect.width
-                    var ay = (panel.fallbackStyle.y || .9) * video.contentRect.height
-                    panel.subtitleDragX = Math.max(.05 * video.contentRect.width - ax, Math.min(.95 * video.contentRect.width - ax, dx))
-                    var minY = .05 * video.contentRect.height - ay, maxY = .95 * video.contentRect.height - ay
+                    var ax = (panel.fallbackStyle.x || .5) * panel.stagePictureRect.width
+                    var ay = (panel.fallbackStyle.y || .9) * panel.stagePictureRect.height
+                    panel.subtitleDragX = Math.max(.05 * panel.stagePictureRect.width - ax, Math.min(.95 * panel.stagePictureRect.width - ax, dx))
+                    var minY = .05 * panel.stagePictureRect.height - ay, maxY = .95 * panel.stagePictureRect.height - ay
                     // Keep the entire readable overlap group inside the picture.
-                    if (subtitleRepeater.count > 1 && startBottom - startTop <= video.contentRect.height) {
-                        minY = Math.max(minY, video.contentRect.y - startTop)
-                        maxY = Math.min(maxY, video.contentRect.y + video.contentRect.height - startBottom)
+                    if (subtitleRepeater.count > 1 && startBottom - startTop <= panel.stagePictureRect.height) {
+                        minY = Math.max(minY, panel.stagePictureRect.y - startTop)
+                        maxY = Math.min(maxY, panel.stagePictureRect.y + panel.stagePictureRect.height - startBottom)
                     }
                     panel.subtitleDragY = Math.max(minY, Math.min(maxY, dy))
                 }
                 onReleased: {
+                    if (panel.singleDragCueId) {
+                        var cid = panel.singleDragCueId
+                        var vw = Math.max(1, panel.media.width || 1920)
+                        var vh = Math.max(1, panel.media.height || 1080)
+                        var vx = panel.singleDragAnchorX + (panel.singleDragDx / Math.max(1, panel.stagePictureRect.width)) * vw
+                        var vy = panel.singleDragAnchorY + (panel.singleDragDy / Math.max(1, panel.stagePictureRect.height)) * vh
+                        var movedEnough = Math.abs(panel.singleDragDx) > 2 || Math.abs(panel.singleDragDy) > 2
+                        panel.cancelSubtitleDrag()
+                        if (movedEnough) panel.cmd("subtitle.moveCue", {cueId: cid, x: vx, y: vy})
+                        else panel.cmd("row.select", {id: cid})
+                        return
+                    }
                     var commit = panel.subtitleDragging
-                    var dx = panel.subtitleDragX / video.contentRect.width, dy = panel.subtitleDragY / video.contentRect.height
+                    var dx = panel.subtitleDragX / panel.stagePictureRect.width, dy = panel.subtitleDragY / panel.stagePictureRect.height
                     panel.subtitleDragging = false; panel.subtitleSnapX = false; panel.subtitleSnapY = false
                     if (commit && (Math.abs(dx) > 0.001 || Math.abs(dy) > 0.001)) {
                         panel.subtitleCommitCues = JSON.stringify(panel.media.activeCueIds || [])
@@ -487,21 +692,34 @@ Panel {
             }
 
             Rectangle {
+                objectName: "singleCueDragOutline"
+                visible: !!panel.singleDragCueId
+                x: panel.singleDragBoxX + panel.singleDragDx
+                y: panel.singleDragBoxY + panel.singleDragDy
+                width: panel.singleDragBoxW
+                height: panel.singleDragBoxH
+                radius: 4
+                color: "#229E7BE0"
+                border.width: 1.5
+                border.color: "#DECFFE"
+            }
+
+            Rectangle {
                 objectName: "subtitleCenterGuideX"
                 visible: panel.subtitleDragging && panel.subtitleSnapX
-                x: video.contentRect.x + video.contentRect.width / 2 - width / 2
-                y: video.contentRect.y; width: 1; height: video.contentRect.height; color: "#B5DECFFE"
+                x: panel.stagePictureRect.x + panel.stagePictureRect.width / 2 - width / 2
+                y: panel.stagePictureRect.y; width: 1; height: panel.stagePictureRect.height; color: "#B5DECFFE"
             }
             Rectangle {
                 objectName: "subtitleCenterGuideY"
                 visible: panel.subtitleDragging && panel.subtitleSnapY
-                x: video.contentRect.x; y: video.contentRect.y + video.contentRect.height / 2 - height / 2
-                width: video.contentRect.width; height: 1; color: "#B5DECFFE"
+                x: panel.stagePictureRect.x; y: panel.stagePictureRect.y + panel.stagePictureRect.height / 2 - height / 2
+                width: panel.stagePictureRect.width; height: 1; color: "#B5DECFFE"
             }
-            Badge { objectName: "subtitleLayoutPendingBadge"; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 8; visible: panel.hasPicture && !!panel.media.subtitleLayoutPending && panel.settings.subtitlePreview !== false; text: "更新字幕预览…" }
+            Badge { objectName: "subtitleLayoutPendingBadge"; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 8; visible: panel.hasSubtitleStage && !!panel.media.subtitleLayoutPending && panel.settings.subtitlePreview !== false; text: "更新字幕预览…" }
             Row {
                 anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 8; spacing: 3
-                visible: panel.hasPicture && !panel.media.subtitleLayoutPending && !!panel.media.subtitleLayoutError && panel.settings.subtitlePreview !== false && panel.dismissedLayoutWarning !== panel.layoutWarningKey
+                visible: panel.hasSubtitleStage && !panel.media.subtitleLayoutPending && !!panel.media.subtitleLayoutError && panel.settings.subtitlePreview !== false && panel.dismissedLayoutWarning !== panel.layoutWarningKey
                 Badge { objectName: "subtitleLayoutErrorBadge"; text: panel.stableSubtitleRows.length ? "字幕超出画面 · 点击调整样式" : "字幕排版异常 · 点击调整样式"; ToolTip.visible: layoutWarningMouse.containsMouse && panel.windowActive; ToolTip.text: panel.media.subtitleLayoutError || ""; MouseArea { id: layoutWarningMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: panel.cmd("settings.subtitleStyle") } }
                 ActionButton { objectName: "dismissSubtitleLayoutWarning"; text: "×"; compact: true; implicitWidth: 25; implicitHeight: 25; tip: "关闭本次样式提示"; Accessible.name: "关闭本次样式提示"; onClicked: panel.dismissedLayoutWarning = panel.layoutWarningKey }
             }
@@ -636,12 +854,13 @@ Panel {
                         id: compactTools
                         MenuItem { objectName: "clearMarkersButton"; text: "清空标记点…"; enabled: (panel.state.markers || []).length > 0; onTriggered: clearMarkersDialog.open() }
                         MenuItem { text: "字幕预览"; checkable: true; checked: panel.settings.subtitlePreview !== false; onTriggered: panel.cmd("settings.set", {key:"subtitlePreview", value:checked}) }
+                        MenuItem { objectName: "libassPreviewMenuItem"; text: "libass 特效实时渲染"; checkable: true; checked: panel.settings.libassPreview !== false; onTriggered: panel.cmd("settings.set", {key:"libassPreview", value:checked}) }
                         MenuItem { text: "字幕位置与排版"; enabled: !(panel.state.alignmentPreview || {}).active; onTriggered: panel.cmd("settings.subtitleStyle") }
                         MenuItem { visible: panel.showRoiTools; height: visible ? implicitHeight : 0; text: panel.roiSelecting ? "取消框选" : "设置选区"; enabled: panel.ready && !panel.nonVideo && !(panel.state.candidateTask || {}).running; onTriggered: { if (panel.roiSelecting) panel.roiSelecting = false; else panel.beginRoiSetup() } }
                         MenuItem { visible: panel.showRoiTools; height: visible ? implicitHeight : 0; text: "显示 OCR 选区"; enabled: !panel.nonVideo; checkable: true; checked: panel.cropVisible; onTriggered: panel.cropVisible = checked }
                     }
                 }
-                Check { objectName: "subtitlePreviewToggle"; text: "字幕预览"; visible: !rightPlayerTools.foldTools; height: panel.playerButtonHeight; checked: panel.settings.subtitlePreview !== false; font.pixelSize: 10; onToggled: panel.cmd("settings.set", {key: "subtitlePreview", value: checked}) }
+                Check { objectName: "subtitlePreviewToggle"; text: "字幕预览"; visible: !rightPlayerTools.foldTools; height: panel.playerButtonHeight; checked: panel.settings.subtitlePreview !== false; font.pixelSize: 10; ToolTip.visible: hovered; ToolTip.text: panel.settings.libassPreview !== false ? "字幕实时预览（当前由 libass 渲染 ASS 特效）" : "字幕基础预览"; onToggled: panel.cmd("settings.set", {key: "subtitlePreview", value: checked}) }
                 TransportButton { implicitHeight: panel.playerButtonHeight; implicitWidth: transportSummary.width < 350 ? 28 : 32; objectName: "subtitleStyleButton"; visible: !rightPlayerTools.foldTools; glyph: "gear"; compact: true; tip: "字幕位置与排版"; Accessible.name: "字幕位置与排版"; enabled: !(panel.state.alignmentPreview || {}).active; onClicked: panel.cmd("settings.subtitleStyle") }
                 TransportButton { implicitHeight: panel.playerButtonHeight; implicitWidth: transportSummary.width < 350 ? 28 : 32; objectName: "selectRoiButton"; tip: panel.roiSelecting ? "取消框选" : (panel.state.roi ? "重新框选字幕区域" : "设置选区"); glyph: "roi-settings"; compact: true; visible: !rightPlayerTools.foldTools && panel.showRoiTools; enabled: panel.ready && !(panel.state.candidateTask || {}).running; checked: panel.roiSelecting; onClicked: { if (panel.roiSelecting) panel.roiSelecting = false; else panel.beginRoiSetup() } }
                 TransportButton { implicitHeight: panel.playerButtonHeight; implicitWidth: transportSummary.width < 350 ? 28 : 32; objectName: "showRoiButton"; visible: !rightPlayerTools.foldTools && panel.showRoiTools; tip: "显示 OCR 选区"; glyph: "ocr-region"; compact: true; checkable: true; checked: panel.cropVisible; onClicked: panel.cropVisible = checked; motion: panel.settings.motion !== false }

@@ -137,11 +137,12 @@ def test_fontvuer_favorites_and_missing_glyph_detection(tmp_path):
     app = QApplication.instance() or QApplication([])
     save_favorite_fonts(tmp_path, ['Microsoft YaHei', 'Noto Sans'])
     assert load_favorite_fonts(tmp_path) == ['Microsoft YaHei', 'Noto Sans']
-    # Rare Unicode PUA char should report missing on standard font
-    assert count_missing_glyphs('Arial', 'ABC \ue001') >= 1
+    # Private-use glyphs can exist in installed Windows fallback fonts.
+    assert count_missing_glyphs('Arial', 'ABC \U0010fffe') >= 1
     widget = FontPreviewWidget(storage_dir=tmp_path, initial_sample='Lyria 月色')
     assert widget.model.rowCount() > 0
-    widget.search_edit.setText('Arial')
+    family = widget.model.data(widget.model.index(0), widget.model.FamilyRole)
+    widget.search_edit.setText(family)
     widget._apply_filter()
     assert widget.model.rowCount() >= 1
     widget.deleteLater()

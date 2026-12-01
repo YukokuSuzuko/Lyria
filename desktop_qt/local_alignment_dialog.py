@@ -696,7 +696,7 @@ class LocalAlignmentDialog(QDialog, AudioPreview):
         self.reading_create.setEnabled(not busy and (not bundled or self.reading_advanced.isChecked()))
         self.manage_reading_tool.setEnabled(not busy)
         self.reading_scan.setEnabled(not busy and nextfire)
-        self.reading_confirm_all.setEnabled(not busy and nextfire)
+        self._reading_changed()
         self.reading_reset.setEnabled(not busy and nextfire)
         self.reading_reset_undo.setEnabled(not busy and nextfire and bool(getattr(self,'_reading_reset_snapshot',None)))
         self.reading_table.setEnabled(not busy and nextfire)
@@ -770,6 +770,7 @@ class LocalAlignmentDialog(QDialog, AudioPreview):
             self.reading_table.setItem(i,2,note)
         self.reading_table.blockSignals(False)
         self.reading_table.scrollToTop()
+        self._reading_changed()
         QTimer.singleShot(0,self._maybe_generate_readings)
 
     def _current_readings(self):
@@ -791,22 +792,31 @@ class LocalAlignmentDialog(QDialog, AudioPreview):
             else:row.pop('reading_confirmed_for',None)
         return result
 
+    def _pending_reading_checks(self):
+        from lyricsync.japanese_readings import invalid_reading_rows, pure_symbol_row
+        rows = self._current_readings()
+        invalid = {issue['index']-1 for issue in invalid_reading_rows(rows) if issue['kind']=='invalid_labels'}
+        return [i for i,row in enumerate(rows)
+                if i not in invalid and not pure_symbol_row(row) and row.get('reading','').strip()
+                and self.reading_table.item(i,3).checkState() != Qt.CheckState.Checked]
+
     def _reading_changed(self,*args):
-        if not hasattr(self,'reading_confirm_all'):return
-        rows=self._current_readings()
-        count=sum(any(x.get('requires_review') for x in row.get('reading_issues',[])) and
-                  row.get('reading_confirmed_for')!=[row['text'],row.get('reading','')] for row in rows)
+        if not hasattr(self,'reading_confirm_all'):
+            return
+        count = len(self._pending_reading_checks())
         self.reading_confirm_all.setText(f'确认全部待核对项（共 {count} 句）')
+        self.reading_confirm_all.setEnabled(bool(count) and not self._task and self.alignment_model.currentData()==NEXTFIRE.id)
 
     def _confirm_all_readings(self):
-        from lyricsync.experimental_nextfire_alignment import normalize_reading
-        count=0
-        for i,row in enumerate(self._current_readings()):
-            try:normalize_reading(row.get('reading',''))
-            except ValueError:continue
-            self.reading_table.item(i,3).setCheckState(Qt.CheckState.Checked);count+=1
+        pending = self._pending_reading_checks()
+        self.reading_table.blockSignals(True)
+        try:
+            for i in pending:
+                self.reading_table.item(i,3).setCheckState(Qt.CheckState.Checked)
+        finally:
+            self.reading_table.blockSignals(False)
         self._reading_changed()
-        self.status.setText(f'已确认 {count} 句当前读音；原词和读音未改字。无效字符仍须修正。')
+        self.status.setText(f'已确认 {len(pending)} 句当前读音。无效读音仍须修正。')
 
     def _reset_readings(self):
         if self._task:return
@@ -1221,8 +1231,8 @@ class LocalAlignmentDialog(QDialog, AudioPreview):
             from lyricsync.japanese_readings import invalid_reading_rows
             self._show_reading_issues(dict(issues=[dict(issue,id=row['id']) for row in rows for issue in row.get('reading_issues', [])]+invalid_reading_rows(self._current_readings())))
             from lyricsync.japanese_readings import invalid_reading_rows
-            invalid=[str(x['index']) for x in invalid_reading_rows(self._current_readings())]
-            message = ('读音任务已结束，但第 ' + '、'.join(invalid[:20]) + ' 句仍无有效读音或含不支持字符，请手动核对。' if invalid else "已补齐读音。请核对并修改，再开始自动打轴。")
+            invalid=[str(x['index']) for x in invalid_reading_rows(self._current_readings(),include_optional=False)]
+            message = ('读音任务已结束，但第 ' + '、'.join(invalid[:20]) + ' 句仍无有效读音或含不支持字符，请手动核对。' if invalid else "已补齐读音，可直接开始自动打轴。")
             self.status.setText(message + (f'保留了任务运行期间手改的 {retained} 句读音。' if retained else ''));return
         if isinstance(value, dict) and value.get("runtime_python"):
             self.runtime.setText(value["runtime_python"])
@@ -1500,8 +1510,8 @@ class LocalAlignmentDialog(QDialog, AudioPreview):
                         except ValueError as exc:
                             invalid.append(f'第 {index} 句读音含未转换内容或不支持的符号，请手动修正：{exc}')
                     from lyricsync.japanese_readings import invalid_reading_rows
-                    for issue in invalid_reading_rows(value['reading_rows']):
-                        if issue['kind']=='review_input' or (issue['kind']=='invalid_labels' and issue['index'] not in missing):invalid.append(f"第 {issue['index']} 句输入需确认：{issue['message']}")
+                    for issue in invalid_reading_rows(value['reading_rows'],include_optional=False):
+                        if issue['index'] not in missing:invalid.append(f"第 {issue['index']} 句输入需确认：{issue['message']}")
                     if invalid:
                         raise ValueError('全曲读音检查发现 ' + str(len(invalid)) + ' 项问题：\n' + '\n'.join(invalid))
                     if missing:

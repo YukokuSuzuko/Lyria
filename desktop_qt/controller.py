@@ -25,15 +25,17 @@ from PySide6.QtWidgets import QFileDialog
 from lyricsync.editing import (Editor, History, mapping_text, merge_mappings, split_mapping,
                               pending_text_ids, pending_pair, validate_pending_pair)
 from lyricsync.frames import FrameIndex
-from lyricsync.model import Mapping, Project, valid_time, text_role_label
+from lyricsync.model import Lyric, Mapping, Project, valid_time, text_role_label
 from lyricsync.project_document import ProjectDocument, load_document, write_document
 from .media import MediaController
 from .candidate_workspace import CandidateWorkspace
 from .audio_source_analysis import AudioSourceAnalysis
 
 
-ROLE_NAMES = ("cueId", "id", "number", "chinese", "source", "ocr", "firstFrame", "lastFrame",
-              "first", "last", "confirmed", "locked", "protected", "overlap", "needsReview", "aiNote", "reasons", "pendingText", "untimed", "textRole", "textRoleLabel", "sourceFromOcr", "speakerName", "styleName", "styleId", "styleOverrides", "speakerId", "speakerColor", "speakerDefault", "specialStyle", "cps", "cpsWarning", "durationSeconds", "startSeconds", "endSeconds", "timeLabel", "translationText")
+ROLE_NAMES = ("cueId", "id", "number", "chinese", "cleanChinese", "source", "ocr", "firstFrame", "lastFrame",
+              "first", "last", "confirmed", "locked", "protected", "overlap", "needsReview", "aiNote", "reasons", "pendingText", "untimed", "textRole", "textRoleLabel", "sourceFromOcr", "speakerName", "styleName", "styleId", "styleOverrides", "speakerId", "speakerColor", "speakerDefault", "specialStyle", "hasAssFx", "cps", "cpsWarning", "durationSeconds", "startSeconds", "endSeconds", "timeLabel", "translationText",
+              "assLayer", "assPrefixTags", "assEffect", "assOffsetX", "assOffsetY", "isGlowLayer", "glowParentId", "layerStack",
+              "groupPrimaryId", "groupMemberIds", "groupLayerCount", "groupBadge", "isCollapsedSecondary")
 
 
 class CueModel(QAbstractListModel):
@@ -165,6 +167,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
     stateChanged=Signal()
     selectionRequested=Signal()
     mediaChanged=Signal()
+    previewAssChanged=Signal()
     playbackCursorChanged=Signal()
     audioAnalysisChanged=Signal()
     closeDialogRequested=Signal('QVariantMap')
@@ -195,15 +198,17 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             # Frozen OCR loads its provider in a worker. Discover the CPU
             # distribution without importing its DLLs into the GUI process.
             ort = (PathFinder.find_spec('onnxruntime', [str(app_dir.parent/'shared-runtime/Lib/site-packages')])
-                   if app_dir is not None else find_spec('onnxruntime'))
-            self._ocr_available = ort is not None and any(
-                find_spec(engine) is not None for engine in ('rapidocr', 'pytesseract'))
+                   if app_dir is not None else None) or find_spec('onnxruntime')
+            self._has_rapidocr_pkg = ort is not None and find_spec('rapidocr') is not None
+            self._has_tesseract_pkg = find_spec('pytesseract') is not None
+            self._ocr_packages_present = self._has_rapidocr_pkg or self._has_tesseract_pkg
+            self._ocr_available = self._ocr_packages_present
             from .diagnostics import DiagnosticStore
             self.diagnostics=diagnostics or DiagnosticStore(storage_dir)
             from .surface import register_types
             register_types()
             from .spectrogram_item import register_types as register_spectrogram_types
-            register_spectrogram_types();self._surface=None;self._shutdown=False
+            register_spectrogram_types();self._surface=None;self._surfaces=[];self._shutdown=False
             self._shutdown_complete=False;self._quit_after_shutdown=False;self._shutdown_errors=[]
             self._shutdown_external=False;self._shutdown_failure_waiting=False;self._shutdown_failed_saves=[]
             self._accepted_save_intents={};self._shutdown_retry_queue=[]
@@ -221,6 +226,8 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             self.jobs=Jobs(self);self.jobs.finished.connect(self._job_finished);self.jobs.progressed.connect(self._job_progress)
             self.storage_dir=Path(storage_dir or QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation))
             self.storage_dir.mkdir(parents=True,exist_ok=True)
+            from .software_update_dialog import UpdateController
+            self.updates=UpdateController(self)
             from .recent_projects import RecentProjects
             self._recent_projects=RecentProjects(self.storage_dir)
             self._recent_snapshot=self._recent_projects.snapshot()
@@ -250,7 +257,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             self._candidate_init()
             self._entry_reset(new=True)
             self.path='';self.selected='';self.stage='import';self._entry_mode='ocr';self.rows_revision=0;self.epoch=0
-            self._all_rows=[];self._row_positions={};self._visible_positions={};self._confirmed_count=0;self._omissions=[];self._export_compatibility=[];self._visible_ids=set();self._unconfirmed_only=False;self._editor_active=False;self._editor_composing=False;self._editor_id='';self._ime_commit_pending=False;self._hold_cue_selection=False;self._active_ids=[]
+            self._all_rows=[];self._active_rows=[];self._row_positions={};self._active_positions={};self._visible_positions={};self._confirmed_count=0;self._export_ready_count=0;self._export_row_count=0;self._omissions=[];self._export_compatibility=[];self._visible_ids=set();self._unconfirmed_only=False;self._editor_active=False;self._editor_composing=False;self._editor_id='';self._ime_commit_pending=False;self._hold_cue_selection=False;self._active_ids=[]
             self._timeline_selection=False;self._confirmed_selection='';self._timeline_bounds={'firstFrame':0,'lastFrame':0}
             self._timeline_spans=[];self._timeline_starts=[];self._timeline_prefix_ends=[];self._timeline_prefix_rows=[]
             self._log=[]
@@ -267,15 +274,33 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             from lyricsync import ai_config
             self.api_settings=ai_config.load(self.storage_dir);self._api_key='';self._api_scope='';self._api_text_consents=set();self.api_state={'status':'首次调用前会询问授权','models':[]};self._api_resume=None
             self._last_autosaved_revision=-1
-            self._manual_axis_mode=False;self._manual_start_frame=None;self._multi_selected=set()
+            self._manual_axis_mode=False;self._manual_start_frame=None;self._multi_selected=set();self._full_sort_mode='time'
+            self._collapse_fx_four_pane=True
+            self._collapse_fx_full_width=False
+            self._full_width_active=False
+            self._hardsub_encoders={'recommended':'auto','codec_family':'h264','encoders':[],'probed':False,'probing':False,'error':''}
+            self._hardsub_cancel_event=None
             self._preview_stamps=[];self._preview_texts=[]
-            self._layout_stamps=[];self._layout_rows=[];self._layout_revision=-1;self._layout_running=False;self._layout_pending=False;self._layout_error=''
+            self._layout_stamps=[];self._layout_rows=[];self._layout_boxes=[];self._layout_revision=-1;self._layout_running=False;self._layout_pending=False;self._layout_error=''
+            self._preview_ass_text=''
+            self._last_valid_preview_ass=''
+            self._effective_preview_ass=''
+            from . import fx_studio_helper
+            self._fx_presets_cache=fx_studio_helper.get_fx_presets('all')
+            self._svg_presets_cache=fx_studio_helper.get_svg_presets()
+            self._has_source_column=False
+            self._glow_count=0
+            self._deferred_startup_guide=False
+            self._next_preview_dirty=True
             self.layout_timer=QTimer(self);self.layout_timer.setSingleShot(True);self.layout_timer.setInterval(120);self.layout_timer.timeout.connect(self._begin_layout)
             self.autosave_timer=QTimer(self);self.autosave_timer.setSingleShot(True);self.autosave_timer.setInterval(450)
             self.autosave_timer.timeout.connect(lambda:self._save(False))
             self._model_watcher = None
             self._model_tasks_hooked = False
             QTimer.singleShot(0, self._init_model_watcher)
+            from .mcp_bridge import McpBridgeController
+            self._mcp_bridge = McpBridgeController(self)
+            self._mcp_bridge.maybe_autostart()
             self._refresh()
         except BaseException:
             self._drain_failed_initialization()
@@ -287,6 +312,8 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         for name in ('autosave_timer','layout_timer','_shutdown_timer'):
             timer=getattr(self,name,None)
             if timer is not None:timer.stop()
+        mcp_bridge=getattr(self,'_mcp_bridge',None)
+        if mcp_bridge is not None:mcp_bridge.shutdown()
         media=getattr(self,'media_controller',None);jobs=getattr(self,'jobs',None)
         if media is not None:media.close()
         if jobs is not None:jobs.begin_shutdown()
@@ -317,6 +344,80 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
     def playbackCursor(self):
         return self.media_controller.cursor_frame
 
+    def _compute_effective_preview_ass(self):
+        if self._layout_error:
+            return ''
+        if not (self.document.project.settings.get('subtitle_preview',True) and self.document.project.settings.get('libass_preview',True)):
+            return ''
+        if self._layout_revision==self.document.revision:
+            return self._preview_ass_text
+        # Double-buffer previous valid ASS during async layout rebuilds so libass never blinks off into raw QML fallback.
+        return self._last_valid_preview_ass or self._preview_ass_text
+
+    def _sync_effective_preview_ass(self):
+        effective=self._compute_effective_preview_ass()
+        if effective!=self._effective_preview_ass:
+            self._effective_preview_ass=effective
+            self.previewAssChanged.emit()
+        return effective
+
+    @Property('QVariantList',constant=True)
+    def fxPresets(self):return self._fx_presets_cache
+
+    @Property('QVariantList',constant=True)
+    def svgPresets(self):return self._svg_presets_cache
+
+    @Property(str,notify=previewAssChanged)
+    def previewAssText(self):
+        return self._compute_effective_preview_ass()
+
+    @Slot(float, int, result='QVariantList')
+    def audioVisualizerBars(self, center_seconds, count=48):
+        """Bounded sampling of the analysis envelope, never a decode or bulk copy."""
+        count=max(1,min(128,count))
+        center_seconds=float(center_seconds)
+        if not math.isfinite(center_seconds):
+            return [0.0]*count
+        analysis=self._audio_analysis
+        wave=analysis.get('waveform')
+        duration=analysis.get('durationSeconds') or 0.0
+        if wave and duration>0:
+            bars=[]
+            scale=(len(wave)-1)/duration
+            for j in range(count):
+                stamp=center_seconds+(j/max(1,count-1)-0.5)*3.6 if count>1 else center_seconds
+                if not 0.0<=stamp<=duration:
+                    bars.append(0.0);continue
+                sample=wave[round(stamp*scale)]
+                amp=max(map(abs,sample),default=0.0) if isinstance(sample,(list,tuple)) else abs(sample)
+                bars.append(min(1.0,amp) if math.isfinite(amp) else 0.0)
+            return bars
+        if analysis.get('status')=='loading' and self.media_controller.snapshot().get('playing'):
+            return [0.035+0.025*(1.0+math.cos(center_seconds*4-j*0.44)) for j in range(count)]
+        return [0.0]*count
+
+    def _subtitle_content_mode(self, project=None):
+        from lyricsync.export import SRT_MODES
+        if project is None:
+            project=self._display_project()
+        saved=project.settings.get('subtitle_content_mode')
+        if saved in SRT_MODES:
+            return saved
+        return 'bilingual_source_first' if getattr(self,'_bilingual_cue_ids',()) else 'main'
+
+    def _set_subtitle_content_mode(self, payload):
+        from lyricsync.export import SRT_MODES
+        mode=payload.get('mode')
+        if mode not in SRT_MODES:
+            raise ValueError('不支持的字幕内容模式。')
+        if self._candidate_source!='main' or self._alignment_preview.active:
+            raise ValueError('请先返回主时间轴再更改字幕内容模式。')
+        p=self.document.project
+        if p.settings.get('subtitle_content_mode')!=mode:
+            self.history.push(p,'切换字幕内容模式')
+            p.settings['subtitle_content_mode']=mode
+            self._changed()
+
     @Property('QVariantMap',notify=mediaChanged)
     def media(self):
         result=self.media_controller.snapshot()
@@ -324,15 +425,20 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         pos=bisect_right(self._preview_stamps,result['positionSeconds']+1e-6)-1
         result['subtitleText']=self._preview_texts[pos] if pos>=0 and self.document.project.settings.get('subtitle_preview',True) else ''
         layout_pos=bisect_right(self._layout_stamps,result['positionSeconds']+1e-6)-1
-        result['subtitleRows']=self._layout_rows[layout_pos] if layout_pos>=0 and self._layout_revision==self.document.revision and self.document.project.settings.get('subtitle_preview',True) else []
+        preview_on=self.document.project.settings.get('subtitle_preview',True)
+        result['subtitleRows']=self._layout_rows[layout_pos] if layout_pos>=0 and self._layout_revision==self.document.revision and preview_on else []
+        boxes_list=getattr(self,'_layout_boxes',[])
+        result['interactiveCueBoxes']=boxes_list[layout_pos] if 0<=layout_pos<len(boxes_list) and preview_on else []
         result['subtitleLayoutPending']=self._layout_running or self.layout_timer.isActive()
         result['subtitleLayoutError']=self._layout_error
         result['subtitleLayoutRevision']=self.document.revision
+        result['previewAssText']=self._compute_effective_preview_ass()
         result['presentationPath']='cpu-painted-fallback' if self.softwareRendering else 'VideoOutput/QVideoSink'
         active=self._active_ids[pos] if 0<=pos<len(self._active_ids) else []
         result['activeCueIds']=active;result['activeCueCount']=len(active)
         roles={getattr(self,'_text_roles',{}).get(i,'translation') for i in active}
-        result['subtitleTextRoleLabel']=(text_role_label(next(iter(roles))) if len(roles)==1
+        result['subtitleTextRoleLabel']=('双语' if any(i in getattr(self,'_bilingual_cue_ids',()) for i in active)
+                                        else text_role_label(next(iter(roles))) if len(roles)==1
                                         else '含原文歌词' if roles else '')
         result['frameStatus']='gap' if not active else ('overlap' if len(active)>1 else 'single')
         hidden=sum(i not in self._visible_ids for i in active)
@@ -402,15 +508,33 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
     def attachFrameSurface(self,surface):
         from .surface import FrameSurface
         if not isinstance(surface,FrameSurface):raise ValueError('视频画面组件绑定失败（需要 FrameSurface）')
-        self._surface=surface
-        if self.softwareRendering:
-            self.media_controller.frameReady.connect(surface.setFrame)
-            if self.media_controller._last_image is not None:surface.setFrame(self.media_controller._last_image)
+        if self._surface is None:
+            self._surface=surface
+        if surface not in self._surfaces:
+            self._surfaces.append(surface)
+            try:
+                surface.destroyed.connect(lambda *_args, target=surface: self._detach_frame_surface(target))
+            except Exception:
+                pass
+            if self.softwareRendering:
+                self.media_controller.frameReady.connect(surface.setFrame)
+        if self.softwareRendering and self.media_controller._last_image is not None:
+            surface.setFrame(self.media_controller._last_image)
+
+    def _detach_frame_surface(self, surface):
+        self._surfaces = [s for s in self._surfaces if s is not surface]
+        if self._surface is surface:
+            self._surface = self._surfaces[0] if self._surfaces else None
 
     @Slot(QObject)
     def attachVideoSink(self,sink):
         try:self.media_controller.attach_sink(sink)
         except Exception as exc:self._error(str(exc))
+
+    @Slot(QObject)
+    def detachVideoSink(self,sink):
+        try:self.media_controller.detach_sink(sink)
+        except Exception:pass
 
     def _display_project(self):
         if self._candidate_source != "main":return self._candidate_project
@@ -436,8 +560,19 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         translations={t.id:t.text for t in p.translations};lyrics={l.id:source_text(p,l) if self._entry_mode == 'ocr' else l.text for l in p.lyrics};visuals={v.id:v.text for v in p.visuals}
         from lyricsync.speakers import speaker_name
         from .review_actions import row_metadata
+        from lyricsync.export import has_ass_override_tags, cue_content_lookup, resolve_cue_bilingual_parts
+        content_lookup=cue_content_lookup(p)
         from lyricsync.styles import project_profiles
+        from . import fx_studio_helper
+        from lyricsync import layer_groups
         profiles=project_profiles(p)
+        effects_map=p.settings.get('cue_ass_effects',{})
+        if not isinstance(effects_map,dict):effects_map={}
+        group_lookup={
+            mid:grp
+            for grp in layer_groups.build_layer_groups(p)
+            for mid in grp.member_ids
+        }
         result=[]
         for n,m in enumerate(p.mappings,1):
             first=index.first(m.start) if index and m.start is not None else 0
@@ -445,11 +580,28 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             if index is not None and valid_time(m.start, m.end):
                 first, last = index.frame_span(m.start, m.end)
             paired_sources = paired_source_ids(m, imported_source_links)
-            result.append(dict(cueId=m.id,id=m.id,number=n,chinese=mapping_text(p,m,translations),
-                               **row_metadata(p,m,mapping_text(p,m,translations)),
+            real_source,_ = resolve_cue_bilingual_parts(p,m,lookup=content_lookup)
+            cue_text=mapping_text(p,m,translations)
+            cue_fx=effects_map.get(m.id) if isinstance(effects_map.get(m.id),dict) else {}
+            raw_layer=cue_fx.get('layer',0)
+            ass_layer=int(raw_layer) if type(raw_layer) is int and raw_layer>=0 else 0
+            ass_prefix=str(cue_fx.get('prefix_tags','') or '').strip()
+            ass_effect=str(cue_fx.get('effect','') or '')
+            raw_dx=cue_fx.get('offset_x',0.0)
+            raw_dy=cue_fx.get('offset_y',0.0)
+            ass_dx=float(raw_dx) if isinstance(raw_dx,(int,float)) and type(raw_dx) is not bool and math.isfinite(raw_dx) else 0.0
+            ass_dy=float(raw_dy) if isinstance(raw_dy,(int,float)) and type(raw_dy) is not bool and math.isfinite(raw_dy) else 0.0
+            clean_text=fx_studio_helper.clean_display_text(cue_text,inline_placeholder='[图形]')
+            result.append(dict(cueId=m.id,id=m.id,number=n,chinese=cue_text,cleanChinese=clean_text,
+                               **row_metadata(p,m,cue_text),
                                speakerName=speaker_name(p,m),styleName=profiles.get(m.style_id,{}).get('name','个人样式' if m.speaker_style else '默认样式'),styleId=m.style_id,styleOverrides=bool(m.style_overrides),
+                               hasAssFx=bool(cue_fx or has_ass_override_tags(cue_text)),
+                               assLayer=ass_layer,assPrefixTags=ass_prefix,assEffect=ass_effect,
+                               assOffsetX=ass_dx,assOffsetY=ass_dy,
+                               isGlowLayer=fx_studio_helper.is_glow_effect(ass_effect),
+                               glowParentId=fx_studio_helper.glow_parent_id(ass_effect),
                                textRole=m.text_role,textRoleLabel=text_role_label(m.text_role),translationText='\n'.join(translations.get(i,'') for i in m.translation_ids),
-                               source='\n'.join(lyrics.get(i,'') for i in (paired_sources or m.lyric_ids) if not i.startswith('ocr-source-')),
+                               source=real_source,
                                sourceFromOcr=(not paired_sources and bool(m.lyric_ids) and all(i.startswith('ocr-source-') for i in m.lyric_ids)),
                                ocr='\n'.join(visuals.get(i,'') for i in m.visual_ids),
                                firstFrame=first,lastFrame=last,first=first,last=last,
@@ -458,13 +610,47 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         if self._candidate_source!='main':
             for row in result:row.update(self._candidate_evidence.get(row['id'],{}))
         import heapq
-        active=[];overlap=set()
-        spans=sorted((r['firstFrame'],r['lastFrame'],r['id']) for r in result if r['firstFrame'] and r['lastFrame']) if index else sorted((m.start,m.end,m.id) for m in p.mappings if valid_time(m.start,m.end))
-        for first,last,identity in spans:
+        by_layer={}
+        all_spans=[]
+        layer_by_id={r['id']:r['assLayer'] for r in result}
+        row_spans=sorted((r['firstFrame'],r['lastFrame'],r['id']) for r in result if r['firstFrame'] and r['lastFrame']) if index else sorted((m.start,m.end,m.id) for m in p.mappings if valid_time(m.start,m.end))
+        overlap=set()
+        for first,last,identity in row_spans:
+            lyr=layer_by_id.get(identity,0)
+            active=by_layer.setdefault(lyr,[])
             while active and (active[0][0]<first if index else active[0][0]<=first+1e-6):heapq.heappop(active)
             if active:overlap.add(identity);overlap.add(active[0][1])
             heapq.heappush(active,(last,identity))
-        for row in result:row['overlap']=row['id'] in overlap
+            all_spans.append((first,last,identity,lyr))
+        stack_ids=set()
+        active_all=[]
+        for first,last,identity,lyr in all_spans:
+            while active_all and (active_all[0][0]<first if index else active_all[0][0]<=first+1e-6):heapq.heappop(active_all)
+            for _end,other_id,other_lyr in active_all:
+                if other_lyr!=lyr:
+                    stack_ids.add(identity);stack_ids.add(other_id)
+            heapq.heappush(active_all,(last,identity,lyr))
+        row_by_id={m.id:m for m in p.mappings}
+        item_fx_by_id={row['id']:bool(row.get('hasAssFx')) for row in result}
+        for row in result:
+            row['overlap']=row['id'] in overlap
+            row['layerStack']=row['id'] in stack_ids
+            grp=group_lookup.get(row['id'])
+            if self._is_fx_layer_group(grp,p,item_fx_by_id):
+                all_confirmed=all(row_by_id[mid].confirmed for mid in grp.member_ids if mid in row_by_id)
+                row['groupPrimaryId']=grp.primary_id
+                row['groupMemberIds']=list(grp.member_ids)
+                row['groupLayerCount']=len(grp.member_ids)
+                row['groupBadge']=grp.badge_text
+                row['isCollapsedSecondary']=row['id']!=grp.primary_id
+                if row['id']==grp.primary_id:
+                    row['confirmed']=all_confirmed
+            else:
+                row['groupPrimaryId']=row['id']
+                row['groupMemberIds']=[row['id']]
+                row['groupLayerCount']=1
+                row['groupBadge']=''
+                row['isCollapsedSecondary']=False
         for number,row in enumerate(self._review_order(result),1):row['number']=number
         return result
 
@@ -486,7 +672,86 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             else:leading.append(row)
         return leading+[row for _,group in sorted(groups,key=lambda group:group[0]) for row in group]
 
-    def _refresh(self,rows=True):
+    def _effective_collapse_fx(self):
+        return self._collapse_fx_full_width if self._full_width_active else self._collapse_fx_four_pane
+
+    def _is_fx_layer_group(self, grp, project=None, item_fx_by_id=None):
+        if grp is None or len(grp.member_ids) <= 1:
+            return False
+        if grp.has_glow or any(mid.startswith(('glow-', 'layer-')) for mid in grp.member_ids):
+            return True
+        if any(lyr != 0 for lyr in grp.layers) or len(set(grp.layers)) > 1:
+            return True
+        p = project or self.document.project
+        effects = p.settings.get('cue_ass_effects') or {}
+        if isinstance(effects, dict):
+            for mid in grp.member_ids:
+                eff = effects.get(mid)
+                if isinstance(eff, dict) and (eff.get('effect') or eff.get('prefix_tags') or eff.get('layer') or eff.get('offset_x') or eff.get('offset_y')):
+                    return True
+        if item_fx_by_id is not None:
+            if any(item_fx_by_id.get(mid) for mid in grp.member_ids):
+                return True
+        else:
+            from lyricsync.export import has_ass_override_tags
+            rows_map = {m.id: m for m in p.mappings}
+            for mid in grp.member_ids:
+                m = rows_map.get(mid)
+                if m is not None and has_ass_override_tags(mapping_text(p, m)):
+                    return True
+        return False
+
+    def _group_for_cue(self, cue_id, project=None):
+        if not cue_id:
+            return None
+        from lyricsync import layer_groups
+        target = project or self.document.project
+        for grp in layer_groups.build_layer_groups(target):
+            if cue_id in grp.member_ids:
+                return grp if self._is_fx_layer_group(grp, target) else None
+        return None
+
+    def _expand_target_ids(self, ids, project=None):
+        clean = list(dict.fromkeys(cid for cid in ids if isinstance(cid, str) and cid))
+        if not clean or not self._effective_collapse_fx():
+            return clean
+        target = project or self.document.project
+        expanded = []
+        seen = set()
+        for cid in clean:
+            grp = self._group_for_cue(cid, target)
+            members = grp.member_ids if grp is not None else (cid,)
+            for mid in members:
+                if mid not in seen:
+                    seen.add(mid)
+                    expanded.append(mid)
+        return expanded
+
+    def _apply_view_projection(self):
+        collapse_active = self._effective_collapse_fx()
+        if collapse_active:
+            active_items = [
+                {**r, 'number': idx}
+                for idx, r in enumerate(
+                    (row for row in self._all_rows if not row.get('isCollapsedSecondary', False)),
+                    1,
+                )
+            ]
+        else:
+            active_items = list(self._all_rows)
+        self._active_rows = active_items
+        self._active_positions = {r['id']: n for n, r in enumerate(active_items)}
+        self._rebuild_timeline_index(active_items)
+        self.timeline_model.replace(active_items, self.document.id + ':' + self._candidate_source)
+        visible_list = [r for r in active_items if not self._unconfirmed_only or not r['confirmed']]
+        if self._full_sort_mode == 'layer':
+            visible_list.sort(key=lambda r: (r.get('assLayer', 0), r.get('number', 0)))
+        self.model.replace(visible_list, self.document.id + ':' + self._candidate_source)
+        self._visible_ids = {r['id'] for r in self.model.items}
+        self._visible_positions = {r['id']: n for n, r in enumerate(self.model.items)}
+        return active_items
+
+    def _refresh(self,rows=True,*,preview_dirty=True):
         if rows:self._candidate_rebuild()
         alignment_state=self._alignment_state()
         if self._alignment_preview.active and not self._alignment_preview.valid(self.document,self.media_controller.index):
@@ -494,47 +759,78 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         p=self._display_project()
         if self._allocation and not self._allocation_valid():self._allocation={};self._allocation_context=None
         if rows:
-            items=self._rows()
+            raw_items=self._rows()
             from .review_actions import choices
             self._review_speakers = choices(p)
             from lyricsync.translation_pool import pairing_label
             self._pairing_label=pairing_label(p, entry_mode=self._entry_mode)
+            raw_by_id={r['id']:r for r in raw_items}
+            duration=p.video.get('duration');self._omissions=[]
+            for m in p.mappings:
+                row=raw_by_id[m.id]
+                if not valid_time(m.start,m.end) or (duration and m.end is not None and m.end>duration+1e-6):
+                    self._omissions.append({'id':m.id,'number':row['number'],'chinese':row['chinese'],'reason':'未设置有效起止时间' if not valid_time(m.start,m.end) else '时间超出视频范围'})
+            items=self._review_order(raw_items)
             self._text_roles={item['id']:item['textRole'] for item in items}
+            self._bilingual_cue_ids={r['id'] for r in items if r['textRole']=='translation' and r['source'].strip() and r['cleanChinese'].strip() and r['source'].strip()!=r['cleanChinese'].strip() and not r['isGlowLayer']}
             if items!=self._all_rows:
-                self.rows_revision+=1;self._rebuild_timeline_index(items)
+                self.rows_revision+=1
             self._all_rows=items;self._row_positions={r['id']:n for n,r in enumerate(items)}
+            from lyricsync.export import ready_for_final_export
             self._confirmed_count=sum(m.confirmed for m in p.mappings)
-            self._export_compatibility=(['字幕中含有半角大括号，在 ASS 格式下可能被识别为特效代码；请在播放器中检查显示效果，或改用 SRT。']
-                                        if any('{' in row['chinese'] or '}' in row['chinese'] for row in items) else [])
+            self._export_row_count=sum(not m.ignored for m in p.mappings)
+            self._export_ready_count=sum(ready_for_final_export(p,m) for m in p.mappings if not m.ignored)
+            self._has_source_column=any(
+                (r['textRole']=='translation' and bool((r['source'] or r['ocr']).strip()))
+                or (r['textRole']!='translation' and bool(r['translationText'].strip()))
+                for r in items
+            )
+            self._glow_count=sum(1 for r in items if r.get('isGlowLayer'))
+            from lyricsync.export import strip_ass_override_tags
+            self._export_compatibility=(['字幕中含有非 ASS 指令的大括号，请在播放器中检查显示效果，或改用 SRT。']
+                                        if any('{' in strip_ass_override_tags(row['chinese']) or '}' in strip_ass_override_tags(row['chinese']) for row in items) else [])
             if any(row['textRole']!='translation' for row in items):
                 self._export_compatibility.append('当前主时间轴包含未翻译的原文歌词，将按现有文本直接导出。')
             pending_count=sum(row['pendingText'] for row in items)
             if pending_count:self._export_compatibility.append(f'仍有 {pending_count} 句待分配歌词文字，导出前请检查词句对应。')
-            duration=p.video.get('duration');self._omissions=[]
-            for m,row in zip(p.mappings,items):
-                if not valid_time(m.start,m.end) or (duration and m.end is not None and m.end>duration+1e-6):
-                    self._omissions.append({'id':m.id,'number':row['number'],'chinese':row['chinese'],'reason':'未设置有效起止时间' if not valid_time(m.start,m.end) else '时间超出视频范围'})
-            self.model.replace([r for r in self._review_order(items) if not self._unconfirmed_only or not r['confirmed']],self.document.id+':'+self._candidate_source);self._visible_ids={r['id'] for r in self.model.items};self._visible_positions={r['id']:n for n,r in enumerate(self.model.items)}
-            self.timeline_model.replace(items,self.document.id+":"+self._candidate_source)
-            self._rebuild_preview()
-        else:items=self._all_rows
+            active_items=self._apply_view_projection()
+            if preview_dirty:
+                self._rebuild_preview()
+        else:
+            items=self._all_rows
+            active_items=self._active_rows if (self._active_rows or not items) else self._apply_view_projection()
+        collapse_active=self._effective_collapse_fx()
         self._multi_selected.intersection_update(self._row_positions)
-        eligible=self.model.items if self._unconfirmed_only else items
+        if collapse_active:
+            remapped_multi=set()
+            for cid in self._multi_selected:
+                rpos=self._row_positions.get(cid,-1)
+                if rpos>=0:
+                    remapped_multi.add(self._all_rows[rpos].get('groupPrimaryId',cid))
+            self._multi_selected=remapped_multi
+            sel_pos=self._row_positions.get(self.selected,-1)
+            if sel_pos>=0 and self._all_rows[sel_pos].get('isCollapsedSecondary'):
+                self.selected=self._all_rows[sel_pos].get('groupPrimaryId',self.selected)
+        eligible=self.model.items if self._unconfirmed_only else active_items
         allow_hidden=self._timeline_selection or self.selected==self._confirmed_selection
-        selection_ids=self._visible_ids if self._unconfirmed_only and not allow_hidden else self._row_positions
+        selection_ids=self._visible_ids if self._unconfirmed_only and not allow_hidden else self._active_positions
         if self._candidate_source=='main' and self.selected not in selection_ids:self.selected=eligible[0]['id'] if eligible else ''
-        position=self._row_positions.get(self.selected,-1)
+        position=self._active_positions.get(self.selected,-1)
+        if position<0 and not collapse_active:
+            position=self._row_positions.get(self.selected,-1)
         visible_position=self._visible_positions.get(self.selected,-1)
-        context_first=max(0,min(position-2,len(items)-5)) if position>=0 else 0
-        timeline_context=items[context_first:context_first+5] if position>=0 else []
-        ordered=sorted(items,key=lambda row:row['number']);display_position=next((n for n,row in enumerate(ordered) if row['id']==self.selected),-1)
-        selection=dict(current=items[position] if position>=0 else {},
+        context_first=max(0,min(position-2,len(active_items)-5)) if position>=0 else 0
+        timeline_context=active_items[context_first:context_first+5] if position>=0 else []
+        ordered=sorted(active_items,key=lambda row:row['number']);display_position=next((n for n,row in enumerate(ordered) if row['id']==self.selected),-1)
+        current_item=active_items[position] if 0<=position<len(active_items) else (items[self._row_positions[self.selected]] if self.selected in self._row_positions else {})
+        selection=dict(current=current_item,
                        previous=ordered[display_position-1] if display_position>0 else {},
                        previousTimed=next((row for row in reversed(ordered[:max(0,display_position)]) if row['firstFrame']>0 and row['lastFrame']>=row['firstFrame']),{}),
                        next=ordered[display_position+1] if 0<=display_position<len(ordered)-1 else {},
                        previousVisible=self.model.items[visible_position-1] if visible_position>0 else {},
                        nextVisible=self.model.items[visible_position+1] if 0<=visible_position<len(self.model.items)-1 else {})
         settings={'motion':p.settings.get('motion',True),'subtitlePreview':p.settings.get('subtitle_preview',True),
+                  'libassPreview':p.settings.get('libass_preview',True),
                   'playerRounded':p.settings.get('player_rounded',True),'playerGlass':p.settings.get('player_glass',True),
                   'apiEnabled':p.settings.get('api_auto_review',False),'apiMaxCalls':p.settings.get('api_max_calls',50),
                   'apiRetries':p.settings.get('api_retries',3),'language':p.settings.get('language','jpn+eng'),
@@ -556,22 +852,42 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         from .review_actions import selection_state
         from lyricsync.styles import state as review_styles
         from .force_retry_dialog import available as alignment_retry_available
+        self._sync_effective_preview_ass()
+        self._compute_ocr_ready()
+        raw_position=self._row_positions.get(self.selected,-1)
+        collapsed_hidden=max(0,len(items)-len(active_items))
+        active_confirmed=sum(1 for r in active_items if r['confirmed'])
         self._state=dict(alignmentRetryAvailable=alignment_retry_available(self),startupVisible=self._startup_visible,onboardingOpen=self._onboarding_open,onboardingSeen=self._onboarding_seen,recentProjects=self._recent_snapshot,canResumeProject=bool(self._has_workspace or self.path or self.document.revision or self.document.project.inputs),audioAnalysis=self._audio_analysis,export={'omissions':self._omissions,'warnings':list(p.warnings),'warningsAcknowledged':bool(p.settings.get('parser_acknowledged',False)),
-                                'compatibilityWarnings':self._export_compatibility},revision=self.document.revision,rowsRevision=self.rows_revision,
+                                'compatibilityWarnings':self._export_compatibility,'hardsub':deepcopy(self._hardsub_encoders)},revision=self.document.revision,rowsRevision=self.rows_revision,
+                         fullReview=dict(
+                             sortMode=self._full_sort_mode,
+                             hasSourceColumn=self._has_source_column,
+                             glowCount=self._glow_count,
+                         ),
                          pendingTextAction=self._pending_text_action(),
                          alignmentPreview={**alignment_state,'active':self._alignment_preview.active},
                          manualTiming={'enabled':self._manual_axis_mode,'startFrame':self._manual_start_frame or 0},textAllocation=deepcopy(self._allocation),
-                         multiSelectedIds=sorted(self._multi_selected),reviewSpeakers=self._review_speakers,speakerSelection=selection_state(self,items,position),reviewStyles=review_styles(p),
+                         multiSelectedIds=sorted(self._multi_selected),reviewSpeakers=self._review_speakers,speakerSelection=selection_state(self,items,raw_position),reviewStyles=review_styles(p),
                          project=dict(id=self.document.id,name=Path(self.path).stem if self.path else '未命名工程',path=self.path,
                                       dirty=self.document.revision!=self.document.saved_revision,
                                       unexported=self.document.revision!=self.document.exported_revision,
                                       autosaveStatus=self._autosave_status),
-                         view={'unconfirmedOnly':self._unconfirmed_only},workspaceLayout=dict(self._workspace_layout),visibleCount=len(self.model.items),confirmedCount=self._confirmed_count,rowCount=len(items),rows=items,selectedVisibleIndex=visible_position,selectedId=self.selected,selection=selection,
+                         view={
+                             'subtitleContentMode':self._subtitle_content_mode(p),
+                             'unconfirmedOnly':self._unconfirmed_only,
+                             'collapseFxFourPane':self._collapse_fx_four_pane,
+                             'collapseFxFullWidth':self._collapse_fx_full_width,
+                             'collapseFxActive':collapse_active,
+                             'collapsedHiddenCount':collapsed_hidden,
+                             'fullWidthActive':self._full_width_active,
+                         },
+                         workspaceLayout=dict(self._workspace_layout),visibleCount=len(self.model.items),confirmedCount=self._confirmed_count,exportRowCount=self._export_row_count,exportReadyCount=self._export_ready_count,rowCount=len(items),
+                         activeRowCount=len(active_items),activeConfirmedCount=active_confirmed,rows=active_items,selectedVisibleIndex=visible_position,selectedId=self.selected,selection=selection,
                          selectedTimelineIndex=position,timelineContext=timeline_context,timelineContextFirstIndex=context_first,timelineBounds=self._timeline_bounds,
                          markers=[dict(id='marker-'+str(f),frame=f) for f in p.settings.get('frame_markers',[])],
                          history=dict(canUndo=bool(self.history.undo_stack) and self._candidate_source=='main' and not self._alignment_preview.active,canRedo=bool(self.history.redo_stack) and self._candidate_source=='main' and not self._alignment_preview.active),
                          hasSourceEvidence=bool(p.lyrics or p.visuals),
-                         task=dict(self._task),settings=settings,stage=self.stage,entryMode=self._entry_mode,pairingLabel=self._pairing_label,roi=normal_roi,ocrMultiRegion=p.settings.get('ocr_multi_region') is True,ocrRegionsConfigured=bool(p.settings.get('ocr_regions')),multiRois=normal_regions,regionCards=region_items,inputs={**p.inputs,'videoPath':p.inputs.get('video',''),'translationPath':p.inputs.get('translation',''),'sourcePath':p.inputs.get('ktv','')},api=deepcopy(self.api_state),
+                         task=dict(self._task),settings=settings,stage=self.stage,entryMode=self._entry_mode,pairingLabel=self._pairing_label,roi=normal_roi,ocrMultiRegion=p.settings.get('ocr_multi_region') is True,ocrRegionsConfigured=bool(p.settings.get('ocr_regions')),multiRois=normal_regions,regionCards=region_items,inputs={**p.inputs,'videoPath':p.inputs.get('video',''),'translationPath':p.inputs.get('translation',''),'sourcePath':p.inputs.get('ktv','')},api=deepcopy(self.api_state),mcp=self._mcp_bridge.status_snapshot() if getattr(self,'_mcp_bridge',None) is not None else {'running':False,'enabled':False,'readOnly':True,'port':11451,'endpointUrl':'','label':'MCP 未开启'},
                          # Completion marks reflect actual work, not the page the
                          # user visited or manually created rows. A cancelled or
                          # empty OCR run is not presented as successful evidence.
@@ -580,6 +896,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                                           'review':bool(items and self._confirmed_count==len(items))},
                          qc={k:v for k,v in self._qc.items() if k not in ('report','lastRescan')},alignment=deepcopy(self._alignment),closeDialog=deepcopy(self._close_dialog),
                          modelCenter=self._model_center_state(),
+                         ocrReady=bool(self._ocr_available),
                          diagnostics={'persistent':self.diagnostics.persistent,'temporary':self.diagnostics.fallback},
                          error=self._error_text,status=self._status,
                          capabilities={'editor.start':True,'separation.open':True,'vocal.start':True,'vocal.configure':True,'ocr':self._ocr_available,'ocr.start':self._ocr_available,'row.merge':True,'row.repeat':True,'row.fillGap':True,'row.rescan':True,'row.pairing':True,'project.rematch':True,'api.review':True,'api.reviewSaved':True,'settings.ocr':True,'settings.subtitleStyle':True,'history.show':True,'log.show':True,'diagnostics.export':True,'qc':True,'qc.open':True,'qc.start':True,
@@ -592,10 +909,21 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         self.stateChanged.emit()
 
     def _rebuild_preview(self):
+        from . import fx_studio_helper
+        from lyricsync.export import cue_content_lookup, cue_display_text
         p=self._display_project();events={};lookup={t.id:t.text for t in p.translations}
+        content_lookup=cue_content_lookup(p);mode=self._subtitle_content_mode(p)
+        fx_map=p.settings.get('cue_ass_effects') or {}
+        if not isinstance(fx_map,dict):fx_map={}
         for m in p.mappings:
             if valid_time(m.start,m.end) and not m.ignored:
-                text=mapping_text(p,m,lookup)
+                eff=str((fx_map.get(m.id) or {}).get('effect','') or '')
+                if fx_studio_helper.is_glow_effect(eff) or m.id.startswith('glow-'):
+                    continue
+                raw_text=mapping_text(p,m,lookup)
+                if fx_studio_helper.is_vector_drawing_text(raw_text):
+                    continue
+                text=cue_display_text(p,m,mode,lookup=content_lookup).strip()
                 events.setdefault(m.start,[]).append((m.id,text))
                 events.setdefault(m.end,[]).append((m.id,None))
         active={};self._preview_stamps=[];self._preview_texts=[];self._active_ids=[]
@@ -603,35 +931,83 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             for identity,text in sorted(changes,key=lambda pair:pair[1] is not None):
                 if text is None:active.pop(identity,None)
                 else:active[identity]=text
-            self._preview_stamps.append(stamp);self._preview_texts.append('\n'.join(active.values()));self._active_ids.append(list(active))
+            self._preview_stamps.append(stamp);self._preview_texts.append('\n'.join(v for v in active.values() if v));self._active_ids.append(list(active))
         self.layout_timer.start();self.mediaChanged.emit()
 
     def _begin_layout(self):
+        if self.layout_timer.isActive():self.layout_timer.stop()
         if self._layout_running:self._layout_pending=True;return
         self._layout_running=True;self._layout_pending=False
         snapshot=Project.from_dict(self._display_project().to_dict());revision=self.document.revision;generation=(self._alignment_preview.generation,self._candidate_generation)
+        frame_index=self.media_controller.index;mode=self._subtitle_content_mode(snapshot)
         def work(cancel,progress):
-            from lyricsync.export import layout_entries,layout_anchor,placement_options
-            from lyricsync.export import project_layout_rows
+            import re,unicodedata
+            from lyricsync.export import project_layout_rows,render_project_ass
+            from . import fx_studio_helper
             width=snapshot.video.get('width',1920) or 1920;height=snapshot.video.get('height',1080) or 1080
-            laid=project_layout_rows(snapshot)
-            events={}
+            laid=project_layout_rows(snapshot,content_mode=mode)
+            fx_map=snapshot.settings.get('cue_ass_effects') or {}
+            if not isinstance(fx_map,dict):fx_map={}
+            pos_re=re.compile(r'\\pos\s*\(\s*([-+]?\d+(?:\.\d+)?)\s*,\s*([-+]?\d+(?:\.\d+)?)\s*\)')
+            events={};box_events={}
             for n,row in enumerate(laid):
-                item={'text':row['text'],'xNormalized':row['x']/width,'yNormalized':row['y']/height,'alignment':row['alignment'],'fontSizeNormalized':row['font_size']/height,'fontFamily':row['style']['font'],'color':row['style']['color'],'bold':row['style']['bold'],'italic':row['style']['italic'],'speakerName':row['speaker_name']}
+                cid=row['cue_id']
+                cue_fx=fx_map.get(cid) if isinstance(fx_map.get(cid),dict) else {}
+                eff=str(cue_fx.get('effect','') or '')
+                if fx_studio_helper.is_glow_effect(eff) or cid.startswith('glow-'):
+                    continue
+                is_vec=fx_studio_helper.is_vector_drawing_text(row['text']) or cid.startswith('svg-') or eff.startswith('lyria-svg')
+                clean_row_text=row['display_text'].strip()
+                # Compute interactive drag box for independent per-cue / per-SVG picking
+                m_pos=pos_re.search(str(cue_fx.get('prefix_tags','') or '')) or pos_re.search(str(row['text'] or ''))
+                ax=float(m_pos.group(1)) if m_pos else float(row['x'])
+                ay=float(m_pos.group(2)) if m_pos else float(row['y'])
+                an=int(row['alignment'] or 2)
+                m_an=re.search(r'\\an([1-9])',str(cue_fx.get('prefix_tags','') or '')+str(row['text'] or ''))
+                if m_an:an=int(m_an.group(1))
+                if is_vec:
+                    bw=max(48.0,min(width*0.6,220.0));bh=max(48.0,min(height*0.6,180.0))
+                else:
+                    fs=max(12.0,float(row['font_size']))
+                    lines_txt=clean_row_text.splitlines() or [clean_row_text]
+                    max_units=max(sum(1.0 if unicodedata.east_asian_width(c) in 'WF' else 0.56 for c in ln) for ln in lines_txt)
+                    bw=max(fs*2.0,min(width*0.9,max_units*fs+24.0))
+                    bh=max(fs*1.4,len(lines_txt)*fs*1.32+12.0)
+                col=(an-1)%3;row_band=(an-1)//3
+                bx=ax if col==0 else (ax-bw*0.5 if col==1 else ax-bw)
+                by=ay if row_band==2 else (ay-bh*0.5 if row_band==1 else ay-bh)
+                box_item={'cueId':cid,'xNormalized':max(0.0,min(0.95,bx/width)),'yNormalized':max(0.0,min(0.95,by/height)),'widthNormalized':min(0.95,bw/width),'heightNormalized':min(0.9,bh/height),'anchorX':round(ax,1),'anchorY':round(ay,1),'isSvg':bool(is_vec),'hasFx':bool(cue_fx or '\\' in str(row['text'] or '')),'label':'SVG' if is_vec else (clean_row_text[:16] or cid)}
+                box_events.setdefault(row['start'],[]).append((cid,box_item));box_events.setdefault(row['end'],[]).append((cid,None))
+                if is_vec or not clean_row_text:
+                    continue
+                item={'text':clean_row_text,'xNormalized':ax/width,'yNormalized':ay/height,'alignment':row['alignment'],'fontSizeNormalized':row['font_size']/height,'fontFamily':row['style']['font'],'color':row['style']['color'],'bold':row['style']['bold'],'italic':row['style']['italic'],'speakerName':row['speaker_name']}
                 events.setdefault(row['start'],[]).append((n,item));events.setdefault(row['end'],[]).append((n,None))
-            active={};stamps=[];rows=[]
-            for stamp,changes in sorted(events.items()):
-                for identity,item in sorted(changes,key=lambda pair:pair[1] is not None):
+            active={};active_boxes={};stamps=[];rows=[];boxes=[]
+            all_stamps=sorted(set(events)|set(box_events))
+            for stamp in all_stamps:
+                for identity,item in sorted(events.get(stamp,()),key=lambda pair:pair[1] is not None):
                     if item is None:active.pop(identity,None)
                     else:active[identity]=item
-                stamps.append(stamp);rows.append(list(active.values()))
-            warning='部分字幕可能超出画面安全区，可按需调整字号或位置（不影响正常导出）。' if any(r.get('overflow') for r in laid) else ''
-            return stamps,rows,warning
+                for cid,bitem in sorted(box_events.get(stamp,()),key=lambda pair:pair[1] is not None):
+                    if bitem is None:active_boxes.pop(cid,None)
+                    else:active_boxes[cid]=bitem
+                stamps.append(stamp);rows.append(list(active.values()));boxes.append(list(active_boxes.values()))
+            warning='部分字幕可能超出画面安全区，可按需调整字号或位置（不影响正常导出）。' if any(r.get('overflow') and not fx_studio_helper.is_vector_drawing_text(r['text']) for r in laid) else ''
+            try:
+                preview_ass=render_project_ass(snapshot,frame_index=frame_index,content_mode=mode)
+            except Exception:
+                preview_ass=''
+            return stamps,rows,boxes,warning,preview_ass
         def completed(result,error):
             self._layout_running=False
             if revision==self.document.revision and generation==(self._alignment_preview.generation,self._candidate_generation):
-                if error:self._layout_error=str(error);self._layout_stamps=[];self._layout_rows=[]
-                else:self._layout_stamps,self._layout_rows,self._layout_error=result;self._layout_revision=revision
+                if error:self._layout_error=str(error);self._layout_stamps=[];self._layout_rows=[];self._layout_boxes=[];self._preview_ass_text='';self._last_valid_preview_ass=''
+                else:
+                    self._layout_stamps,self._layout_rows,self._layout_boxes,self._layout_error,self._preview_ass_text=result
+                    self._layout_revision=revision
+                    if self._preview_ass_text:
+                        self._last_valid_preview_ass=self._preview_ass_text
+                self._sync_effective_preview_ass()
                 self.mediaChanged.emit()
             if self._layout_pending or revision!=self.document.revision or generation!=(self._alignment_preview.generation,self._candidate_generation):self.layout_timer.start()
         self._start_job('subtitle-layout',work,completed,foreground=False,asset_dependent=False)
@@ -648,10 +1024,15 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         self.editor.project=self.document.project
         return True
 
-    def _changed(self):
+    def _changed(self,*,preview_dirty=None):
+        dirty=self._next_preview_dirty if preview_dirty is None else preview_dirty
+        self._next_preview_dirty=True
+        was_layout_synced=(self._layout_revision==self.document.revision)
         self._entry_observe_main()
         self.document.touch();self._error_text='';self._autosave_status='等待自动备份'
-        self.autosave_timer.start();self._refresh()
+        if not dirty and was_layout_synced:
+            self._layout_revision=self.document.revision
+        self.autosave_timer.start();self._refresh(True,preview_dirty=dirty)
 
     def _error(self,message):
         self.diagnostics.record('ui-error')
@@ -695,11 +1076,11 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             self._candidate_guard(name)
             if name in ('roi.multi', 'roi.set', 'roi.auto') and self.stage == 'review':
                 raise ValueError('请返回导入 / 识别页调整识别选区。')
-            if self._alignment_preview.active and (name.startswith(('row.','style.','timeline.','marker.','export.','history.','input.','textAllocation.')) or name in ('ocr.start','project.rematch','subtitle.move','settings.subtitleStyle','roi.set','roi.auto','roi.multi')) and name not in ('row.select','timeline.select','history.show'):
+            if self._alignment_preview.active and (name.startswith(('row.','style.','timeline.','marker.','export.','history.','input.','textAllocation.','ass.')) or name in ('ocr.start','project.rematch','subtitle.move','settings.subtitleStyle','roi.set','roi.auto','roi.multi','review.confirmSelected')) and name not in ('row.select','timeline.select','history.show'):
                 raise ValueError('当前正在预览 AI 建议，请先应用或切回主时间轴后再编辑、导出。')
-            if name in ('timeline.move','timeline.razor','row.edit','row.setBoundary','row.setCurrent','row.split','row.merge','row.restoreDetected','row.fillGap','row.rescan','row.adoptRescan','row.pairing'):
-                identities=payload.get('ids') or [payload.get('id',self.selected)]
-                if any(i in self.document.project.settings.get('manual_locked_ids',[]) for i in identities):raise ValueError('当前句已锁定，请先解锁再修改。')
+            if name in ('timeline.move','timeline.razor','row.edit','row.editSource','row.promptSource','row.setBoundary','row.setCurrent','row.split','row.merge','row.restoreDetected','row.fillGap','row.rescan','row.adoptRescan','row.pairing'):
+                identities=self._expand_target_ids(payload.get('ids') or [payload.get('id',self.selected)])
+                if any(i in self.document.project.settings.get('manual_locked_ids',[]) for i in identities):raise ValueError('当前句（或同组特效层）已锁定，请先解锁再修改。')
             if name not in ('timeline.move','row.edit','row.setBoundary','editor.activity','history.begin','history.end') and not name.startswith('media.'):
                 self.history.end()
             if name in ('media.seek','media.scrubBegin','media.step','media.play','media.cueFirst','media.cueLast'):
@@ -715,18 +1096,36 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                 elif not self._editor_id or identity==self._editor_id:
                     self._editor_active=False;self._editor_composing=False;self._editor_id='';self._ime_commit_pending=False;self.history.end()
             elif name=='view.filter':
-                self._unconfirmed_only=self._boolean(payload,'unconfirmedOnly',False);self._refresh()
+                self._unconfirmed_only=self._boolean(payload,'unconfirmedOnly',False);self._apply_view_projection();self._refresh(False)
+            elif name=='view.setFullWidth':
+                active=self._boolean(payload,'active',False)
+                if active!=self._full_width_active:
+                    self._full_width_active=active
+                    self._apply_view_projection()
+                self._refresh(False)
+            elif name=='view.collapseFxLayers':
+                collapsed=self._boolean(payload,'collapsed',True)
+                scope=str(payload.get('scope','') or '')
+                if scope=='fullWidth' or (not scope and self._full_width_active):
+                    self._collapse_fx_full_width=collapsed
+                else:
+                    self._collapse_fx_four_pane=collapsed
+                self._apply_view_projection()
+                self._refresh(False)
             elif name=='view.layout':self._set_workspace_layout(payload)
+            elif name=='view.timelineTextMode':self._set_workspace_layout({'timelineTextMode':payload.get('mode')})
+            elif name=='view.subtitleContentMode':self._set_subtitle_content_mode(payload)
             elif name=='error.clear':self._error_text='';self._refresh(False)
             elif name=='stage.set':
                 if payload.get('stage') not in ('import','ocr','review','export','qc'):raise ValueError('无效的流程页面。')
                 self.stage=payload['stage'];self._refresh(False)
+                if self.stage=='export' and not self._hardsub_encoders.get('probed') and not self._hardsub_encoders.get('probing'):
+                    self._start_encoder_probe()
             elif name=='editor.start':return self._start_editor(payload)
             elif name=='editor.continue':return self._continue_editor(payload)
             elif name=='project.newEntry':return self._new_entry(payload)
             elif name=='software.update':
-                from .software_update_dialog import SoftwareUpdateDialog
-                SoftwareUpdateDialog().exec()
+                self.updates.show()
             elif name in ('review.assignSpeaker','review.assignStyle','review.select','review.speakerShortcut','review.selectAll','review.clearSelection','review.selectSameSpeaker'):
                 from . import review_actions
                 if name=='review.select':review_actions.select(self,payload)
@@ -746,10 +1145,11 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                 if not change(self, payload):return False
             elif name=='roi.set':self._roi(payload)
             elif name=='subtitle.move':self._move_subtitle(payload)
+            elif name=='subtitle.moveCue':self._move_cue_position(payload)
             elif name=='roi.auto':self._auto_roi()
             elif name=='timeline.select':self._select_timeline(payload.get('id'))
             elif name=='timeline.move':
-                if self.editor.move_frames(self._row(payload.get('id')).id,self._integer(payload,'delta'),self.media_controller.index):self._hold_playing_interval()
+                if self._move_frames_group(self._row(payload.get('id')).id,self._integer(payload,'delta')):self._hold_playing_interval()
             elif name=='timeline.razor':self._razor(payload)
             elif name=='textAllocation.begin':self._begin_allocation(payload)
             elif name=='textAllocation.cancel':self._allocation={};self._allocation_context=None;self._refresh(False)
@@ -783,9 +1183,11 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             elif name=='row.select':self._select_row(payload.get('id'))
             elif name=='row.multiToggle':self._multi_toggle(payload)
             elif name=='row.multiClear':self._multi_selected.clear();self._refresh(False)
+            elif name=='row.promptSource':self._prompt_source(payload)
+            elif name=='row.editSource':self._edit_source(payload)
             elif name=='row.edit':
                 if self._editor_active and not self.history.group:self.history.begin('编辑字幕')
-                if self.editor.set_text(payload.get('id',self.selected),payload.get('text')):self._hold_playing_interval()
+                if self._sync_text_edit(payload.get('id',self.selected),payload.get('text')):self._hold_playing_interval()
                 if self._ime_commit_pending:self.history.end();self._ime_commit_pending=False
             elif name in ('row.setBoundary','row.setCurrent'):self._boundary(payload,current=name=='row.setCurrent')
             elif name=='row.confirmNext':self._confirm_next(payload)
@@ -797,7 +1199,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                     self.history.push(self.document.project,'锁定/解锁字幕')
                     if value:locked.add(row.id)
                     else:locked.discard(row.id)
-                    self.document.project.settings['manual_locked_ids']=sorted(locked);self._changed()
+                    self.document.project.settings['manual_locked_ids']=sorted(locked);self._changed(preview_dirty=False)
             elif name=='row.add':self._add(payload)
             elif name=='row.delete':self._delete_row(payload)
             elif name=='row.deleteSelected':self._delete_selected(payload)
@@ -812,7 +1214,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                 adopt_rescan(self.editor,payload.get('id',self.selected),payload.get('visualIds',[]))
             elif name=='pairing.workbench':
                 from .pairing_workbench import pairing_dialog
-                pairing_dialog(self).exec()
+                pairing_dialog(self,auto_prepair=payload.get('autoPrepair')).exec()
             elif name=='row.pairing':self._pairing(payload)
             elif name=='project.rematch':self._rematch()
             elif name=='settings.acceleration':
@@ -822,6 +1224,9 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             elif name=='settings.subtitleStyle':
                 from .dialogs import subtitle_style
                 subtitle_style(self)
+            elif name in ('settings.mcp','mcp.configure'):
+                from .mcp_dialog import show_mcp_dialog
+                show_mcp_dialog(self)
             elif name=='style.manager':
                 from .style_dialog import show_style_manager
                 show_style_manager(self,batch=payload.get('batch',False))
@@ -841,6 +1246,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                 from lyricsync.styles import apply_style
                 ids=[row.id for row in self.document.project.mappings if row.id in self._multi_selected]
                 if not ids and self.selected:ids=[self.selected]
+                ids=self._expand_target_ids(ids)
                 apply_style(self.document.project,self.history,ids,payload.get('id'))
                 self._changed()
             elif name in ('history.show','log.show'):
@@ -883,8 +1289,13 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             elif name=='ocr.start':self._ocr_settings(start_after=True)
             elif name=='task.cancel':
                 self.jobs.cancel(self._task.get('id',''));self._task['cancelling']=True
+                if self._hardsub_cancel_event is not None:
+                    self._hardsub_cancel_event.set()
                 self._task['label']=('正在取消请求，已完成的结果会保留…' if self._task.get('api') else '正在取消任务，已完成的结果会保留…');self._refresh(False)
             elif name=='export.ass':self._export(payload)
+            elif name=='export.probeEncoders':
+                self._start_encoder_probe(codec_family=str(payload.get('codecFamily','h264') or 'h264'),force=self._boolean(payload,'force',True))
+            elif name=='export.hardsub':self._export_hardsub(payload)
             elif name=='ktv.convert':self._convert(payload)
             elif name=='qc.open':self._open_qc(payload)
             elif name=='qc.roi':self._prepare_qc_regions(payload)
@@ -925,6 +1336,47 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                 from lyricsync.storage import atomic_json
                 atomic_json(self.storage_dir/'onboarding-guide.json',{'seen':True,'version':__version__})
                 self._refresh(False)
+                if getattr(self,'_deferred_startup_guide',False):
+                    self._deferred_startup_guide=False
+                    from .split_dialog import guide
+                    QTimer.singleShot(80,lambda:guide(self,'startup'))
+            elif name=='ass.command':
+                self._run_ass_command(payload)
+            elif name=='fullReview.setSort':
+                mode=str(payload.get('mode','time') or 'time')
+                if mode not in ('time','layer'):raise ValueError('无效的排序模式。')
+                if mode!=self._full_sort_mode:
+                    self._full_sort_mode=mode
+                    self._apply_view_projection()
+                    self._refresh(False)
+            elif name=='review.selectByLayer':
+                self._select_by_layer(payload)
+            elif name=='review.confirmSelected':
+                self._confirm_selected(payload)
+            elif name=='ass.duplicateLayer':
+                self._ass_duplicate_layer(payload)
+            elif name=='ass.setCueFx':
+                self._ass_set_cue_fx(payload)
+            elif name=='ass.applyGlow':
+                self._ass_apply_glow(payload)
+            elif name=='ass.clearGlow':
+                self._ass_clear_glow(payload)
+            elif name=='ass.applyGradient':
+                self._ass_apply_gradient(payload)
+            elif name=='ass.applyFade':
+                self._ass_apply_fade(payload)
+            elif name=='ass.applyTransform':
+                self._ass_apply_transform(payload)
+            elif name=='ass.applyClip':
+                self._ass_apply_clip(payload)
+            elif name=='ass.insertSvg':
+                self._ass_insert_svg(payload)
+            elif name=='ass.insertInlineSvg':
+                self._ass_insert_inline_svg(payload)
+            elif name=='ass.clearCueFx':
+                self._ass_set_cue_fx({**payload,'clear':True})
+            elif name=='ass.applyPreset':
+                self._ass_apply_preset(payload)
             else:raise ValueError('暂不支持此操作：'+str(name))
             if creation_before is not None:
                 created={m.id for m in self.document.project.mappings}-creation_before
@@ -960,6 +1412,137 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         left=finder.toPreviousBoundary();finder.setPosition(position);right=finder.toNextBoundary()
         return left if position-left<=right-position else right
 
+    def _check_group_unlocked(self, cue_id, project=None):
+        target = project or self.document.project
+        locked = set(target.settings.get('manual_locked_ids') or ())
+        ids = self._expand_target_ids([cue_id], target)
+        if any(cid in locked for cid in ids):
+            raise ValueError('当前句（或同组特效层）已锁定，请先解锁再修改。')
+        return ids
+
+    def _prompt_source(self, payload):
+        from PySide6.QtWidgets import QInputDialog
+        from lyricsync.export import resolve_cue_bilingual_parts
+        row = self._row(payload.get('id'))
+        document, revision = self.document, self.document.revision
+        original, main = resolve_cue_bilingual_parts(document.project, row)
+        value = original if row.text_role == 'translation' else main
+        if not value:
+            raise ValueError('当前句没有可编辑的原文。')
+        text, accepted = QInputDialog.getMultiLineText(None, '编辑时间轴原文', '原文', value)
+        if accepted:
+            if self.document is not document or document.revision != revision:
+                raise ValueError('工程已变化，请重新打开此句。')
+            self._edit_source({'id': row.id, 'text': text})
+
+    def _edit_source(self,payload):
+        from lyricsync.capsule_pairing import KEY
+        from lyricsync.export import resolve_cue_bilingual_parts
+        row=self._row(payload.get('id'));text=payload.get('text')
+        if not isinstance(text,str) or not text.strip():
+            raise ValueError('原文不能为空。')
+        p=self.document.project
+        if row.text_role!='translation':
+            return self._sync_text_edit(row.id,text)
+        old,_=resolve_cue_bilingual_parts(p,row)
+        displayed=next((r for r in self._all_rows if r['id']==row.id),{})
+        if text==old or (not old and text==displayed.get('ocr')):
+            return False
+        if not old and not displayed.get('ocr'):
+            raise ValueError('当前句没有可编辑的原文。')
+        draft=Project.from_dict(p.to_dict())
+        target=next(r for r in draft.mappings if r.id==row.id)
+        import copy
+        linked=[l for identity in target.lyric_ids for l in draft.lyrics if l.id==identity and not identity.startswith('ocr-source-')]
+        group=next((g for g in draft.settings.get(KEY,{}).get('groups',[]) if g.get('cue_id')==row.id),None)
+        if group and isinstance(group.get('before'),dict) and group['before'].get('text_role')!='translation':
+            group['before']['text_override']=text
+        if (len(linked)==1 and linked[0].subtitle_metadata.get('cue_source_edit')
+                and not any(other.id!=row.id and linked[0].id in other.lyric_ids for other in draft.mappings)
+                and not any(linked[0].id in other.get('lyric_ids', ()) for other in draft.settings.get('deleted_mappings', ()))):
+            lyric=linked[0]
+        else:
+            lyric=copy.deepcopy(linked[0]) if len(linked)==1 else Lyric('',text,target.start,target.end)
+            lyric.id='cue-source-edit-'+uuid.uuid4().hex
+            lyric.subtitle_metadata={**lyric.subtitle_metadata,'cue_source_edit':True}
+            draft.lyrics.append(lyric)
+        lyric.text=text;lyric.reading='';lyric.reading_segments=[]
+        target.confirmed=False
+        target.lyric_ids=[lyric.id]
+        if self._adopt_project(draft,'编辑原文'):
+            self._changed()
+            return True
+        return False
+
+    def _sync_text_edit(self, cue_id, text):
+        if not isinstance(text, str):
+            raise ValueError('字幕文本格式无效')
+        p = self.document.project
+        row = self._row(cue_id)
+        from . import fx_studio_helper
+        from lyricsync.export import has_ass_override_tags
+        old_raw = mapping_text(p, row)
+        if '{' not in text and (has_ass_override_tags(old_raw) or fx_studio_helper.is_vector_drawing_text(old_raw)):
+            preserved = fx_studio_helper.preserve_fx_on_clean_edit(old_raw, text)
+            if preserved != text:
+                text = preserved
+        grp = self._group_for_cue(cue_id, p) if self._effective_collapse_fx() else None
+        if grp is None:
+            return self.editor.set_text(cue_id, text)
+        self._check_group_unlocked(cue_id, p)
+        rows_map = {m.id: m for m in p.mappings}
+        from lyricsync import layer_groups
+        plain_new = fx_studio_helper.clean_display_text(text, inline_placeholder='').strip() or layer_groups.clean_comparable_text(text)
+        if mapping_text(p, row) == text and all(layer_groups.clean_comparable_text(mapping_text(p, rows_map[mid])) == layer_groups.clean_comparable_text(text) for mid in grp.member_ids if mid in rows_map):
+            return False
+        with self.history.transaction(p, '修改中文') as draft:
+            res = layer_groups.sync_group_text(draft, row.id, text)
+            draft_map = {m.id: m for m in draft.mappings}
+            draft_fx = dict(draft.settings.get('cue_ass_effects') or {})
+            for mid in res.get('updated_ids', []):
+                if mid in draft_map:
+                    eff = str((draft_fx.get(mid) or {}).get('effect', '') or '')
+                    if mid != row.id and (mid.startswith('glow-') or fx_studio_helper.is_glow_effect(eff)):
+                        draft_map[mid].text_override = plain_new
+                    draft_map[mid].confirmed = False
+                    draft_map[mid].locked = True
+        self._changed()
+        return True
+
+    def _move_frames_group(self, cue_id, delta):
+        p = self.document.project
+        grp = self._group_for_cue(cue_id, p) if self._effective_collapse_fx() else None
+        if grp is None:
+            return self.editor.move_frames(cue_id, delta, self.media_controller.index)
+        self._check_group_unlocked(cue_id, p)
+        if type(delta) is not int:
+            raise ValueError('移动帧数必须为整数。')
+        index = self.media_controller.index
+        if index is None:
+            raise ValueError('请等待视频帧索引加载完成。')
+        row = self._row(cue_id)
+        if not valid_time(row.start, row.end) or row.end > index.duration + 1e-6:
+            raise ValueError('当前句尚未设置有效的起止时间。')
+        first, last = index.first(row.start), index.last(row.end)
+        if first > last:
+            raise ValueError('当前句没有有效帧区间。')
+        shift = max(1 - first, min(delta, len(index.stamps) - last))
+        if not shift:
+            return False
+        start, end = index.interval(first + shift, last + shift)
+        from lyricsync import layer_groups
+        from lyricsync.editing import validate_boundaries
+        validate_boundaries(start, end, duration=p.video.get('duration') or None)
+        with self.history.transaction(p, '修改字幕时间') as draft:
+            res = layer_groups.sync_group_timing(draft, row.id, start=start, end=end)
+            draft_map = {m.id: m for m in draft.mappings}
+            for mid in res.get('updated_ids', []):
+                if mid in draft_map:
+                    draft_map[mid].confirmed = False
+                    draft_map[mid].locked = True
+        self._changed()
+        return True
+
     def _split(self,payload):
         if self._editor_composing:raise ValueError('请先完成当前输入法选词，再切分字幕。')
         row=self._row(payload.get('id'));text=mapping_text(self.document.project,row)
@@ -978,6 +1561,28 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         # ID disappears, _refresh falls back to the first cue and the timeline jumps.
         was_selected=self.selected==row.id
         displayed=self.media_controller.snapshot()['displayedFrame']
+        p=self.document.project
+        grp=self._group_for_cue(row.id,p) if self._effective_collapse_fx() else None
+        if grp is not None:
+            self._check_group_unlocked(row.id,p)
+            if frame not in p.settings.get('frame_markers',[]):raise ValueError('该标记点不存在')
+            from lyricsync import layer_groups
+            from lyricsync.ass_fx_presets import _character_gaps
+            from lyricsync.export import strip_ass_override_tags
+            plain_left=strip_ass_override_tags(text[:character]).lstrip()
+            gaps=_character_gaps(grp.clean_text)
+            if len(plain_left) not in gaps:
+                raise ValueError('切分点必须位于两个完整字素之间。')
+            split_idx=gaps.index(len(plain_left))
+            if not 0<split_idx<len(gaps)-1:
+                raise ValueError('切分点不能在句首或句尾。')
+            cut=index.stamp(frame)
+            with self.history.transaction(p,'按标记点切分字幕') as draft:
+                res=layer_groups.sync_group_split(draft,row.id,split_char_index=split_idx,cut_time=cut)
+                if was_selected:
+                    self._hold_selection(res['primary_right_id'] if displayed and displayed>=frame else res['primary_left_id'])
+            self._changed()
+            return
         def keep_selection(parts):
             if was_selected:
                 self._hold_selection(parts[1].id if displayed and displayed>=frame else parts[0].id)
@@ -986,6 +1591,71 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
     def _razor(self,payload):
         if self._editor_composing:raise ValueError('请先完成当前输入法选词，再切分字幕。')
         row=self._row(payload.get('id'));frame=self._integer(payload,'frame')
+        p=self.document.project
+        grp=self._group_for_cue(row.id,p) if self._effective_collapse_fx() else None
+        if grp is not None:
+            self._check_group_unlocked(row.id,p)
+            index=self.media_controller.index
+            if index is None:raise ValueError('请等待视频帧索引加载完成。')
+            if type(frame) is not int:raise ValueError('切点必须是整数帧号。')
+            if not valid_time(row.start,row.end) or row.end>index.duration+1e-6:raise ValueError('当前句尚未设置有效的起止时间。')
+            first,last=index.first(row.start),index.last(row.end)
+            if not first<frame<=last:raise ValueError('请在片段内部选择切点，前后都必须保留至少一帧。')
+            cut=index.stamp(frame)
+            if not row.start<cut<row.end:raise ValueError('切点不在字幕时间范围内。')
+            from lyricsync.editing import segments,_replace_pending,_store_pending,pending_text_links
+            with self.history.transaction(p,'剃刀切分时间') as draft:
+                effects=dict(draft.settings.get('cue_ass_effects') or {})
+                lookup={t.id:t.text for t in draft.translations}
+                rows_map={m.id:m for m in draft.mappings}
+                left_ids={}
+                right_ids={}
+                for mid in grp.member_ids:
+                    m=rows_map[mid]
+                    if not valid_time(m.start,m.end) or not (m.start<cut<m.end):
+                        raise ValueError('切点不在组内字幕时间范围内。')
+                    pref='glow-' if mid.startswith('glow-') else 'split-'
+                    left_ids[mid]=pref+uuid.uuid4().hex
+                    right_ids[mid]=pref+uuid.uuid4().hex
+                planned={}
+                for mid in grp.member_ids:
+                    orig=rows_map[mid]
+                    a,b=deepcopy(orig),deepcopy(orig)
+                    a.id,b.id=left_ids[mid],right_ids[mid]
+                    for part in (a,b):
+                        part.locked=True;part.confirmed=False
+                        part.lineage_ids=list(dict.fromkeys(orig.lineage_ids+[orig.id]))
+                        part.human_edited=True;part.method='human_razor';part.text_segments=segments(draft,orig)
+                    a.text_override=mapping_text(draft,orig,lookup);b.text_override='';a.end=b.start=cut
+                    planned[mid]=(a,b)
+                    if mid in effects:
+                        eff_a=deepcopy(effects[mid]);eff_b=deepcopy(effects[mid])
+                        for kind_prefix in ('lyria-glow:','lyria-layer:'):
+                            ev=str(eff_a.get('effect','') or '')
+                            if ev.startswith(kind_prefix):
+                                pid=ev[len(kind_prefix):]
+                                if pid in left_ids:
+                                    eff_a['effect']=kind_prefix+left_ids[pid]
+                                    eff_b['effect']=kind_prefix+right_ids[pid]
+                                break
+                        effects.pop(mid,None)
+                        effects[a.id]=eff_a;effects[b.id]=eff_b
+                replacement=[]
+                for m in draft.mappings:
+                    if m.id in planned:
+                        a,b=planned[m.id]
+                        replacement.extend([a,b])
+                    else:
+                        replacement.append(m)
+                draft.mappings=replacement
+                if effects:draft.settings['cue_ass_effects']=effects
+                p_left=left_ids[grp.primary_id];p_right=right_ids[grp.primary_id]
+                _replace_pending(draft,{grp.primary_id},p_left,p_right)
+                _store_pending(draft,pending_text_links(draft)+[{'left':p_left,'right':p_right}])
+                self._hold_selection(p_left);self._timeline_selection=True
+                self.razorSplitCreated.emit(p_left,p_right)
+            self._changed()
+            return
         def keep_selection(parts):
             # Keep the clicked clip's left half selected, without touching the
             # player. C remains active for a continuous series of time cuts.
@@ -1127,6 +1797,32 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         current=self._allocation
         if payload.get('leftId')!=current['leftId'] or payload.get('rightId')!=current['rightId']:raise ValueError('待分配的字幕片段已变动，请重试。')
         character=self._allocation_character(self._integer(payload,'offsetUtf16'))
+        p=self.document.project
+        left_grp=self._group_for_cue(current['leftId'],p) if self._effective_collapse_fx() else None
+        right_grp=self._group_for_cue(current['rightId'],p) if (self._effective_collapse_fx() and current['rightId']) else None
+        if left_grp is not None or right_grp is not None:
+            left_members=list(left_grp.member_ids) if left_grp else [current['leftId']]
+            right_members=list(right_grp.member_ids) if right_grp else ([current['rightId']] if current['rightId'] else [])
+            self.history.begin('分配已切分字幕文字')
+            try:
+                self.editor.allocate_text(current['leftId'],current['rightId'],character)
+                from lyricsync import layer_groups
+                rows_map={m.id:m for m in p.mappings}
+                for pid,members in ((current['leftId'],left_members),(current['rightId'],right_members)):
+                    if pid and pid in rows_map and len(members)>1:
+                        new_t=mapping_text(p,rows_map[pid])
+                        plain_new=layer_groups.clean_comparable_text(new_t)
+                        effects=p.settings.get('cue_ass_effects') or {}
+                        for mid in members:
+                            if mid!=pid and mid in rows_map:
+                                kind,_=layer_groups._relation(layer_groups._effect(effects,mid))
+                                prefix='' if kind=='lyria-glow' else layer_groups._leading_tags(mapping_text(p,rows_map[mid]))
+                                rows_map[mid].text_override=prefix+plain_new
+                                rows_map[mid].confirmed=False;rows_map[mid].locked=True;rows_map[mid].human_edited=True
+                self._changed()
+            finally:
+                self.history.end()
+            return
         self.editor.allocate_text(current['leftId'],current['rightId'],character)
 
     def _mark_allocation(self,payload):
@@ -1142,6 +1838,24 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         frame=self.media_controller.snapshot()['displayedFrame'] if current else self._integer(payload,'frame')
         if not frame:raise ValueError('视频画面尚未加载完成，请稍候。')
         start,end=index.interval(frame,frame)
+        p=self.document.project
+        grp=self._group_for_cue(row.id,p) if self._effective_collapse_fx() else None
+        if grp is not None:
+            self._check_group_unlocked(row.id,p)
+            new_start=start if edge=='first' else row.start
+            new_end=end if edge=='last' else row.end
+            if (new_start,new_end)==(row.start,row.end):return
+            from lyricsync import layer_groups
+            from lyricsync.editing import validate_boundaries
+            validate_boundaries(new_start,new_end,duration=p.video.get('duration') or None)
+            with self.history.transaction(p,'修改字幕时间') as draft:
+                res=layer_groups.sync_group_timing(draft,row.id,start=new_start,end=new_end)
+                draft_map={m.id:m for m in draft.mappings}
+                for mid in res.get('updated_ids',[]):
+                    if mid in draft_map:
+                        draft_map[mid].confirmed=False;draft_map[mid].locked=True
+            self._changed();self._hold_playing_interval()
+            return
         if self.editor.set_time(row.id,**({'start':start} if edge=='first' else {'end':end})):self._hold_playing_interval()
 
     def _cue_media(self,name):
@@ -1206,13 +1920,69 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                 # Confirming a playing cue must not permanently disable the
                 # frame-driven selection of the following cue.
                 self._hold_cue_selection=not self.media_controller.snapshot()['playing']
-        self.editor.confirm(row.id,value,before_notify=keep_selection)
+        p=self.document.project
+        grp=self._group_for_cue(row.id,p) if self._effective_collapse_fx() else None
+        if grp is not None:
+            self._check_group_unlocked(row.id,p)
+            rows_map={m.id:m for m in p.mappings}
+            if value:
+                for mid in grp.member_ids:
+                    m=rows_map.get(mid)
+                    if m is None or not valid_time(m.start,m.end) or not mapping_text(p,m).strip():
+                        raise ValueError('请先补全字幕文字和起止时间')
+            if all(rows_map[mid].confirmed==value and rows_map[mid].locked==value for mid in grp.member_ids if mid in rows_map):
+                return
+            from lyricsync import layer_groups
+            try:
+                self._next_preview_dirty=False
+                with self.history.transaction(p,'确认字幕' if value else '取消确认') as draft:
+                    res=layer_groups.sync_group_confirm(draft,[row.id],value)
+                    draft_map={m.id:m for m in draft.mappings}
+                    for mid in res.get('updated_ids',[]):
+                        if mid in draft_map:
+                            draft_map[mid].locked=value
+                keep_selection()
+                self._changed(preview_dirty=False)
+            finally:
+                self._next_preview_dirty=True
+            return
+        try:
+            self._next_preview_dirty=False
+            self.editor.confirm(row.id,value,before_notify=keep_selection)
+        finally:
+            self._next_preview_dirty=True
 
     def _confirm_next(self,payload):
         row=self._row(payload.get('id'));visible=[r['id'] for r in self.model.items]
         position=visible.index(row.id) if row.id in visible else -1
         next_id=visible[position+1] if 0<=position<len(visible)-1 else None
-        self.editor.confirm(row.id,True)
+        p=self.document.project
+        grp=self._group_for_cue(row.id,p) if self._effective_collapse_fx() else None
+        if grp is not None:
+            self._check_group_unlocked(row.id,p)
+            rows_map={m.id:m for m in p.mappings}
+            for mid in grp.member_ids:
+                m=rows_map.get(mid)
+                if m is None or not valid_time(m.start,m.end) or not mapping_text(p,m).strip():
+                    raise ValueError('请先补全字幕文字和起止时间')
+            from lyricsync import layer_groups
+            try:
+                self._next_preview_dirty=False
+                with self.history.transaction(p,'确认字幕') as draft:
+                    res=layer_groups.sync_group_confirm(draft,[row.id],True)
+                    draft_map={m.id:m for m in draft.mappings}
+                    for mid in res.get('updated_ids',[]):
+                        if mid in draft_map:
+                            draft_map[mid].locked=True
+                self._changed(preview_dirty=False)
+            finally:
+                self._next_preview_dirty=True
+        else:
+            try:
+                self._next_preview_dirty=False
+                self.editor.confirm(row.id,True)
+            finally:
+                self._next_preview_dirty=True
         if next_id and any(m.id==next_id for m in self.document.project.mappings):
             self._select_row(next_id);self._message('已确认，进入下一句。')
         else:self._message('已确认最后一句。')
@@ -1261,7 +2031,22 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         if index is None:raise ValueError('视频帧索引正在加载，请稍候。')
         if not 1<=first<=last<=len(index.stamps):raise ValueError('起止时间不能超出视频范围，且出点不能早于入点。')
         start,end=index.interval(first,last)
+        p=self.document.project
+        grp=self._group_for_cue(identity,p) if self._effective_collapse_fx() else None
         self._hold_selection(identity);self._timeline_selection=True
+        if grp is not None:
+            self._check_group_unlocked(identity,p)
+            from lyricsync import layer_groups
+            from lyricsync.editing import validate_boundaries
+            validate_boundaries(start,end,duration=p.video.get('duration') or None)
+            with self.history.transaction(p,'修改字幕时间') as draft:
+                res=layer_groups.sync_group_timing(draft,identity,start=start,end=end)
+                draft_map={m.id:m for m in draft.mappings}
+                for mid in res.get('updated_ids',[]):
+                    if mid in draft_map:
+                        draft_map[mid].confirmed=False;draft_map[mid].locked=True
+            self._changed()
+            return
         self.editor.set_time(identity,start=start,end=end)
 
     def _manual_create_range(self,first,last):
@@ -1281,22 +2066,46 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         if self._editor_active or self._editor_composing:raise ValueError('请先退出文字编辑。')
         identities=payload.get('ids')
         if not isinstance(identities,list) or not identities or any(not isinstance(i,str) for i in identities):raise ValueError('请先选择要删除的字幕。')
-        rows=[self._row(i) for i in dict.fromkeys(identities)]
-        ids={m.id for m in rows}
-        if ids.intersection(self.document.project.settings.get('manual_locked_ids',[])):raise ValueError('选中的字幕包含已锁定句，请先解锁。')
+        p=self.document.project
+        raw_rows=[self._row(i) for i in dict.fromkeys(identities)]
+        expanded=self._expand_target_ids([r.id for r in raw_rows],p)
+        ids=set(expanded)
+        if ids.intersection(p.settings.get('manual_locked_ids',[])):raise ValueError('选中的字幕（或同组特效层）包含已锁定句，请先解锁。')
         ordered=self._review_order(self._all_rows)
         origin=next((n for n,r in enumerate(ordered) if r['id']==self.selected),0)
         neighbours=ordered[origin+1:]+list(reversed(ordered[:origin]))
-        next_id=next((r['id'] for r in neighbours if r['id'] not in ids and (not self._unconfirmed_only or not r['confirmed'])),'')
+        next_id=next((r['id'] for r in neighbours if r['id'] not in ids and (not self._unconfirmed_only or not r['confirmed']) and (not self._effective_collapse_fx() or not r.get('isCollapsedSecondary'))),'')
+        if self._effective_collapse_fx():
+            from lyricsync import layer_groups
+            with self.history.transaction(p,'批量删除字幕') as draft:
+                layer_groups.sync_group_delete(draft,[r.id for r in raw_rows])
+            self._multi_selected.clear();self._hold_selection(next_id);self._changed()
+            self._message(f'已删除 {len(raw_rows)} 组共 {len(expanded)} 句，可使用撤销恢复。')
+            return
         candidate=Project.from_dict(self.document.project.to_dict())
         editor=Editor(candidate,History())
-        for row in rows:editor.delete_mapping(row.id)
+        for row in raw_rows:editor.delete_mapping(row.id)
         self._adopt_project(candidate,'批量删除字幕')
         self._multi_selected.clear();self._hold_selection(next_id);self._changed()
-        self._message(f'已删除 {len(rows)} 句，可使用撤销恢复。')
+        self._message(f'已删除 {len(raw_rows)} 句，可使用撤销恢复。')
 
     def _delete_row(self,payload):
         row=self._row(payload.get('id'));rows=self.document.project.mappings
+        p=self.document.project
+        grp=self._group_for_cue(row.id,p) if self._effective_collapse_fx() else None
+        if grp is not None:
+            drop_ids=set(grp.member_ids)
+            if drop_ids.intersection(p.settings.get('manual_locked_ids',[])):
+                raise ValueError('当前句（或同组特效层）已锁定，请先解锁。')
+            position=rows.index(row)
+            neighbours=rows[position+1:]+list(reversed(rows[:position]))
+            next_id=next((m.id for m in neighbours if m.id not in drop_ids and (not self._unconfirmed_only or self._timeline_selection or not m.confirmed)),'')
+            from lyricsync import layer_groups
+            with self.history.transaction(p,'删除当前字幕') as draft:
+                layer_groups.sync_group_delete(draft,[row.id])
+            self._hold_selection(next_id);self._changed()
+            self._message('已删除当前句及其同组特效层，可使用撤销恢复。')
+            return
         if row.id in self.document.project.settings.get('manual_locked_ids',[]):
             raise ValueError('当前句已锁定，请先解锁。')
         position=rows.index(row)
@@ -1381,7 +2190,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             self._hold_playing_interval();self._message(('重做：' if redo else '撤销：')+label)
 
     def _settings(self,payload):
-        allowed={'motion':'motion','subtitlePreview':'subtitle_preview','playerRounded':'player_rounded','playerGlass':'player_glass','apiEnabled':'api_auto_review','language':'language'}
+        allowed={'motion':'motion','subtitlePreview':'subtitle_preview','libassPreview':'libass_preview','playerRounded':'player_rounded','playerGlass':'player_glass','apiEnabled':'api_auto_review','language':'language'}
         key=payload.get('key')
         if key not in allowed:raise ValueError('暂不支持修改此项设置。')
         value=payload.get('value')
@@ -1391,13 +2200,666 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         if self.document.project.settings.get(allowed[key])!=value:
             self.history.push(self.document.project,'修改设置');self.document.project.settings[allowed[key]]=value;self._changed()
 
+    def _run_ass_command(self,payload):
+        import re
+        from lyricsync.export import strip_ass_override_tags
+        from lyricsync.styles import validate_overrides
+        if self._alignment_preview.active or self._candidate_source!='main':
+            raise ValueError('当前为只读预览状态，请先回到主时间轴后再执行 ASS 命令。')
+        raw=str(payload.get('text','') or '').strip()
+        if not raw:
+            raise ValueError('请输入 ASS 命令，例如：{\\fad(200,200)} 或 1-10 {\\blur2} 或 layer 2。')
+        p=self.document.project
+        ordered_rows=self._review_order([{'id':m.id} for m in p.mappings])
+        ordered_ids=[r['id'] for r in ordered_rows]
+        if not ordered_ids:
+            raise ValueError('当前工程还没有字幕句段。')
+
+        scope_label='当前句'
+        target_ids=[]
+        rest=raw
+        m_all=re.match(r'^(?:all|\*)\s+(.+)$',raw,re.I)
+        m_sel=re.match(r'^(?:selected|sel)\s+(.+)$',raw,re.I)
+        m_range=re.match(r'^(\d+)\s*(?:-|to|\.\.)\s*(\d+)\s+(.+)$',raw,re.I)
+        m_single=re.match(r'^(\d+)\s+(.+)$',raw)
+        if m_all:
+            target_ids=list(ordered_ids);rest=m_all.group(1).strip();scope_label=f'全部 {len(target_ids)} 句'
+        elif m_sel:
+            chosen=[i for i in self._multi_selected if i in ordered_ids] or ([self.selected] if self.selected in ordered_ids else [])
+            target_ids=chosen;rest=m_sel.group(1).strip();scope_label=f'已选 {len(target_ids)} 句'
+        elif m_range:
+            a,b=int(m_range.group(1)),int(m_range.group(2))
+            lo,hi=max(1,min(a,b)),min(len(ordered_ids),max(a,b))
+            target_ids=ordered_ids[lo-1:hi];rest=m_range.group(3).strip();scope_label=f'第 {lo}–{hi} 句'
+        elif m_single and not m_single.group(2).strip().startswith('='):
+            idx=int(m_single.group(1))
+            if not 1<=idx<=len(ordered_ids):
+                raise ValueError(f'句号 {idx} 超出范围（1–{len(ordered_ids)}）。')
+            target_ids=[ordered_ids[idx-1]];rest=m_single.group(2).strip();scope_label=f'第 {idx} 句'
+        else:
+            chosen=[cid for cid in ordered_ids if cid in self._multi_selected]
+            target_ids=chosen if len(chosen)>1 else ([self.selected] if self.selected in ordered_ids else [ordered_ids[0]])
+            scope_label=f'已选 {len(target_ids)} 句' if len(target_ids)>1 else '当前句'
+
+        if not target_ids:
+            raise ValueError('未匹配到可操作的字幕句段。')
+
+        rest_low=rest.casefold()
+        m_pos=re.match(r'^pos\s+(top|bottom)$',rest_low)
+        if m_pos:
+            pos=m_pos.group(1)
+            with self.history.transaction(p,f'ASS 命令：pos {pos}') as draft:
+                draft.settings['subtitle_position']=pos
+                draft.settings['subtitle_custom_alignment']=8 if pos=='top' else 2
+                draft.settings['subtitle_height_percent']=6 if pos=='top' else 80
+            self._changed(preview_dirty=True)
+            self._message(f'已将全局字幕位置设为{"顶部 12 点位" if pos=="top" else "底部默认"}（可一步撤销）')
+            return
+
+        locked=set(p.settings.get('manual_locked_ids',[]))
+        locked_hits=[cid for cid in target_ids if cid in locked]
+        if locked_hits:
+            raise ValueError('目标中包含已锁定句，请先解锁再应用 ASS 命令。')
+
+        m_layer=re.match(r'^layer\s+(\d+)$',rest_low)
+        m_effect=re.match(r'^effect\s*(.*)$',rest,re.I)
+        m_size=re.match(r'^(?:size|fs)\s+(\d+)$',rest_low)
+        append_mode=False
+        tag_text=''
+        if rest_low in ('clear','clear fx','reset','none'):
+            action='clear'
+        elif m_layer:
+            layer_val=int(m_layer.group(1))
+            if not 0<=layer_val<=999:raise ValueError('图层编号须在 0–999 之间。')
+            action='layer'
+        elif m_effect and rest_low.startswith('effect'):
+            eff_val=m_effect.group(1).strip()
+            if any(c in eff_val for c in (',','\r','\n')):raise ValueError('effect 字段不能包含逗号或换行符。')
+            action='effect'
+        elif m_size:
+            size_val=int(m_size.group(1))
+            if not 8<=size_val<=512:raise ValueError('字号须在 8–512 之间。')
+            action='size'
+        else:
+            body=rest
+            if body.startswith('+'):
+                append_mode=True;body=body[1:].strip()
+            elif body.casefold().startswith('append '):
+                append_mode=True;body=body[7:].strip()
+            elif body.casefold().startswith('tag '):
+                body=body[4:].strip()
+            if body.startswith('{') and body.endswith('}'):
+                tag_text=body
+            elif body.startswith('\\'):
+                tag_text='{'+body+'}'
+            else:
+                raise ValueError(f'无法识别的 ASS 命令：{rest}。示例：{{\\fad(200,200)}}、1-10 {{\\blur2}}、layer 2、size 64、clear、pos top')
+            if '\r' in tag_text or '\n' in tag_text:
+                raise ValueError('ASS 标签中不能包含换行符。')
+            action='tag'
+
+        with self.history.transaction(p,f'ASS 命令：{raw[:36]}') as draft:
+            fx_map=dict(draft.settings.get('cue_ass_effects') or {})
+            row_map={m.id:m for m in draft.mappings}
+            tr_map={t.id:t for t in draft.translations}
+            for cid in target_ids:
+                row=row_map[cid]
+                if action=='clear':
+                    fx_map.pop(cid,None)
+                    if row.text_override and strip_ass_override_tags(row.text_override)!=row.text_override:
+                        cleaned=strip_ass_override_tags(row.text_override).strip()
+                        if cleaned:row.text_override=cleaned
+                    for tid in row.translation_ids:
+                        tr=tr_map.get(tid)
+                        if tr and strip_ass_override_tags(tr.text)!=tr.text:
+                            cleaned=strip_ass_override_tags(tr.text).strip()
+                            if cleaned:tr.text=cleaned
+                elif action=='layer':
+                    entry=dict(fx_map.get(cid) or {});entry['layer']=layer_val;fx_map[cid]=entry
+                elif action=='effect':
+                    entry=dict(fx_map.get(cid) or {});entry['effect']=eff_val;fx_map[cid]=entry
+                elif action=='size':
+                    row.style_overrides=validate_overrides({**dict(row.style_overrides or {}),'size':size_val})
+                    row.human_edited=True
+                elif action=='tag':
+                    entry=dict(fx_map.get(cid) or {})
+                    if append_mode and entry.get('prefix_tags'):
+                        old_inner=str(entry['prefix_tags']).strip()
+                        old_inner=old_inner[1:-1].strip() if (old_inner.startswith('{') and old_inner.endswith('}')) else old_inner
+                        new_inner=tag_text[1:-1].strip()
+                        if not new_inner.startswith('\\'):new_inner='\\'+new_inner
+                        entry['prefix_tags']='{'+old_inner+new_inner+'}'
+                    else:
+                        entry['prefix_tags']=tag_text
+                    fx_map[cid]=entry
+            draft.settings['cue_ass_effects']=fx_map
+
+        self._changed(preview_dirty=True)
+        self._message(f'已对{scope_label}应用 ASS 命令：{rest}（可一步撤销）')
+
+    @Slot(str,result='QVariantMap')
+    def parseAssFx(self,prefix_tags):
+        from . import fx_studio_helper
+        raw=str(prefix_tags or '')
+        parsed=dict(fx_studio_helper.parse_transform_tags(raw))
+        fad=fx_studio_helper.parse_fad_tag(raw)
+        if fad is not None:
+            parsed['fadeInMs']=fad[0];parsed['fadeOutMs']=fad[1]
+        clip=fx_studio_helper.parse_clip_tag(raw)
+        if clip is not None:
+            parsed['clip']=clip
+        if 'pos' in parsed:
+            parsed['posX'],parsed['posY']=parsed['pos']
+        if 'move' in parsed:
+            mv=parsed['move']
+            parsed['moveX1'],parsed['moveY1'],parsed['moveX2'],parsed['moveY2']=mv[:4]
+        if 'org' in parsed:
+            parsed['orgX'],parsed['orgY']=parsed['org']
+        return parsed
+
+    def _target_cue_ids(self,payload,*,allow_single=True):
+        p=self.document.project
+        valid={m.id for m in p.mappings}
+        raw=payload.get('ids')
+        if isinstance(raw,list) and raw:
+            ids=[cid for cid in dict.fromkeys(raw) if cid in valid]
+        elif isinstance(payload.get('id'),str) and payload['id'] in valid:
+            ids=[payload['id']]
+        else:
+            multi=[m.id for m in p.mappings if m.id in self._multi_selected]
+            if multi:ids=multi
+            elif allow_single and self.selected in valid:ids=[self.selected]
+            else:ids=[]
+        if not ids:
+            raise ValueError('请先选择要操作的字幕句。')
+        locked=set(p.settings.get('manual_locked_ids',[]))
+        if any(cid in locked for cid in ids):
+            raise ValueError('所选句中包含已锁定句，请先解锁再应用特效。')
+        return ids
+
+    def _select_by_layer(self,payload):
+        p=self.document.project
+        effects=p.settings.get('cue_ass_effects') or {}
+        if not isinstance(effects,dict):effects={}
+        glow_only=bool(payload.get('glowOnly',False))
+        target_layer=payload.get('layer')
+        from . import fx_studio_helper
+        matched=[]
+        for row in self.model.items:
+            cid=row['id']
+            fx=effects.get(cid) if isinstance(effects.get(cid),dict) else {}
+            lyr=fx.get('layer',0) if type(fx.get('layer')) is int else 0
+            if glow_only:
+                if fx_studio_helper.is_glow_effect(fx.get('effect','')):
+                    matched.append(cid)
+            elif target_layer is not None and lyr==int(target_layer):
+                matched.append(cid)
+        if not matched:
+            raise ValueError('当前列表中没有符合该图层的字幕句。')
+        self._multi_selected=set(matched)
+        self._review_range_anchor=matched[0]
+        if self.selected not in self._multi_selected:
+            self.selected=matched[0]
+        self._refresh(False)
+        self._message(f'已选中 {len(matched)} 条{"发光层 " if glow_only else ""}L{target_layer if target_layer is not None else 0} 字幕。')
+
+    def _confirm_selected(self,payload):
+        p=self.document.project
+        ids=self._expand_target_ids(self._target_cue_ids(payload),p)
+        locked=set(p.settings.get('manual_locked_ids',[]))
+        if any(cid in locked for cid in ids):
+            raise ValueError('所选句（或同组特效层）中包含已锁定句，请先解锁再确认。')
+        val=self._boolean(payload,'confirmed',True)
+        rows={m.id:m for m in p.mappings}
+        if val:
+            for cid in ids:
+                m=rows.get(cid)
+                if m is None or not valid_time(m.start,m.end) or not mapping_text(p,m).strip():
+                    raise ValueError('请先补全字幕文字和起止时间')
+        with self.history.transaction(p,'批量确认字幕' if val else '批量取消确认') as draft:
+            draft_map={m.id:m for m in draft.mappings}
+            for cid in ids:
+                draft_map[cid].confirmed=val;draft_map[cid].human_edited=True;draft_map[cid].locked=val
+        self._changed(preview_dirty=False)
+        self._message(f'已{"确认" if val else "取消确认"} {len(ids)} 句。')
+
+    def _ass_duplicate_layer(self,payload):
+        from lyricsync.export import strip_ass_override_tags
+        p=self.document.project
+        ids=self._target_cue_ids(payload)
+        target_layer=max(0,min(999,int(payload.get('targetLayer',0))))
+        top_layer=max(0,min(999,int(payload.get('topLayer',1))))
+        offset_x=float(payload.get('offsetX',0.0) or 0.0)
+        offset_y=float(payload.get('offsetY',0.0) or 0.0)
+        prefix_tags=str(payload.get('prefixTags','') or '').strip()
+        eff_name=str(payload.get('effect','') or '').strip()
+        if any(c in eff_name for c in (',','\r','\n')):raise ValueError('effect 字段不能包含逗号或换行符。')
+        if '\r' in prefix_tags or '\n' in prefix_tags:raise ValueError('ASS 标签不能包含换行符。')
+        created_ids=[]
+        with self.history.transaction(p,'复制重合特效图层') as draft:
+            fx_map=dict(draft.settings.get('cue_ass_effects') or {})
+            tr_map={t.id:t.text for t in draft.translations}
+            for cid in ids:
+                parent=next((m for m in draft.mappings if m.id==cid),None)
+                if parent is None:continue
+                p_fx=dict(fx_map.get(cid) or {})
+                p_fx['layer']=top_layer
+                fx_map[cid]=p_fx
+                raw_text=mapping_text(draft,parent,tr_map)
+                plain=strip_ass_override_tags(raw_text).strip() or raw_text
+                dup_id='layer-'+uuid.uuid4().hex[:12]
+                dup=Mapping(
+                    id=dup_id,translation_ids=[],lyric_ids=[],
+                    start=parent.start,end=parent.end,text_override=plain,
+                    text_role=parent.text_role,confirmed=parent.confirmed,
+                    locked=False,ignored=parent.ignored,human_edited=True,
+                    speaker_id=parent.speaker_id,speaker_name=parent.speaker_name,
+                    speaker_style=deepcopy(parent.speaker_style),
+                    style_id=parent.style_id,style_overrides=deepcopy(parent.style_overrides),
+                    lineage_ids=[parent.id],reasons=['复制特效图层'],
+                )
+                idx=draft.mappings.index(parent)
+                draft.mappings.insert(idx,dup)
+                fx_map[dup_id]={
+                    'layer':target_layer,
+                    'prefix_tags':prefix_tags or '{\\blur4\\bord4}',
+                    'effect':eff_name or f'lyria-layer:{parent.id}',
+                    'offset_x':round(offset_x,2),
+                    'offset_y':round(offset_y,2),
+                }
+                created_ids.append(dup_id)
+            draft.settings['cue_ass_effects']=fx_map
+        if created_ids and bool(payload.get('selectNew',True)):
+            self._multi_selected=set(created_ids)
+            self._review_range_anchor=created_ids[0]
+            self.selected=created_ids[0]
+        self._changed(preview_dirty=True)
+        self._message(f'已同轴复制并选中 {len(created_ids)} 条 L{target_layer} 图层（可一步撤销）。')
+
+    def _ass_set_cue_fx(self,payload):
+        from . import fx_studio_helper
+        p=self.document.project
+        ids=self._target_cue_ids(payload)
+        clear=bool(payload.get('clear',False))
+        merge=bool(payload.get('merge',False))
+        with self.history.transaction(p,'更新 ASS 特效代码') as draft:
+            fx_map=dict(draft.settings.get('cue_ass_effects') or {})
+            for cid in ids:
+                if clear:
+                    fx_map.pop(cid,None)
+                    continue
+                entry=dict(fx_map.get(cid) or {})
+                if 'prefixTags' in payload:
+                    raw_tags=str(payload['prefixTags'] or '').strip()
+                    if '\r' in raw_tags or '\n' in raw_tags:raise ValueError('ASS 标签不能包含换行符。')
+                    if raw_tags and not (raw_tags.startswith('{') and raw_tags.endswith('}')):
+                        raw_tags='{'+(raw_tags if raw_tags.startswith('\\') else '\\'+raw_tags)+'}'
+                    if merge and entry.get('prefix_tags'):
+                        old=str(entry['prefix_tags']).strip()
+                        old_inner=old[1:-1].strip() if old.startswith('{') and old.endswith('}') else old
+                        new_inner=raw_tags[1:-1].strip() if raw_tags else ''
+                        entry['prefix_tags']=('{'+old_inner+new_inner+'}') if (old_inner or new_inner) else ''
+                    else:
+                        entry['prefix_tags']=raw_tags
+                if 'layer' in payload and payload['layer'] is not None:
+                    lyr=int(payload['layer'])
+                    if not 0<=lyr<=999:raise ValueError('图层编号须在 0–999 之间。')
+                    entry['layer']=lyr
+                if 'effect' in payload:
+                    eff=str(payload['effect'] or '').strip()
+                    if any(c in eff for c in (',','\r','\n')):raise ValueError('effect 字段不能包含逗号或换行符。')
+                    entry['effect']=eff
+                if 'offsetX' in payload and payload['offsetX'] is not None:
+                    ox=float(payload['offsetX'])
+                    if not -4000<=ox<=4000:raise ValueError('offsetX 须在 -4000..4000 之间。')
+                    entry['offset_x']=round(ox,2)
+                if 'offsetY' in payload and payload['offsetY'] is not None:
+                    oy=float(payload['offsetY'])
+                    if not -4000<=oy<=4000:raise ValueError('offsetY 须在 -4000..4000 之间。')
+                    entry['offset_y']=round(oy,2)
+                if entry:
+                    fx_map[cid]=entry
+                else:
+                    fx_map.pop(cid,None)
+            draft.settings['cue_ass_effects']=fx_map
+        self._changed(preview_dirty=True)
+        self._message(f'已{"清除" if clear else "保存"} {len(ids)} 句 ASS 特效参数（可一步撤销）。')
+
+    def _ass_apply_glow(self,payload):
+        from . import fx_studio_helper
+        p=self.document.project
+        scope=str(payload.get('scope','selected') or 'selected')
+        ids=None if scope=='all' else self._target_cue_ids(payload)
+        res={}
+        label='全曲一键同步发光字' if scope=='all' else '应用双层边缘发光字'
+        with self.history.transaction(p,label) as draft:
+            res=fx_studio_helper.apply_glow_layers(
+                draft,
+                target_ids=ids,
+                scope=scope,
+                blur=float(payload.get('blur',10.0)),
+                bord=float(payload.get('bord',0.0)),
+                glow_color=str(payload.get('glowColor','#B58CFF')),
+                glow_alpha=int(payload.get('glowAlpha',0)),
+                offset_x=float(payload.get('offsetX',0.0)),
+                offset_y=float(payload.get('offsetY',0.0)),
+                top_color=payload.get('topColor','#FFFFFF'),
+                strip_top_outline=bool(payload.get('stripTopOutline',True)),
+                base_layer=int(payload.get('baseLayer',0)),
+                top_layer=int(payload.get('topLayer',1)),
+            )
+        self._changed(preview_dirty=True)
+        total=len(res.get('parent_ids',[]))
+        self._message(f'已完成 {total} 句双层发光同步（新建 {len(res.get("created_glow_ids",[]))}，更新 {len(res.get("updated_glow_ids",[]))}，可一步撤销）。')
+
+    def _ass_clear_glow(self,payload):
+        from . import fx_studio_helper
+        p=self.document.project
+        scope=str(payload.get('scope','all') or 'all')
+        ids=None if scope=='all' else self._target_cue_ids(payload)
+        with self.history.transaction(p,'清除发光层') as draft:
+            res=fx_studio_helper.clear_glow_layers(draft,target_ids=ids,scope=scope)
+        self._changed(preview_dirty=True)
+        self._message(f'已清理 {len(res.get("removed_ids",[]))} 条发光图层。')
+
+    def _ass_apply_gradient(self,payload):
+        from . import fx_studio_helper
+        p=self.document.project
+        ids=self._target_cue_ids(payload)
+        clear=bool(payload.get('clear',False))
+        start_c=str(payload.get('startColor','#FF9EC4'))
+        end_c=str(payload.get('endColor','#B58CFF'))
+        mode=str(payload.get('mode','char_1c') or 'char_1c')
+        with self.history.transaction(p,'清除渐变染色' if clear else '应用渐变染色特效') as draft:
+            rows={m.id:m for m in draft.mappings}
+            tr_map={t.id:t.text for t in draft.translations}
+            fx_map=dict(draft.settings.get('cue_ass_effects') or {})
+            for cid in ids:
+                row=rows[cid]
+                raw_text=mapping_text(draft,row,tr_map)
+                if clear:
+                    cleaned=fx_studio_helper.strip_char_gradient_tags(raw_text)
+                    row.text_override=cleaned;row.human_edited=True
+                    entry=dict(fx_map.get(cid) or {})
+                    if 'prefix_tags' in entry:
+                        merged=fx_studio_helper.merge_override_tags(entry['prefix_tags'],{'1c':None,'3c':None,'t':None})
+                        if merged:entry['prefix_tags']=merged
+                        else:entry.pop('prefix_tags',None)
+                    if entry:fx_map[cid]=entry
+                    else:fx_map.pop(cid,None)
+                elif mode=='time':
+                    t1=int(payload.get('t1Ms',0));t2=int(payload.get('t2Ms',600))
+                    tag=fx_studio_helper.build_time_gradient_tag(start_c,end_c,t1_ms=t1,t2_ms=t2)
+                    entry=dict(fx_map.get(cid) or {})
+                    inner=tag[1:-1]
+                    entry['prefix_tags']=fx_studio_helper.merge_override_tags(entry.get('prefix_tags',''),{'1c':None,'t':inner})
+                    fx_map[cid]=entry
+                else:
+                    target='3c' if mode=='char_3c' else '1c'
+                    grad_text=fx_studio_helper.build_char_gradient_text(raw_text,start_c,end_c,target=target)
+                    row.text_override=grad_text;row.human_edited=True
+            draft.settings['cue_ass_effects']=fx_map
+        self._changed(preview_dirty=True)
+        self._message(f'已为 {len(ids)} 句{"清除渐变染色" if clear else "应用渐变染色"}（可一步撤销）。')
+
+    def _ass_apply_fade(self,payload):
+        from . import fx_studio_helper
+        p=self.document.project
+        ids=self._target_cue_ids(payload)
+        clear=bool(payload.get('clear',False))
+        in_ms=int(payload.get('fadeInMs',200));out_ms=int(payload.get('fadeOutMs',200))
+        with self.history.transaction(p,'调整淡入淡出' if not clear else '清除淡入淡出') as draft:
+            fx_map=dict(draft.settings.get('cue_ass_effects') or {})
+            for cid in ids:
+                entry=dict(fx_map.get(cid) or {})
+                upd=None if clear else fx_studio_helper.build_fad_tag(in_ms,out_ms)[1:-1]
+                merged=fx_studio_helper.merge_override_tags(entry.get('prefix_tags',''),{'fad':upd,'fade':None})
+                if merged:entry['prefix_tags']=merged
+                else:entry.pop('prefix_tags',None)
+                if entry:fx_map[cid]=entry
+                else:fx_map.pop(cid,None)
+            draft.settings['cue_ass_effects']=fx_map
+        self._changed(preview_dirty=True)
+        self._message(f'已为 {len(ids)} 句{"清除" if clear else f"设置 \\fad({in_ms},{out_ms})"}（可一步撤销）。')
+
+    def _ass_apply_transform(self,payload):
+        from . import fx_studio_helper
+        p=self.document.project
+        ids=self._target_cue_ids(payload)
+        clear=bool(payload.get('clear',False))
+        updates={}
+        if clear:
+            for k in ('pos','move','org','frx','fry','frz','fax','fay','fscx','fscy'):updates[k]=None
+        else:
+            if payload.get('moveX1') is not None and payload.get('moveX2') is not None:
+                mv=(float(payload['moveX1']),float(payload['moveY1']),float(payload['moveX2']),float(payload['moveY2']))
+                updates['move']=f"\\move({','.join(fx_studio_helper._fmt_num(v) for v in mv)})"
+                updates['pos']=None
+            elif payload.get('posX') is not None and payload.get('posY') is not None:
+                px,py=float(payload['posX']),float(payload['posY'])
+                updates['pos']=f"\\pos({fx_studio_helper._fmt_num(px)},{fx_studio_helper._fmt_num(py)})"
+                updates['move']=None
+            if payload.get('orgX') is not None and payload.get('orgY') is not None:
+                updates['org']=f"\\org({fx_studio_helper._fmt_num(float(payload['orgX']))},{fx_studio_helper._fmt_num(float(payload['orgY']))})"
+            elif payload.get('clearOrg'):
+                updates['org']=None
+            for k in ('frx','fry','frz','fax','fay','fscx','fscy'):
+                if k in payload:
+                    v=payload[k]
+                    updates[k]=None if v is None else f'\\{k}{fx_studio_helper._fmt_num(float(v))}'
+        with self.history.transaction(p,'调整空间变换/透视') as draft:
+            fx_map=dict(draft.settings.get('cue_ass_effects') or {})
+            for cid in ids:
+                entry=dict(fx_map.get(cid) or {})
+                merged=fx_studio_helper.merge_override_tags(entry.get('prefix_tags',''),updates)
+                if merged:entry['prefix_tags']=merged
+                else:entry.pop('prefix_tags',None)
+                if entry:fx_map[cid]=entry
+                else:fx_map.pop(cid,None)
+            draft.settings['cue_ass_effects']=fx_map
+        self._changed(preview_dirty=True)
+        self._message(f'已更新 {len(ids)} 句位移/旋转/透视控点（可一步撤销）。')
+
+    def _ass_apply_clip(self,payload):
+        from . import fx_studio_helper
+        p=self.document.project
+        ids=self._target_cue_ids(payload)
+        clear=bool(payload.get('clear',False))
+        inverse=bool(payload.get('inverse',False))
+        with self.history.transaction(p,'调整裁剪遮罩' if not clear else '清除裁剪遮罩') as draft:
+            fx_map=dict(draft.settings.get('cue_ass_effects') or {})
+            for cid in ids:
+                entry=dict(fx_map.get(cid) or {})
+                if clear:
+                    updates={'clip':None,'iclip':None}
+                else:
+                    tag=fx_studio_helper.build_clip_tag(
+                        float(payload.get('x1',240)),float(payload.get('y1',680)),
+                        float(payload.get('x2',1680)),float(payload.get('y2',1020)),
+                        inverse=inverse,
+                    )[1:-1]
+                    updates={'iclip' if inverse else 'clip':tag,'clip' if inverse else 'iclip':None}
+                merged=fx_studio_helper.merge_override_tags(entry.get('prefix_tags',''),updates)
+                if merged:entry['prefix_tags']=merged
+                else:entry.pop('prefix_tags',None)
+                if entry:fx_map[cid]=entry
+                else:fx_map.pop(cid,None)
+            draft.settings['cue_ass_effects']=fx_map
+        self._changed(preview_dirty=True)
+        self._message(f'已为 {len(ids)} 句{"清除遮罩" if clear else ("设置反选 \\iclip" if inverse else "设置矩形 \\clip")}（可一步撤销）。')
+
+    def _ass_insert_svg(self,payload):
+        from . import fx_studio_helper
+        p=self.document.project
+        svg_text=str(payload.get('svgText','') or '').strip()
+        outline_color=payload.get('outlineColor')
+        if payload.get('pickFile'):
+            chosen=self._path({},save=False,title='选择 SVG 矢量文件',filter='SVG 矢量图 (*.svg);;所有文件 (*)',category='open')
+            if not chosen:return
+            svg_text=fx_studio_helper.parse_svg_file(chosen)
+        elif not svg_text and payload.get('svgPreset'):
+            pid=str(payload['svgPreset'])
+            preset=next((item for item in fx_studio_helper.get_svg_presets() if item['id']==pid),None)
+            if preset is None:raise ValueError(f'未知内置 SVG 预设：{pid}')
+            svg_text=preset['svg']
+            if not payload.get('primaryColor') and preset.get('default_color'):
+                payload=dict(payload,primaryColor=preset['default_color'])
+            if not outline_color and preset.get('outline_color'):
+                outline_color=preset['outline_color']
+        if not svg_text:
+            raise ValueError('请先选择内置矢量图形、粘贴 SVG 代码或导入 .svg 文件。')
+        max_sz=payload.get('maxSize')
+        max_w=float(max_sz if max_sz is not None else payload.get('maxWidth',260.0))
+        max_h=float(max_sz if max_sz is not None else payload.get('maxHeight',260.0))
+        res=fx_studio_helper.svg_to_ass_override(
+            svg_text,
+            target_x=float(payload.get('targetX',960.0)),
+            target_y=float(payload.get('targetY',540.0)),
+            max_width=max_w,
+            max_height=max_h,
+            primary_color=payload.get('primaryColor') or None,
+            outline_color=outline_color or None,
+            bord=float(payload.get('bord',0.0)),
+            blur=float(payload.get('blur',0.0)),
+        )
+        layer=max(0,min(999,int(payload.get('layer',1))))
+        new_id=''
+        with self.history.transaction(p,'插入 SVG 转 \\p1 矢量图形') as draft:
+            fx_map=dict(draft.settings.get('cue_ass_effects') or {})
+            target_cue=payload.get('cueId')
+            if target_cue:
+                row=next((m for m in draft.mappings if m.id==target_cue),None)
+                if row is None:raise ValueError('未找到目标字幕句。')
+                row.lyric_ids=[];row.translation_ids=[];row.text_override=res['ass_text'];row.human_edited=True
+                fx_map[row.id]={**dict(fx_map.get(row.id) or {}),'layer':layer,'effect':'lyria-svg'}
+                new_id=row.id
+            else:
+                after_id=payload.get('afterCueId') or (self.selected or None)
+                ref=next((m for m in draft.mappings if m.id==after_id),None)
+                start=payload.get('start') if payload.get('start') is not None else (ref.start if ref else 0.0)
+                end=payload.get('end') if payload.get('end') is not None else (ref.end if ref else 3.0)
+                if start is not None and end is not None and not valid_time(start,end):
+                    start=end=None
+                new_id='svg-'+uuid.uuid4().hex[:12]
+                m=Mapping(
+                    id=new_id,translation_ids=[],lyric_ids=[],start=start,end=end,
+                    text_override=res['ass_text'],text_role='translation',confirmed=True,
+                    human_edited=True,reasons=['SVG 矢量图形'],
+                )
+                pos=draft.mappings.index(ref)+1 if ref is not None else len(draft.mappings)
+                draft.mappings.insert(pos,m)
+                fx_map[new_id]={'layer':layer,'effect':'lyria-svg'}
+            draft.settings['cue_ass_effects']=fx_map
+        if new_id:
+            self._hold_selection(new_id)
+        self._changed(preview_dirty=True)
+        self._message(f'已生成 \\p1 矢量图形（共 {res["shape_count"]} 条路径，可直接在预览拖移位置）。')
+
+    def _ass_insert_inline_svg(self,payload):
+        from . import fx_studio_helper
+        p=self.document.project
+        target_payload={**payload,'ids':[payload['cueId']]} if payload.get('cueId') and not payload.get('ids') else payload
+        ids=self._target_cue_ids(target_payload)
+        cid=ids[0]
+        row=self._row(cid)
+        svg_text=str(payload.get('svgText','') or '').strip()
+        outline_color=payload.get('outlineColor')
+        primary_color=payload.get('primaryColor')
+        if payload.get('pickFile'):
+            chosen=self._path({},save=False,title='选择要嵌入歌词的 SVG 图标',filter='SVG 矢量图 (*.svg);;所有文件 (*)',category='open')
+            if not chosen:return
+            svg_text=fx_studio_helper.parse_svg_file(chosen)
+        elif not svg_text and payload.get('svgPreset'):
+            pid=str(payload['svgPreset'])
+            preset=next((item for item in fx_studio_helper.get_svg_presets() if item['id']==pid),None)
+            if preset is None:raise ValueError(f'未知内置 SVG 预设：{pid}')
+            svg_text=preset['svg']
+            if not primary_color and preset.get('default_color'):
+                primary_color=preset['default_color']
+            if not outline_color and preset.get('outline_color'):
+                outline_color=preset['outline_color']
+        if not svg_text:
+            raise ValueError('请先选择内置 SVG 图标、粘贴代码或导入 .svg 文件。')
+        from lyricsync.speakers import style_for
+        st=style_for(p,row)
+        font_size=int(st.get('size') or p.settings.get('font_size') or 48)
+        scale_em=max(0.35,min(2.5,float(payload.get('scalePct',95))/100.0))
+        bord=float(payload.get('bord',1.5))
+        blur=float(payload.get('blur',0.0))
+        res=fx_studio_helper.svg_to_inline_ass(
+            svg_text,
+            font_size=font_size,
+            scale_em=scale_em,
+            primary_color=primary_color or None,
+            outline_color=outline_color or None,
+            bord=bord,
+            blur=blur,
+        )
+        inline_frag=res['ass_inline']
+        pos_mode=str(payload.get('position','end') or 'end')
+        raw_text=mapping_text(p,row)
+        if pos_mode=='start':
+            if raw_text.startswith('{') and '}' in raw_text and '\\p1' not in raw_text[:raw_text.find('}')+1]:
+                end_b=raw_text.find('}')+1
+                new_text=raw_text[:end_b]+inline_frag+raw_text[end_b:]
+            else:
+                new_text=inline_frag+raw_text
+        else:
+            new_text=raw_text+inline_frag
+        with self.history.transaction(p,'在歌词内嵌入 SVG 图标') as draft:
+            draft_map={m.id:m for m in draft.mappings}
+            drow=draft_map[cid]
+            drow.text_override=new_text
+            drow.human_edited=True
+        self._changed(preview_dirty=True)
+        self._message(f'已将 SVG 矢量图标嵌入该句{"开头" if pos_mode=="start" else "末尾"}（libass 与压制原生可见，可一步撤销）。')
+
+    def _ass_apply_preset(self,payload):
+        from . import fx_studio_helper
+        pid=str(payload.get('presetId','') or '')
+        preset=next((item for item in fx_studio_helper.get_fx_presets('all') if item['id']==pid),None)
+        if preset is None:raise ValueError(f'未找到特效预设：{pid}')
+        cat=preset['category'];pr=preset['params']
+        if cat=='glow':
+            return self._ass_apply_glow({
+                'scope':payload.get('scope','selected'),'ids':payload.get('ids'),
+                'blur':pr.get('blur',10.0),'bord':pr.get('bord',0.0),
+                'glowColor':pr.get('glow_color','#B58CFF'),'glowAlpha':pr.get('glow_alpha',0),
+                'topColor':pr.get('top_color','#FFFFFF'),'stripTopOutline':pr.get('strip_top_outline',True),
+                'offsetX':pr.get('offset_x',0.0),'offsetY':pr.get('offset_y',0.0),
+            })
+        if cat=='grad':
+            return self._ass_apply_gradient({
+                'ids':payload.get('ids'),'startColor':pr['start_color'],'endColor':pr['end_color'],
+                'mode':pr.get('grad_mode','char_1c'),'t1Ms':pr.get('t1_ms',0),'t2Ms':pr.get('t2_ms',550),
+            })
+        if cat=='fad':
+            return self._ass_apply_fade({'ids':payload.get('ids'),'fadeInMs':pr['fade_in_ms'],'fadeOutMs':pr['fade_out_ms']})
+        if cat=='trans':
+            p=self.document.project
+            vw=p.video.get('width',1920) or 1920;vh=p.video.get('height',1080) or 1080
+            tr_payload={'ids':payload.get('ids')}
+            if 'move_dy_start' in pr:
+                bx,by=vw*0.5,vh*0.88
+                tr_payload.update(moveX1=bx,moveY1=by+pr['move_dy_start'],moveX2=bx+pr.get('move_dx',0.0),moveY2=by+pr.get('move_dy_end',0.0))
+            for k in ('frx','fry','frz','fax','fay','fscx','fscy'):
+                if k in pr:tr_payload[k]=pr[k]
+            return self._ass_apply_transform(tr_payload)
+        if cat=='clip':
+            return self._ass_apply_clip({'ids':payload.get('ids'),**pr})
+
     def _move_subtitle(self,payload):
         from lyricsync.export import layout_entries,layout_anchor,placement_options
         dx=payload.get('dx');dy=payload.get('dy')
         if any(type(v) not in (int,float) or not math.isfinite(v) or abs(v)>1 for v in (dx,dy)):
             raise ValueError('字幕位置调整超出有效范围。')
-        p=self.document.project;width=p.video.get('width');height=p.video.get('height')
-        if not width or not height:raise ValueError('请先载入视频。')
+        p=self.document.project
+        width, height = p.video.get('width'), p.video.get('height')
+        if not width or not height:
+            media = self.media_controller.snapshot()
+            if not media.get('ready') or media.get('mediaKind') not in ('audio', 'virtual'):
+                raise ValueError('请先载入媒体或启用纯时间轴。')
+            width, height = width or 1920, height or 1080
         sample=layout_anchor((width,height),p.settings.get('font_size'),**placement_options(p))
         x=max(5.,min(95.,(sample['x']/width+dx)*100))
         y=max(5.,min(95.,(sample['y']/height+dy)*100))
@@ -1406,12 +2868,72 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         p.settings.update(subtitle_horizontal_percent=x,subtitle_position='custom',subtitle_height_percent=y,subtitle_custom_alignment=alignment)
         self._changed()
 
+    def _move_cue_position(self,payload):
+        import re
+        from . import fx_studio_helper
+        from lyricsync import layer_groups
+        from lyricsync.export import project_layout_rows
+        p=self.document.project
+        width=p.video.get('width') or 1920;height=p.video.get('height') or 1080
+        cue_id=str(payload.get('cueId') or self.selected or '')
+        if not cue_id:raise ValueError('请先选择要移动的字幕或 SVG。')
+        row=self._row(cue_id)
+        x=payload.get('x');y=payload.get('y')
+        if x is None or y is None:
+            dx=float(payload.get('dx',0.0));dy=float(payload.get('dy',0.0))
+            if not (math.isfinite(dx) and math.isfinite(dy) and abs(dx)<=1.5 and abs(dy)<=1.5):
+                raise ValueError('单句偏移量无效。')
+            laid=next((r for r in project_layout_rows(p) if r['cue_id']==cue_id),None)
+            fx_entry=(p.settings.get('cue_ass_effects') or {}).get(cue_id) or {}
+            m_pos=re.search(r'\\pos\s*\(\s*([-+]?\d+(?:\.\d+)?)\s*,\s*([-+]?\d+(?:\.\d+)?)\s*\)',str(fx_entry.get('prefix_tags','') or '')+mapping_text(p,row))
+            bx=float(m_pos.group(1)) if m_pos else (float(laid['x']) if laid else width*0.5)
+            by=float(m_pos.group(2)) if m_pos else (float(laid['y']) if laid else height*0.85)
+            x=bx+dx*width;y=by+dy*height
+        x=float(x);y=float(y)
+        if not (math.isfinite(x) and math.isfinite(y)):
+            raise ValueError('目标坐标数值无效。')
+        px=round(max(-200.0,min(width+200.0,x)),1)
+        py=round(max(-200.0,min(height+200.0,y)),1)
+        with self.history.transaction(p,'移动单句或 SVG 位置') as draft:
+            if hasattr(layer_groups,'sync_group_position'):
+                layer_groups.sync_group_position(draft,cue_id,x=px,y=py)
+            else:
+                fx_map=dict(draft.settings.get('cue_ass_effects') or {})
+                rows_map={m.id:m for m in draft.mappings}
+                drow=rows_map[cue_id]
+                eff=str((fx_map.get(cue_id) or {}).get('effect','') or '')
+                pos_tag=f'\\pos({fx_studio_helper._fmt_num(px)},{fx_studio_helper._fmt_num(py)})'
+                is_vec=drow.id.startswith('svg-') or eff.startswith('lyria-svg') or fx_studio_helper.is_vector_drawing_text(mapping_text(draft,drow))
+                if is_vec and drow.text_override and '\\pos' in drow.text_override:
+                    drow.text_override=re.sub(r'\\pos\s*\([^)]*\)',pos_tag.replace('\\','\\\\'),drow.text_override,count=1)
+                    drow.human_edited=True
+                else:
+                    grp=self._group_for_cue(cue_id,draft)
+                    root_id=grp.primary_id if grp else cue_id
+                    target_ids=list(grp.member_ids) if grp else [cue_id]
+                    for mid in target_ids:
+                        entry=dict(fx_map.get(mid) or {})
+                        entry['prefix_tags']=fx_studio_helper.merge_override_tags(entry.get('prefix_tags',''),{'pos':pos_tag,'move':None})
+                        fx_map[mid]=entry
+                    # Ensure linked glow layers even if group wasn't built
+                    for m in draft.mappings:
+                        meff=str((fx_map.get(m.id) or {}).get('effect','') or '')
+                        if fx_studio_helper.glow_parent_id(meff)==root_id and m.id not in target_ids:
+                            entry=dict(fx_map.get(m.id) or {})
+                            entry['prefix_tags']=fx_studio_helper.merge_override_tags(entry.get('prefix_tags',''),{'pos':pos_tag,'move':None})
+                            fx_map[m.id]=entry
+                draft.settings['cue_ass_effects']=fx_map
+        self._changed()
+        return True
+
     def _auto_roi(self):
         project=self.document.project
         video=project.inputs.get('video');width=project.video.get('width');height=project.video.get('height')
         if not video or not width or not height or not self.media_controller.snapshot()['ready']:
             raise ValueError('请先载入视频并等待画面就绪。')
         settings=deepcopy(project.settings);old_roi=deepcopy(settings.get('roi'));epoch=self.epoch
+        from .local_alignment_settings import effective_cache_root
+        settings['cache_root']=effective_cache_root(self.storage_dir)
         revision=self.document.revision
         def work(cancel,progress):
             from lyricsync.vision import make_ocr,propose_regions
@@ -1477,7 +2999,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             return
         if metadata.get('media_kind')=='audio':
             project.inputs['audio']=loaded_path;project.inputs.pop('video',None)
-            if self._entry_mode!='edit':self.stage='review'
+            if self._entry_mode not in ('edit','audio'):self.stage='review'
         from lyricsync.timebase import Timebase
         project.timebase=Timebase(frame_coordinates='one-based-10ms-editing-grid').to_dict() if metadata.get('media_kind')=='audio' else Timebase().to_dict()
         self._start_audio_analysis(metadata,index)
@@ -1545,7 +3067,10 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         self._clear_audio_analysis()
         self.media_controller.clear()
         p.inputs.pop('audio',None);p.inputs['video']=path
-        self.stage='import' if self._entry_mode=='edit' else 'ocr'
+        if self._entry_mode=='edit' or (self._entry_mode=='audio' and not p.mappings):
+            self.stage='import'
+        elif self._entry_mode not in ('edit','audio'):
+            self.stage='ocr'
         self.media_controller.open(path);self._changed()
         if choice=='discard':self._message('已更换素材并清除主轴时间，歌词和样式均保留；可撤销。')
 
@@ -1862,6 +3387,14 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             self._hold_cue_selection=False;self._held_playback_ids=None
             active=entered
         if not active:return
+        if self._effective_collapse_fx():
+            mapped=[]
+            for identity in active:
+                rpos=self._row_positions.get(identity,-1)
+                pid=self._all_rows[rpos].get('groupPrimaryId',identity) if rpos>=0 else identity
+                if pid not in mapped:
+                    mapped.append(pid)
+            active=mapped
         if self._unconfirmed_only:
             active=[i for i in active if i in self._visible_ids]
         if active:
@@ -1895,7 +3428,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         self._startup_visible=True
         self._has_workspace=False
         self.jobs.cancel(self._task.get('id',''));self.epoch+=1;self.media_controller.clear();getattr(self,'_job_asset_epochs',{}).clear()
-        self.autosave_timer.stop();self.layout_timer.stop();self._layout_running=False;self._layout_pending=False;self._layout_revision=-1;self._save_running=None;self._save_pending=None
+        self.autosave_timer.stop();self.layout_timer.stop();self._layout_running=False;self._layout_pending=False;self._layout_revision=-1;self._last_valid_preview_ass='';self._layout_boxes=[];self._save_running=None;self._save_pending=None
         self.document=ProjectDocument(project=Project());self.document.mark_saved(0);self.document.mark_exported(0);self.history=History(context=self._history_context);self.editor=Editor(self.document.project,self.history,self._changed)
         self._reset_transient()
         self._entry_reset(new=True)
@@ -1930,8 +3463,10 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         if self._shutdown:return
         self._accepted_save_intents.pop(identity,None)
         self.jobs.acknowledge(identity);self.jobs.reap_threads()
+        from lyricsync.hardsub_burn import HardsubCancelledError
+        is_cancel=isinstance(error,(InterruptedError,HardsubCancelledError))
         if identity==self._task.get('id'):
-            self._task=dict(running=False,label='已取消' if isinstance(error,InterruptedError) else '完成',progress=1.,id='')
+            self._task=dict(running=False,label='已取消' if is_cancel else '完成',progress=1.,id='')
         if not registered:return
         callback,epoch=registered
         if epoch!=self.epoch or (asset_epoch is not None and asset_epoch!=getattr(self,'_asset_epoch',0)):
@@ -1962,7 +3497,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                 # Only a successfully read replacement document may retire the old source.
                 # Missing/absent video must never leave the previous project's PTS usable.
                 self.media_controller.clear()
-                self.epoch+=1;self.autosave_timer.stop();self.layout_timer.stop();self._layout_running=False;self._layout_pending=False;self._layout_revision=-1;self._save_running=None;self._save_pending=None
+                self.epoch+=1;self.autosave_timer.stop();self.layout_timer.stop();self._layout_running=False;self._layout_pending=False;self._layout_revision=-1;self._last_valid_preview_ass='';self._layout_boxes=[];self._save_running=None;self._save_pending=None
                 self.document=document;self._reset_transient();self._entry_mode=document.entry_mode;self._entry_select_mode(document.entry_mode);self.path='' if payload.get('recovery') else path;self.history=History(context=self._history_context)
                 if payload.get('recovery'):self.document.saved_revision=-1
                 self.editor=Editor(document.project,self.history,self._changed);self.selected='';self.stage='review';self._startup_visible=False;self._has_workspace=True
@@ -2268,6 +3803,14 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             self._changed()
             if pool_import:
                 self._message(f'已将 {len(added)} 句加入译文池，主轴保留 {len(p.mappings)} 句。请打开「与翻译配对」核对并应用。')
+                from lyricsync.capsule_pairing import sources
+                if (payload.get('autoOpenPairing') is not False and (not payload.get('path') or payload.get('openPairing') is True) and sources(p)):
+                    identity = self.document.id
+                    imported_revision = self.document.revision
+                    def open_draft():
+                        if not self._shutdown and self.document.id == identity and self.document.revision == imported_revision:
+                            self.command('pairing.workbench',{'autoPrepair':True})
+                    QTimer.singleShot(0,open_draft)
             else:
                 self._message(('原文已放入主时间轴，' if source_seed else '')+'导入完成（若 LRC 末句缺少出点请手动补齐）。')
         self._start_job('导入文本',work,completed,diagnostic_stage='import')
@@ -2314,6 +3857,8 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         if self._candidate_job:
             raise ValueError('OCR 识别任务正在运行中，请稍候。')
         detached=deepcopy(self.document);index=deepcopy(self.media_controller.index)
+        from .local_alignment_settings import effective_cache_root
+        ocr_cache_root=effective_cache_root(self.storage_dir)
         checkpoint=self.storage_dir/(self.document.id+'.pipeline.lyricsync.json')
         def work(cancel,progress):
             captured=capture_source(detached,'ocr',index,cancel=cancel)
@@ -2322,6 +3867,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             project.visuals = []
             project.video.pop('ocr_metrics', None)
             enabled=project.settings.get('api_enabled',False);project.settings['api_enabled']=False
+            project.settings['cache_root']=ocr_cache_root
             cancelled=False
             try:run(project,checkpoint,progress=progress,cancel=cancel,use_imported_pools=True)
             except InterruptedError:
@@ -2329,6 +3875,8 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                 if project.visuals and not project.mappings:
                     from lyricsync.ocr_correspondence import match_visual_project
                     match_visual_project(project)
+            finally:
+                project.settings.pop('cache_root', None)
             project.settings['api_enabled']=enabled
             from .entry_initialization import bind_imported_ocr_rows
             bind_imported_ocr_rows(detached.project,project)
@@ -2423,8 +3971,8 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         from lyricsync.export import export_project, SRT_MODES
         fmt=payload.get('format','ass')
         if fmt not in ('ass','srt','lrc'):raise ValueError('不支持的字幕格式。')
-        srt_mode=payload.get('srtMode','main')
-        if fmt=='srt' and srt_mode not in SRT_MODES:raise ValueError('不支持的 SRT 导出内容模式。')
+        mode=payload.get('contentMode',payload.get('srtMode',self._subtitle_content_mode()))
+        if mode not in SRT_MODES:raise ValueError('不支持的字幕内容模式。')
         srt_bom=self._boolean(payload,'srtBom',True)
         direct_srt=self._boolean(payload,'directSrt',False)
         from lyricsync.speakers import has_speaker_styles
@@ -2453,7 +4001,111 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             if not draft:self.document.mark_exported(revision)
             self._message(('已跳过 '+str(len(result))+' 句，草稿' if partial else '草稿' if draft else '正式')+'字幕已导出：'+Path(path).name)
             if self._closing:self._resume_close()
-        self._start_job('导出字幕',lambda cancel,progress:export_project(snapshot,path,overwrite=overwrite,draft=draft,skip_missing_times=partial,frame_index=index,srt_mode=srt_mode,srt_bom=srt_bom),completed)
+        self._start_job('导出字幕',lambda cancel,progress:export_project(snapshot,path,overwrite=overwrite,draft=draft,skip_missing_times=partial,frame_index=index,content_mode=mode,srt_bom=srt_bom),completed)
+
+    def _start_encoder_probe(self,*,codec_family='h264',force=False):
+        family=str(codec_family or 'h264').lower()
+        if family not in ('h264','hevc'):
+            family='h264'
+        if self._hardsub_encoders.get('probing') and not force:
+            return
+        self._hardsub_encoders={**self._hardsub_encoders,'codec_family':family,'probing':True,'error':''}
+        self._refresh(False)
+        from lyricsync.hardsub_burn import probe_video_encoders
+        def work(_cancel,_progress):
+            return probe_video_encoders(codec_family=family,force_refresh=force)
+        def completed(result,error):
+            if error:
+                self._hardsub_encoders={'recommended':'cpu','codec_family':family,'encoders':[],'probed':True,'probing':False,'error':str(error)}
+            else:
+                self._hardsub_encoders={
+                    'recommended':result.get('recommended','libx264'),
+                    'codec_family':result.get('codec_family',family),
+                    'encoders':list(result.get('encoders') or []),
+                    'probed':True,'probing':False,'error':'',
+                    'ffmpegPath':result.get('ffmpeg_path',''),
+                }
+            self._refresh(False)
+        self._start_job('检测视频编码器',work,completed,foreground=False,asset_dependent=False)
+
+    def _export_hardsub(self,payload):
+        from lyricsync.hardsub_burn import burn_hardsub_video,HardsubCancelledError
+        from lyricsync.export import SRT_MODES
+        p=self.document.project
+        mode=payload.get('contentMode',self._subtitle_content_mode())
+        if mode not in SRT_MODES:raise ValueError('不支持的字幕内容模式。')
+        video_path=str(payload.get('videoPath') or p.inputs.get('video') or '').strip()
+        if not video_path or not Path(video_path).is_file():
+            raise ValueError('当前工程未绑定有效的源视频，无法压制硬字幕。')
+        container=str(payload.get('container','mp4') or 'mp4').lower()
+        if container not in ('mp4','mkv'):raise ValueError('不支持的视频封装格式，仅支持 mp4 / mkv。')
+        codec_family=str(payload.get('codecFamily','h264') or 'h264').lower()
+        if codec_family not in ('h264','hevc'):raise ValueError('不支持的视频编码族。')
+        encoder=str(payload.get('encoder','auto') or 'auto')
+        quality=str(payload.get('quality','balanced') or 'balanced').lower()
+        audio_mode=str(payload.get('audioMode','auto') or 'auto').lower()
+        draft=self._boolean(payload,'draft',False)
+        skip_missing=self._boolean(payload,'skipMissingTimes',False)
+        if not draft:
+            from lyricsync.export import ready_for_final_export
+            unconfirmed=sum(1 for m in p.mappings if not m.ignored and not ready_for_final_export(p,m))
+            if unconfirmed>0:
+                raise ValueError(f'还有 {unconfirmed} 句尚未确认；请先全部确认，或点击「压制草稿硬字幕视频」。')
+        video_stem=Path(video_path).stem or 'Lyria输出'
+        default_name=f'{video_stem}_硬字幕.{container}'
+        path=self._path(payload,True,'压制硬字幕视频',f'{container.upper()} 视频 (*.{container})',default_name)
+        if not path:return
+        path=self._protect_artifact_output(path)
+        if Path(path).suffix.casefold()!='.'+container:
+            raise ValueError(f'输出文件扩展名需为 .{container}。')
+        overwrite=self._boolean(payload,'overwrite',False) or (not payload.get('path') and Path(path).exists())
+        snapshot=Project.from_dict(p.to_dict())
+        snapshot.inputs.update({f'_protected_export_{n}':pt for n,pt in enumerate(self._protected_paths())})
+        index=self.media_controller.index
+        revision=self.document.revision
+        cancel_ev=threading.Event()
+        self._hardsub_cancel_event=cancel_ev
+        def work(cancel,progress):
+            def on_progress(pct,info):
+                if cancel() or cancel_ev.is_set():
+                    cancel_ev.set()
+                    return
+                frac=max(0.0,min(1.0,float(pct or 0.0)/100.0))
+                enc_id=info.get('encoder','') or encoder
+                fps_txt=f" · {info['fps']:.1f} fps" if info.get('fps') else ''
+                spd_txt=f" · {info['speed']}" if info.get('speed') else ''
+                progress(frac,f"压制中 ({enc_id}) {int(round(pct or 0))}%{fps_txt}{spd_txt}")
+            return burn_hardsub_video(
+                snapshot,
+                video_path=video_path,
+                output_path=path,
+                frame_index=index,
+                container=container,
+                encoder=encoder,
+                codec_family=codec_family,
+                quality=quality,
+                audio_mode=audio_mode,
+                include_draft=draft,
+                skip_missing_times=skip_missing,
+                overwrite=overwrite,
+                progress_callback=on_progress,
+                cancel_event=cancel_ev,
+                content_mode=mode,
+            )
+        def completed(result,error):
+            if self._hardsub_cancel_event is cancel_ev:
+                self._hardsub_cancel_event=None
+            if isinstance(error,(HardsubCancelledError,InterruptedError)):
+                self._message('已取消硬字幕压制，原视频与已有文件未受影响。')
+                return
+            if error:
+                raise error
+            if not draft:
+                self.document.mark_exported(revision)
+            used_enc=(result or {}).get('encoder_used', (result or {}).get('encoder', encoder))
+            fb_note='（硬件不可用已自动回退软件编码）' if (result or {}).get('fallback_used') else ''
+            self._message(f'硬字幕视频已压制完成（{used_enc}{fb_note}）：{Path(path).name}')
+        self._start_job('压制硬字幕视频',work,completed)
 
     def _init_model_watcher(self):
         if getattr(self, '_shutdown', False):
@@ -2478,34 +4130,59 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         self._model_watcher.configure(effective_cache_root(self.storage_dir), accel)
 
     def _ensure_model_tasks_hooked(self):
-        if getattr(self, '_model_tasks_hooked', False):
-            return None
         from PySide6.QtWidgets import QApplication
         if QApplication.instance() is None:
             return None
         from .local_model_tasks import model_tasks
         svc = model_tasks()
-        svc.progress.connect(lambda *_: self._refresh(False))
-        svc.outcome.connect(lambda *_: self._refresh(False))
-        svc.finished.connect(lambda: self._refresh(False))
-        self._model_tasks_hooked = True
+        if not getattr(self, '_model_tasks_hooked', False):
+            svc.progress.connect(lambda *_: self._refresh(False))
+            svc.outcome.connect(lambda *_: self._refresh(False))
+            svc.finished.connect(lambda: self._refresh(False))
+            self._model_tasks_hooked = True
         return svc
 
+    def _compute_ocr_ready(self):
+        if not getattr(self, '_ocr_packages_present', False):
+            self._ocr_available = False
+            return False
+        try:
+            from .local_alignment_settings import effective_cache_root
+            from lyricsync.local_models import ocr_runtime_status
+            st = ocr_runtime_status(
+                cache_root=effective_cache_root(self.storage_dir),
+                settings=self.document.project.settings,
+            )
+            rapid_ready = bool(getattr(self, '_has_rapidocr_pkg', False) and (st.get('rapidocr_v4_ready') or st.get('rapidocr_v6_ready')))
+            tess_ready = bool(getattr(self, '_has_tesseract_pkg', False) and st.get('tesseract_ready'))
+            self._ocr_available = rapid_ready or tess_ready
+        except Exception:
+            self._ocr_available = False
+        return self._ocr_available
+
     def _model_center_state(self):
-        from .local_alignment_settings import effective_cache_root, effective_download_source
-        from lyricsync.local_models import CATALOG, ModelManager, readable_bytes, UVR, UVR_HQ1, NEXTFIRE, QWEN, ASR
+        from .local_alignment_settings import effective_cache_root, effective_download_source, effective_tesseract_archive_url
+        from lyricsync.local_models import CATALOG, OCR_BUNDLE_NAMES, ModelManager, readable_bytes, UVR, UVR_HQ1, NEXTFIRE, QWEN, ASR
         from lyricsync import split_profiles as profiles
         from lyricsync.shared_runtime import application_dir
         cache_root = effective_cache_root(self.storage_dir)
         source_mode = effective_download_source(self.storage_dir)
-        manager = ModelManager(cache_root)
+        tess_url = effective_tesseract_archive_url(self.storage_dir)
+        manager = ModelManager(cache_root, tesseract_archive_url=tess_url or None)
         items_meta = [
-            (NEXTFIRE, 'NextFire · 日语高精对齐（默认推荐）', '针对日语原词读音进行音素级对轴与卡拉 OK 切分'),
+            (NEXTFIRE, 'NextFire · 日语高精对齐（推荐）', '针对日语原词读音进行音素级对轴与卡拉 OK 切分'),
             (QWEN, 'Qwen3 · 多语言强制对齐', '支持中 / 英 / 日 / 粤 / 韩原词智能贴合人声'),
             (UVR, '人声分离 · HQ3（推荐）', '高效剥离歌曲伴奏与和声干扰，提升对轴精度'),
             (UVR_HQ1, '人声分离 · HQ1（备选）', '偏纯净人声轮廓模型，适合部分强节奏曲目'),
             (ASR, 'Qwen3 · 离线语音听写', '无歌词时生成演唱初稿，也是 5 分钟以上长曲精对轴的必选定位器'),
         ]
+        for extra_id, extra_title, extra_desc in (
+            ('ppocr-v4', 'PP-OCRv4 · 基础画面识字（推荐）', '用于「画面字幕 OCR」的中 / 日 / 英基础识字'),
+            ('ppocr-v6', 'PP-OCRv6 · 高精画面识字', '针对复杂花字与低清硬字幕的高准度识字模型'),
+            ('tesseract-ocr-win64', 'Tesseract · 辅助画面识字（备选）', '便携版 Tesseract 引擎与中 / 日 / 英离线字库'),
+        ):
+            if extra_id in CATALOG:
+                items_meta.append((CATALOG[extra_id], extra_title, extra_desc))
         models = []
         for spec, title, desc in items_meta:
             st = manager.status(spec.id)
@@ -2523,6 +4200,8 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                 'present': present,
                 'wrongSize': wrong_size,
                 'stateText': state_text,
+                'isOcrBundle': spec.id in OCR_BUNDLE_NAMES,
+                'bundleFileName': OCR_BUNDLE_NAMES.get(spec.id, ''),
             })
         task_info = {'running': False, 'paused': False, 'percent': 0, 'action': '', 'statusText': '', 'error': ''}
         from PySide6.QtWidgets import QApplication
@@ -2560,6 +4239,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         return {
             'cacheRoot': cache_root,
             'downloadSource': source_mode,
+            'tesseractArchiveUrl': tess_url,
             'models': models,
             'task': task_info,
             'gpu': {
@@ -2573,8 +4253,8 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         }
 
     def _handle_model_center(self, name, payload):
-        from .local_alignment_settings import effective_cache_root, effective_download_source, update_model_preferences
-        from lyricsync.local_models import CATALOG, ModelManager
+        from .local_alignment_settings import effective_cache_root, effective_download_source, effective_tesseract_archive_url, update_model_preferences
+        from lyricsync.local_models import CATALOG, OCR_BUNDLE_NAMES, ModelManager
         from lyricsync.shared_runtime import application_dir
         if name == 'models.setSource':
             src = str(payload.get('source', 'mirror'))
@@ -2582,7 +4262,15 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             self._message('已切换默认下载源：' + ('国内镜像源（推荐）' if src == 'mirror' else '官方直连源'))
             self._refresh(False)
             return True
+        if name == 'models.setTesseractUrl':
+            url = str(payload.get('url', '') or '').strip()
+            update_model_preferences(self.storage_dir, tesseract_archive_url=url)
+            self._message('已保存 Tesseract HTTPS 下载地址' if url else '已清空 Tesseract 自定义下载地址')
+            self._refresh(False)
+            return True
         if name == 'models.chooseDir':
+            if self._onboarding_open:
+                self._onboarding_open = False
             cur = effective_cache_root(self.storage_dir)
             picked = QFileDialog.getExistingDirectory(None, '选择模型下载与存放目录', cur)
             if not picked:
@@ -2617,8 +4305,11 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             svc.resume(); self._refresh(False); return True
         cache_root = effective_cache_root(self.storage_dir)
         source_mode = effective_download_source(self.storage_dir)
-        manager = ModelManager(cache_root)
-        if name in ('models.download', 'models.verify', 'models.import'):
+        tess_url = effective_tesseract_archive_url(self.storage_dir)
+        manager = ModelManager(cache_root, tesseract_archive_url=tess_url or None)
+        if name in ('models.download', 'models.verify', 'models.import', 'models.importZip', 'models.importFolder'):
+            if self._onboarding_open and name in ('models.download', 'models.import', 'models.importZip', 'models.importFolder'):
+                self._onboarding_open = False
             model_id = str(payload.get('modelId', ''))
             if model_id not in CATALOG:
                 raise ValueError('未知的模型编号。')
@@ -2629,11 +4320,24 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                 ok = svc.start(lambda cancel, progress, m=manager, mid=model_id: m.verify(mid, cancel=cancel, progress=progress),
                                {'cache_root': cache_root}, 'verify')
             else:
-                folder = QFileDialog.getExistingDirectory(None, f'选择 {model_id} 所在文件夹', cache_root)
-                if not folder:
+                explicit = str(payload.get('path', '') or '').strip()
+                if explicit:
+                    selected = explicit
+                elif name == 'models.importZip' or (name == 'models.import' and model_id in OCR_BUNDLE_NAMES):
+                    expected_zip = OCR_BUNDLE_NAMES.get(model_id, '*.zip')
+                    selected, _ = QFileDialog.getOpenFileName(
+                        None,
+                        f'选择 {model_id} 离线组件 ZIP ({expected_zip})',
+                        cache_root,
+                        'OCR 组件压缩包 (*.zip)',
+                    )
+                else:
+                    selected = QFileDialog.getExistingDirectory(None, f'选择 {model_id} 所在文件夹', cache_root)
+                if not selected:
                     return False
-                ok = svc.start(lambda cancel, progress, m=manager, f=folder, mid=model_id: m.import_folder(f, mid, cancel=cancel, progress=progress),
-                               {'cache_root': cache_root}, 'import_folder')
+                job_kind = 'import_zip' if selected.lower().endswith('.zip') else 'import_folder'
+                ok = svc.start(lambda cancel, progress, m=manager, p=selected, mid=model_id: m.import_folder(p, mid, cancel=cancel, progress=progress),
+                               {'cache_root': cache_root}, job_kind)
             if not ok:
                 raise ValueError('请等待当前模型任务完成后再试。')
             self._refresh(False)
@@ -2887,7 +4591,9 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         from lyricsync.rescan import rescan_cue
         from lyricsync.api import review_signature
         row=self._row(payload.get('id'));identity=row.id;signature=review_signature(self.document.project,row)
+        from .local_alignment_settings import effective_cache_root
         snapshot=Project.from_dict(self.document.project.to_dict());cache_path=self.storage_dir/(self.document.id+'.ocr.cache.sqlite')
+        snapshot.settings['cache_root']=effective_cache_root(self.storage_dir)
         window=payload.get('window')
         if window is None and not valid_time(row.start,row.end):
             index=self.media_controller.index;current=self.media_controller.snapshot()['displayedFrame']
@@ -3213,7 +4919,8 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
 
     def qc_propose_regions(self,language,callback,*,valid=lambda:True):
         from lyricsync.audit_service import propose_audit_regions,_language
-        language=_language(language,'区域检测');settings=deepcopy(self.document.project.settings);settings['language']=language
+        from .local_alignment_settings import effective_cache_root
+        language=_language(language,'区域检测');settings=deepcopy(self.document.project.settings);settings['language']=language;settings['cache_root']=effective_cache_root(self.storage_dir)
         return self._qc_region_job('自动检测字幕区域',lambda path,cancel,progress:propose_audit_regions(path,settings=settings,cancel=cancel),callback,valid=valid)
 
     def qc_confirm_regions(self,chinese,source,callback,*,valid=lambda:True):
@@ -3254,7 +4961,8 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             if not translation:return
         directory=self.storage_dir/('qc-'+uuid.uuid4().hex)
         document_snapshot=self.document.snapshot();reference_project=Project.from_dict(document_snapshot['project']);ktv_path=reference_project.inputs.get('ktv')
-        settings=deepcopy(self.document.project.settings);settings['audit_use_current_project']=bool(reference_project.mappings);settings['audit_strategy']=strategy;api_settings=deepcopy(self.api_settings);key=self._api_key
+        from .local_alignment_settings import effective_cache_root
+        settings=deepcopy(self.document.project.settings);settings['audit_use_current_project']=bool(reference_project.mappings);settings['audit_strategy']=strategy;settings['cache_root']=effective_cache_root(self.storage_dir);api_settings=deepcopy(self.api_settings);key=self._api_key
         for name in ('chinese_engine', 'source_engine'):
             if name in payload:
                 if payload[name] not in ('rapidocr', 'tesseract'):raise ValueError('请选择有效 OCR 引擎。')
@@ -3416,7 +5124,8 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         if not 1<=first<=last:raise ValueError('重查帧范围无效（起始帧需大于等于 1，且不能晚于结束帧）。')
         language=payload.get('sourceLanguage','jpn+eng');chinese_language=payload.get('chineseLanguage','chi_sim')
         if any(not isinstance(v,str) or not v.strip() or len(v)>80 for v in (language,chinese_language)):raise ValueError('OCR 识别语言设置无效。')
-        report=deepcopy(self._qc['report']);directory=Path(self._qc['reportDirectory']);settings=deepcopy(self.document.project.settings)
+        from .local_alignment_settings import effective_cache_root
+        report=deepcopy(self._qc['report']);directory=Path(self._qc['reportDirectory']);settings=deepcopy(self.document.project.settings);settings['cache_root']=effective_cache_root(self.storage_dir)
         zh=deepcopy(payload.get('chineseRoi') or self._qc.get('chineseRoi'));source=deepcopy(payload.get('sourceRoi') or self._qc.get('sourceRoi'))
         def work(cancel,progress):
             from lyricsync.audit_service import rescan_audit
@@ -3535,11 +5244,15 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
     def shutdown(self):
         """Request cooperative shutdown without blocking the GUI or destroying owners."""
         if self._shutdown:return
+        self.updates.stop()
         self._shutdown=True;self.epoch+=1;self._handlers.clear();getattr(self,'_job_asset_epochs',{}).clear()
         self._shutdown_started=time.monotonic();self._shutdown_warning=self._shutdown_started
         for dialog in list(getattr(self,'_auxiliary_dialogs',[])):dialog.close()
         if getattr(self, '_model_watcher', None) is not None:
             try: self._model_watcher._timer.stop()
+            except Exception: pass
+        if getattr(self, '_mcp_bridge', None) is not None:
+            try: self._mcp_bridge.shutdown()
             except Exception: pass
         self.autosave_timer.stop();self.layout_timer.stop()
         self.jobs.begin_shutdown()

@@ -10,7 +10,7 @@ from lyricsync import local_models as lm
 
 
 def test_catalog_fixed_manifest_and_complete_asr_tokenizer():
-    assert set(lm.CATALOG) == {lm.QWEN.id, lm.UVR.id, lm.UVR_HQ1.id, lm.ASR.id, lm.NEXTFIRE.id}
+    assert set(lm.CATALOG) == {lm.QWEN.id, lm.UVR.id, lm.UVR_HQ1.id, lm.ASR.id, lm.NEXTFIRE.id, lm.PPOCR_V4.id, lm.PPOCR_V6.id, lm.TESSERACT.id}
     assert (lm.UVR.repo,lm.UVR.revision,lm.UVR.size) == ('TRvlvr/model_repo','asset-112310332-sha317554b0',66759214)
     assert lm.UVR.files[0].sha256 == '317554b07fe1ea5279a77f2b1520a41ea4b93432560c4ffd08792c30fddf9adc'
     assert lm.ASR.repo == 'Qwen/Qwen3-ASR-0.6B-hf'

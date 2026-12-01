@@ -13,7 +13,7 @@ from PySide6.QtCore import Qt, QMimeData, QSize, QPointF
 from PySide6.QtGui import QColor, QDrag, QPainter, QTextDocument, QAbstractTextDocumentLayout, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QListWidget,
     QListWidgetItem, QFileDialog, QMessageBox, QAbstractItemView, QStyledItemDelegate, QStyle, QPushButton, QToolButton, QMenu)
-from lyricsync.capsule_pairing import state, sources, operate
+from lyricsync.capsule_pairing import state, sources, operate, auto_prepair as sequential_draft
 from lyricsync.graphemes import utf16_to_codepoint
 
 MIME = 'application/x-lyria-pairing-capsule-v022'
@@ -151,6 +151,12 @@ class CapsuleList(QListWidget):
             action.setEnabled(bool(self.selectedItems()))
             action.triggered.connect(lambda: self.owner.change('remove', ids=self.identities()))
             if not getattr(self.owner, 'supports_anchor_append', False):
+                for title, operation in (('译文从此句向下顺延 1 句', 'shift_down'), ('译文从此句向上收拢 1 句', 'shift_up')):
+                    command = menu.addAction(title)
+                    command.setEnabled(item is not None)
+                    if item is not None:
+                        command.triggered.connect(lambda checked=False, op=operation, gid=item.data(Qt.UserRole):
+                                                  self.owner.change(op, target=gid))
                 keep = menu.addAction('解除绑定（保留当前主轴文本）')
                 keep.setEnabled(bool(self.selectedItems()))
                 keep.triggered.connect(lambda: self.owner.change('detach_keep_text', ids=self.identities()))
@@ -163,7 +169,7 @@ class CapsuleList(QListWidget):
         self.doItemsLayout()
 
 class CapsulePairingDialog(QDialog):
-    def __init__(self, bridge, parent=None):
+    def __init__(self, bridge, parent=None, *, auto_prepair=None):
         super().__init__(parent)
         self.bridge = bridge
         from lyricsync.translation_pool import pairing_label
@@ -200,6 +206,10 @@ class CapsulePairingDialog(QDialog):
         body=QWidget();body.setObjectName('carbonBody');layout.addWidget(body,1)
         columns=c.layout(body,False,(14,12,14,12),12)
         self.left=CapsuleList(self,'source');self.middle=CapsuleList(self,'middle');self.right=CapsuleList(self,'translation')
+        if not hasattr(self, 'session'):
+            top.insertWidget(3, c.button('按顺序一键配对', self.prepair, 'soft', 'sequentialPairing'))
+            top.insertWidget(4, c.button('清空配对区', self.clear_groups, 'quiet', 'clearPairing'))
+            self.right.itemDoubleClicked.connect(self.bind_double_clicked)
         self.counts=[];self.column_titles=[]
         for title,listing,weight in [('原文',self.left,100),('配对区',self.middle,128),('译文',self.right,100)]:
             frame=QFrame();frame.setObjectName('carbonCard');columns.addWidget(frame,weight)
@@ -252,6 +262,41 @@ class CapsulePairingDialog(QDialog):
             QToolButton#translationRazor:checked {background:#67458f;color:#ffffff;}
             """)
         self.refresh()
+        if not hasattr(self, 'session') and auto_prepair is not False:
+            try:
+                groups = state(self._draft)['groups']
+                if auto_prepair is True or not any(g['piece_ids'] for g in groups):
+                    self.prepair()
+            except ValueError as exc:
+                self.status.setText(str(exc))
+
+    def prepair(self):
+        try:
+            self.guard()
+            draft = sequential_draft(self._draft)
+            if draft is self._draft:
+                return
+            self.record(draft)
+            count = sum(bool(g['piece_ids']) for g in state(draft)['groups'])
+            self.status.setText(f'已按行顺序预配 {count} 句草案。请核对后点「应用到主轴」，关闭可放弃草案。')
+        except (ValueError, RuntimeError) as exc:
+            self.status.setText(str(exc))
+
+    def clear_groups(self):
+        groups = [g['id'] for g in state(self._draft)['groups']]
+        if groups:
+            self.change('remove', ids=groups)
+
+    def bind_double_clicked(self, item):
+        if self.razor.isChecked():
+            return
+        selected = self.middle.selectedItems()
+        target = (selected[0].data(Qt.UserRole) if selected else
+                  next((g['id'] for g in state(self._draft)['groups'] if not g['piece_ids']), None))
+        if target:
+            self.change('bind', ids=[item.data(Qt.UserRole)], target=target)
+        else:
+            self.status.setText('请先选择要填入的配对槽。')
 
     def eventFilter(self, watched, event):
         from PySide6.QtCore import QEvent
@@ -362,7 +407,10 @@ class CapsulePairingDialog(QDialog):
     def load_pool(self,incoming,replace=False):
         from lyricsync.translation_pool import update_translation_pool
         self.guard()
-        self.record(update_translation_pool(self._draft,incoming,replace=replace))
+        draft = update_translation_pool(self._draft, incoming, replace=replace)
+        if draft is not self._draft and not any(g['piece_ids'] for g in state(draft)['groups']):
+            draft = sequential_draft(draft)
+        self.record(draft)
 
     def guard(self):
         b=self.bridge
@@ -403,7 +451,10 @@ class CapsulePairingDialog(QDialog):
         for group in st['groups']:
             row=by_source.get(group['cue_id'])
             label = row['text'] if row else '原文行已移除，右键解除配对以回收译文'
-            text=label+'\n\n'+ ('\n'.join(pieces[i]['text'] for i in group['piece_ids']) or '拖入对应译文')
+            timecode = (f"  {clock(row['start'])}–{clock(row['end'])}" if row and
+                        row['start'] is not None and row['end'] is not None else '')
+            text = f"{self.middle.count()+1:02d}  {label}{timecode}\n     " + (
+                '\n'.join(pieces[i]['text'] for i in group['piece_ids']) or '拖入对应译文')
             add(self.middle,text,group['id'])
         self.sync_columns(bool(p.translations))
         self.ai.setEnabled(bool(self.left.count() and self.right.count()))

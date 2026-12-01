@@ -5,11 +5,11 @@ from pathlib import Path
 import uuid
 
 from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPen
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFontComboBox,
-    QFormLayout, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
-    QMessageBox, QPushButton, QSpinBox, QStyledItemDelegate, QStyle, QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFontComboBox,
+    QFormLayout, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
+    QMessageBox, QPushButton, QScrollArea, QSpinBox, QStyledItemDelegate, QStyle, QVBoxLayout, QWidget,
 )
 
 from lyricsync import styles
@@ -552,43 +552,298 @@ class StyleManagerDialog(QDialog):
         self.accept()
 
 
+class _LibassStylePreviewCanvas(QWidget):
+    """Compact live ASS style renderer inside edit_style powered by libass-9.dll."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName('assLiveStylePreview')
+        self.setMinimumHeight(138)
+        self.setMaximumHeight(168)
+        self._bg_mode = 'dark'
+        self._image = QImage()
+        self._renderer = None
+        self._ass_available = True
+        self._fallback_text = '让这一刻，随歌声亮起。'
+        self.destroyed.connect(self._dispose)
+
+    def _dispose(self):
+        rend = getattr(self, '_renderer', None)
+        self._renderer = None
+        if rend is not None:
+            try:
+                rend.close()
+            except Exception:
+                pass
+
+    def set_bg_mode(self, mode: str):
+        self._bg_mode = mode
+        self.update()
+
+    def update_preview(self, profile: dict, sample_text: str):
+        from lyricsync.export import escape_ass_dialogue_text
+        from lyricsync.libass_renderer import LibassNotAvailableError, LibassRenderer
+        from lyricsync.styles import profile_to_ass_style
+
+        text = (sample_text or '').strip() or '让这一刻，随歌声亮起。'
+        self._fallback_text = text
+        if not self._ass_available:
+            self._image = QImage()
+            self.update()
+            return
+        try:
+            if self._renderer is None:
+                self._renderer = LibassRenderer(960, 216)
+            style = profile_to_ass_style(profile, name='PreviewStyle', resolution=(1920, 1080))
+            ass_line = style.to_ass_line()
+            # Use 1920x432 (bottom-40% band of 1920x1080) so 80pt fonts & outlines render at true 1080p proportions.
+            pos_tag = r'{\an5\pos(960,216)}'
+            script = (
+                "[Script Info]\n"
+                "ScriptType: v4.00+\n"
+                "PlayResX: 1920\n"
+                "PlayResY: 432\n"
+                "WrapStyle: 0\n"
+                "ScaledBorderAndShadow: yes\n\n"
+                "[V4+ Styles]\n"
+                "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+                f"{ass_line}\n\n"
+                "[Events]\n"
+                "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+                f"Dialogue: 0,0:00:00.00,0:00:05.00,PreviewStyle,,0,0,0,,{pos_tag}{escape_ass_dialogue_text(text)}\n"
+            )
+            self._renderer.set_script(script)
+            frame = self._renderer.render(1000)
+            img = QImage(
+                frame.rgba.data,
+                frame.width,
+                frame.height,
+                int(frame.rgba.strides[0]),
+                QImage.Format.Format_RGBA8888_Premultiplied,
+            )
+            self._image = img.copy()
+        except (LibassNotAvailableError, OSError):
+            self._ass_available = False
+            self._image = QImage()
+        except Exception:
+            self._image = QImage()
+        self.update()
+
+    def paintEvent(self, event):
+        from PySide6.QtGui import QPainter, QPainterPath
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        rect = self.rect().adjusted(1, 1, -1, -1)
+        path = QPainterPath()
+        path.addRoundedRect(rect, 10, 10)
+        painter.setClipPath(path)
+
+        if self._bg_mode == 'light':
+            painter.fillRect(rect, QColor('#F4F1FA'))
+        elif self._bg_mode == 'checker':
+            painter.fillRect(rect, QColor('#E5E0EE'))
+            cell = 14
+            for y in range(rect.top(), rect.bottom(), cell):
+                for x in range(rect.left(), rect.right(), cell):
+                    if ((x // cell) + (y // cell)) % 2 == 0:
+                        painter.fillRect(x, y, cell, cell, QColor('#CFC7DF'))
+        else:
+            painter.fillRect(rect, QColor('#1A1526'))
+
+        if not self._image.isNull():
+            from PySide6.QtCore import QRectF
+            img_size = self._image.size()
+            scaled = img_size.scaled(rect.size(), Qt.AspectRatioMode.KeepAspectRatio)
+            dx = rect.x() + (rect.width() - scaled.width()) / 2.0
+            dy = rect.y() + (rect.height() - scaled.height()) / 2.0
+            painter.drawImage(QRectF(dx, dy, scaled.width(), scaled.height()), self._image)
+        else:
+            painter.setPen(QColor('#FFFFFF' if self._bg_mode == 'dark' else '#2D2440'))
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, self._fallback_text)
+
+        painter.setClipping(False)
+        painter.setPen(QColor('#D7CDE9'))
+        painter.drawRoundedRect(rect, 10, 10)
+        painter.end()
+
+
 def edit_style(parent, value, *, bridge=None):
-    from PySide6.QtWidgets import QColorDialog
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QColorDialog, QGridLayout
+    from lyricsync.ass_styles import ass_color_to_rgba, rgba_to_ass_color
     from .font_preview_widget import DEFAULT_SAMPLES, FontPreviewWidget
+
     dialog = QDialog(parent)
     dialog.setObjectName('editStyleWorkbenchDialog')
     dialog.setWindowTitle('编辑字幕样式')
-    dialog.resize(980, 640)
+    dialog.resize(1300, 840)
+    dialog.setMinimumSize(1140, 740)
     root = c.layout(dialog)
     body = QWidget(); body.setObjectName('carbonBody')
     outer = c.layout(body, False, (16, 14, 16, 14), 14)
     root.addWidget(body, 1)
 
     left_card = QFrame(); left_card.setObjectName('carbonCard')
-    left_card.setMaximumWidth(316); left_card.setMinimumWidth(264)
-    layout = c.layout(left_card, True, (14, 14, 14, 14), 10)
-    c.header(layout, '样式参数', '字体 · 字号 · 主色')
+    left_card.setMinimumWidth(560); left_card.setMaximumWidth(610)
+    layout = c.layout(left_card, True, (14, 12, 14, 12), 6)
+    c.header(layout, '样式参数', '基础外观与 23 字段 ASS 专业参数（默认全展开 · 零裁切）')
+
+    scroll = QScrollArea()
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QFrame.Shape.NoFrame)
+    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    layout.addWidget(scroll, 1)
 
     form_host = QWidget()
     form = QFormLayout(form_host)
-    form.setContentsMargins(0, 8, 0, 4)
-    form.setVerticalSpacing(10)
-    layout.addWidget(form_host)
+    form.setContentsMargins(0, 2, 6, 2)
+    form.setHorizontalSpacing(10)
+    form.setVerticalSpacing(6)
+    form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+    scroll.setWidget(form_host)
 
+    ass_ext = dict(value.get('ass') or {})
     name = QLineEdit(value['name']); name.setMaxLength(80)
     font = QFontComboBox(); font.setCurrentFont(QFont(value['style']['font']))
+    font.setMinimumWidth(150)
     size = QSpinBox(); size.setRange(8, 512); size.setValue(value['style']['size'])
-    color = QLineEdit(value['style']['color']); color.setMaxLength(7)
-    color_pick = QPushButton('取色')
-    color_row = QHBoxLayout(); color_row.addWidget(color, 1); color_row.addWidget(color_pick)
+    size.setMinimumWidth(78)
+
+    font_size_row = QHBoxLayout(); font_size_row.setSpacing(6)
+    font_size_row.addWidget(font, 1)
+    font_size_row.addWidget(QLabel('字号'))
+    font_size_row.addWidget(size)
+
+    def _make_color_picker_row(initial_hex: str, edit_name: str, alpha_default: int | None = None, *, dialog_title: str = '选择颜色'):
+        swatch = QPushButton()
+        swatch.setFixedSize(24, 24)
+        swatch.setCursor(Qt.CursorShape.PointingHandCursor)
+        edit = QLineEdit(initial_hex); edit.setMaxLength(7); edit.setFixedWidth(82)
+        if edit_name:
+            edit.setObjectName(edit_name)
+        pick_btn = QPushButton('取色'); pick_btn.setMinimumWidth(56)
+        row_box = QHBoxLayout(); row_box.setSpacing(6)
+        row_box.addWidget(swatch)
+        row_box.addWidget(edit)
+        row_box.addWidget(pick_btn)
+        alpha_spin = None
+        if alpha_default is not None:
+            alpha_spin = QSpinBox()
+            alpha_spin.setRange(0, 255)
+            alpha_spin.setValue(int(alpha_default))
+            alpha_spin.setPrefix('透明 ')
+            alpha_spin.setMinimumWidth(86)
+            alpha_spin.setToolTip('ASS 透明度：0=完全不透明，255=完全透明')
+            row_box.addWidget(alpha_spin)
+        row_box.addStretch(1)
+
+        def refresh_swatch():
+            qc = QColor(edit.text().strip())
+            bg = qc.name() if qc.isValid() else '#FFFFFF'
+            swatch.setStyleSheet(f'QPushButton {{ background: {bg}; border: 1px solid #9D8EB8; border-radius: 5px; }}')
+
+        def on_pick():
+            qc = QColor(edit.text().strip())
+            chosen = QColorDialog.getColor(qc if qc.isValid() else QColor('#FFFFFF'), dialog, dialog_title)
+            if chosen.isValid():
+                edit.setText(chosen.name().upper())
+
+        edit.textChanged.connect(lambda _: refresh_swatch())
+        swatch.clicked.connect(on_pick)
+        pick_btn.clicked.connect(on_pick)
+        refresh_swatch()
+        return edit, alpha_spin, row_box
+
+    color, _, color_row = _make_color_picker_row(value['style']['color'], 'assPrimaryColor', dialog_title='选择字幕主颜色')
+
     bold = QCheckBox('粗体'); bold.setChecked(value['style']['bold'])
     italic = QCheckBox('斜体'); italic.setChecked(value['style']['italic'])
-    for label, widget in [('名称', name), ('字体', font), ('字号', size), ('主颜色', color_row), ('', bold), ('', italic)]:
-        form.addRow(label, widget)
+    underline = QCheckBox('下划线'); underline.setChecked(bool(ass_ext.get('underline', False)))
+    strikeout = QCheckBox('删除线'); strikeout.setChecked(bool(ass_ext.get('strikeout', False)))
+    flag_grid = QGridLayout(); flag_grid.setContentsMargins(0, 0, 0, 0); flag_grid.setHorizontalSpacing(14); flag_grid.setVerticalSpacing(4)
+    flag_grid.addWidget(bold, 0, 0)
+    flag_grid.addWidget(italic, 0, 1)
+    flag_grid.addWidget(underline, 1, 0)
+    flag_grid.addWidget(strikeout, 1, 1)
 
-    hint = c.label('在右侧瀑布流中点击任意字体卡片即可实时同步。', 'muted', True)
+    form.addRow('名称', name)
+    form.addRow('字体与字号', font_size_row)
+    form.addRow('主颜色', color_row)
+    form.addRow('字形装饰', flag_grid)
+
+    ass_toggle = QCheckBox('启用 ASS 23 字段专业参数 (描边 / 阴影 / 缩放 / 旋转 / 边距)')
+    ass_toggle.setObjectName('assAdvancedToggle')
+    ass_toggle.setChecked(True)
+    form.addRow(ass_toggle)
+
+    ass_box = QWidget()
+    ass_box.setObjectName('assAdvancedPanel')
+    ass_form = QFormLayout(ass_box)
+    ass_form.setContentsMargins(0, 2, 0, 0)
+    ass_form.setHorizontalSpacing(10)
+    ass_form.setVerticalSpacing(6)
+    ass_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+
+    outline_rgb, outline_alpha_default = ass_color_to_rgba(ass_ext.get('outline_colour', '&H00101010'))
+    back_rgb, back_alpha_default = ass_color_to_rgba(ass_ext.get('back_colour', '&H80000000'))
+    outline_color, outline_alpha, outline_color_row = _make_color_picker_row(
+        outline_rgb, 'assOutlineColor', outline_alpha_default, dialog_title='选择描边颜色'
+    )
+    back_color, back_alpha, back_color_row = _make_color_picker_row(
+        back_rgb, 'assBackColor', back_alpha_default, dialog_title='选择阴影/底框颜色'
+    )
+
+    outline_w = QDoubleSpinBox(); outline_w.setRange(0.0, 50.0); outline_w.setDecimals(1); outline_w.setValue(float(ass_ext.get('outline', 2.0))); outline_w.setObjectName('assOutlineWidth'); outline_w.setMinimumWidth(82)
+    shadow_w = QDoubleSpinBox(); shadow_w.setRange(0.0, 50.0); shadow_w.setDecimals(1); shadow_w.setValue(float(ass_ext.get('shadow', 1.0))); shadow_w.setObjectName('assShadowWidth'); shadow_w.setMinimumWidth(82)
+    stroke_row = QHBoxLayout(); stroke_row.setSpacing(8)
+    stroke_row.addWidget(outline_w, 1)
+    stroke_row.addWidget(QLabel('阴影深'))
+    stroke_row.addWidget(shadow_w, 1)
+
+    border_style = QComboBox(); border_style.addItem('描边 + 阴影 (1)', 1); border_style.addItem('不透明底框 (3)', 3)
+    border_style.setCurrentIndex(1 if int(ass_ext.get('border_style', 1)) == 3 else 0)
+    spacing = QDoubleSpinBox(); spacing.setRange(-20.0, 100.0); spacing.setDecimals(1); spacing.setValue(float(ass_ext.get('spacing', 0.0))); spacing.setMinimumWidth(78)
+    border_row = QHBoxLayout(); border_row.setSpacing(8)
+    border_row.addWidget(border_style, 1)
+    border_row.addWidget(QLabel('字距'))
+    border_row.addWidget(spacing)
+
+    scale_x = QDoubleSpinBox(); scale_x.setRange(10.0, 500.0); scale_x.setDecimals(1); scale_x.setValue(float(ass_ext.get('scale_x', 100.0))); scale_x.setSuffix('%')
+    scale_y = QDoubleSpinBox(); scale_y.setRange(10.0, 500.0); scale_y.setDecimals(1); scale_y.setValue(float(ass_ext.get('scale_y', 100.0))); scale_y.setSuffix('%')
+    angle = QDoubleSpinBox(); angle.setRange(-360.0, 360.0); angle.setDecimals(1); angle.setValue(float(ass_ext.get('angle', 0.0))); angle.setObjectName('assAngleSpin'); angle.setSuffix('°')
+    transform_row = QHBoxLayout(); transform_row.setSpacing(6)
+    transform_row.addWidget(scale_x, 1)
+    transform_row.addWidget(scale_y, 1)
+    transform_row.addWidget(QLabel('旋转'))
+    transform_row.addWidget(angle, 1)
+
+    alignment = QComboBox(); alignment.setObjectName('assAlignmentCombo')
+    for pos_val, pos_label in ((2, '底部居中 (2)'), (8, '顶部居中 12点 (8)'), (5, '正中 (5)'), (1, '左下 (1)'), (3, '右下 (3)'), (7, '左上 (7)'), (9, '右上 (9)'), (4, '左中 (4)'), (6, '右中 (6)')):
+        alignment.addItem(pos_label, pos_val)
+    alignment.setCurrentIndex(max(0, alignment.findData(int(ass_ext.get('alignment', 2)))))
+
+    margin_l = QSpinBox(); margin_l.setRange(0, 1000); margin_l.setValue(int(ass_ext.get('margin_l', 60))); margin_l.setPrefix('左 ')
+    margin_r = QSpinBox(); margin_r.setRange(0, 1000); margin_r.setValue(int(ass_ext.get('margin_r', 60))); margin_r.setPrefix('右 ')
+    margin_v = QSpinBox(); margin_v.setRange(0, 1000); margin_v.setValue(int(ass_ext.get('margin_v', 55))); margin_v.setPrefix('垂 ')
+    margin_row = QHBoxLayout(); margin_row.setSpacing(6)
+    margin_row.addWidget(margin_l, 1)
+    margin_row.addWidget(margin_r, 1)
+    margin_row.addWidget(margin_v, 1)
+
+    ass_form.addRow('描边色', outline_color_row)
+    ass_form.addRow('阴影色', back_color_row)
+    ass_form.addRow('描边宽', stroke_row)
+    ass_form.addRow('边框式样', border_row)
+    ass_form.addRow('缩放与旋转', transform_row)
+    ass_form.addRow('九宫对齐', alignment)
+    ass_form.addRow('边距 (像素)', margin_row)
+    ass_box.setVisible(ass_toggle.isChecked())
+    ass_toggle.toggled.connect(ass_box.setVisible)
+    form.addRow(ass_box)
+
+    hint = c.label('左侧参数与右侧 libass 样式预览实时联动；点击下方字体瀑布流可直接选字体。', 'muted', True)
     layout.addWidget(hint)
-    layout.addStretch(1)
 
     sample_text = DEFAULT_SAMPLES['zh']
     storage_dir = bridge.storage_dir if bridge is not None else None
@@ -598,6 +853,19 @@ def edit_style(parent, value, *, bridge=None):
             sample_text = mapping_text(bridge.document.project, bridge._row(bridge.selected)).replace('\n', ' ') or sample_text
         except Exception:
             pass
+
+    right_col = QVBoxLayout(); right_col.setSpacing(10)
+    live_card = c.card(right_col)
+    live_hdr, _ = c.header(live_card, 'ASS 样式实时效果预览', '由 libass 原生渲染：直接反馈描边、阴影、透明底框、缩放与旋转')
+    live_bg_combo = QComboBox(); live_bg_combo.setObjectName('assPreviewBgCombo')
+    live_bg_combo.addItem('深色视频底', 'dark')
+    live_bg_combo.addItem('浅色亮景底', 'light')
+    live_bg_combo.addItem('透明棋盘格', 'checker')
+    live_hdr.addWidget(live_bg_combo)
+
+    live_canvas = _LibassStylePreviewCanvas(dialog)
+    live_card.addWidget(live_canvas)
+    live_bg_combo.currentIndexChanged.connect(lambda _: live_canvas.set_bg_mode(str(live_bg_combo.currentData() or 'dark')))
 
     preview = FontPreviewWidget(
         dialog,
@@ -610,6 +878,55 @@ def edit_style(parent, value, *, bridge=None):
         storage_dir=storage_dir,
         show_appearance_controls=False,
     )
+    right_col.addWidget(preview, 1)
+
+    def _draft_profile() -> dict:
+        out_color = outline_color.text().strip() or '#101010'
+        bk_color = back_color.text().strip() or '#000000'
+        if not QColor(out_color).isValid():
+            out_color = '#101010'
+        if not QColor(bk_color).isValid():
+            bk_color = '#000000'
+        main_color = color.text().strip() or '#FFFFFF'
+        if not QColor(main_color).isValid():
+            main_color = '#FFFFFF'
+        return {
+            'name': name.text().strip() or 'Preview',
+            'style': {
+                'font': font.currentFont().family(),
+                'size': size.value(),
+                'color': QColor(main_color).name().upper(),
+                'bold': bold.isChecked(),
+                'italic': italic.isChecked(),
+            },
+            'ass': {
+                **ass_ext,
+                'outline_colour': rgba_to_ass_color(out_color, outline_alpha.value() if outline_alpha else outline_alpha_default),
+                'back_colour': rgba_to_ass_color(bk_color, back_alpha.value() if back_alpha else back_alpha_default),
+                'underline': underline.isChecked(),
+                'strikeout': strikeout.isChecked(),
+                'outline': round(outline_w.value(), 2),
+                'shadow': round(shadow_w.value(), 2),
+                'border_style': int(border_style.currentData() or 1),
+                'scale_x': round(scale_x.value(), 2),
+                'scale_y': round(scale_y.value(), 2),
+                'spacing': round(spacing.value(), 2),
+                'angle': round(angle.value(), 2),
+                'alignment': int(alignment.currentData() or 2),
+                'margin_l': margin_l.value(),
+                'margin_r': margin_r.value(),
+                'margin_v': margin_v.value(),
+            },
+        }
+
+    render_timer = QTimer(dialog)
+    render_timer.setSingleShot(True)
+    render_timer.setInterval(25)
+
+    def _render_live():
+        live_canvas.update_preview(_draft_profile(), preview.sample_edit.text())
+
+    render_timer.timeout.connect(_render_live)
 
     def sync_to_preview():
         preview.set_appearance(
@@ -618,23 +935,44 @@ def edit_style(parent, value, *, bridge=None):
             bold=bold.isChecked(),
             italic=italic.isChecked(),
         )
+        render_timer.start()
 
     def on_preview_font_clicked(family):
         font.blockSignals(True)
         font.setCurrentFont(QFont(family))
         font.blockSignals(False)
+        render_timer.start()
 
-    def pick_color():
-        chosen = QColorDialog.getColor(QColor(color.text()), dialog, '选择字幕主颜色')
-        if chosen.isValid():
-            color.setText(chosen.name().upper())
-
-    color_pick.clicked.connect(pick_color)
     font.currentFontChanged.connect(lambda _: sync_to_preview())
     color.textChanged.connect(lambda _: sync_to_preview())
     bold.toggled.connect(lambda _: sync_to_preview())
     italic.toggled.connect(lambda _: sync_to_preview())
     preview.fontSelected.connect(on_preview_font_clicked)
+    preview.sample_edit.textChanged.connect(lambda _: render_timer.start())
+
+    for sig in (
+        size.valueChanged,
+        underline.toggled,
+        strikeout.toggled,
+        outline_color.textChanged,
+        back_color.textChanged,
+        outline_alpha.valueChanged,
+        back_alpha.valueChanged,
+        outline_w.valueChanged,
+        shadow_w.valueChanged,
+        border_style.currentIndexChanged,
+        scale_x.valueChanged,
+        scale_y.valueChanged,
+        spacing.valueChanged,
+        angle.valueChanged,
+        alignment.currentIndexChanged,
+        margin_l.valueChanged,
+        margin_r.valueChanged,
+        margin_v.valueChanged,
+    ):
+        sig.connect(lambda *_: render_timer.start())
+
+    _render_live()
 
     result = None
 
@@ -651,13 +989,32 @@ def edit_style(parent, value, *, bridge=None):
                     italic=italic.isChecked(),
                 ),
             }
+            if ass_toggle.isChecked() or underline.isChecked() or strikeout.isChecked() or ass_ext:
+                profile['ass'] = {
+                    **ass_ext,
+                    'outline_colour': rgba_to_ass_color(outline_color.text(), outline_alpha.value()),
+                    'back_colour': rgba_to_ass_color(back_color.text(), back_alpha.value()),
+                    'underline': underline.isChecked(),
+                    'strikeout': strikeout.isChecked(),
+                    'outline': round(outline_w.value(), 2),
+                    'shadow': round(shadow_w.value(), 2),
+                    'border_style': int(border_style.currentData() or 1),
+                    'scale_x': round(scale_x.value(), 2),
+                    'scale_y': round(scale_y.value(), 2),
+                    'spacing': round(spacing.value(), 2),
+                    'angle': round(angle.value(), 2),
+                    'alignment': int(alignment.currentData() or 2),
+                    'margin_l': margin_l.value(),
+                    'margin_r': margin_r.value(),
+                    'margin_v': margin_v.value(),
+                }
             result = styles.validate_profiles({'edit': profile})['edit']
             dialog.accept()
         except ValueError as exc:
             QMessageBox.warning(dialog, '样式无效', str(exc))
 
     outer.addWidget(left_card)
-    outer.addWidget(preview, 1)
+    outer.addLayout(right_col, 1)
 
     footer = c.footer(root)
     footer.addStretch(1)

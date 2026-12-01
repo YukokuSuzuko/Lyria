@@ -7,7 +7,7 @@ from pathlib import Path
 import hashlib
 import math
 import os
-import shutil
+import shutil  # Shared system-binary lookup seam used by desktop probes.
 import sys
 import time
 
@@ -109,16 +109,17 @@ def box_overlap(a, b):
 class TesseractOCR:
     name = "tesseract"
 
-    def __init__(self, language="jpn+eng", **_):
+    def __init__(self, language="jpn+eng", cache_root=None, **_):
+        from .local_models import TESSERACT, _OCR_HINT, _tesseract_location, verified_ocr_component
+        root, binary, managed = _tesseract_location(cache_root, resources_dir=resources())
+        if managed:
+            verified_ocr_component(root, TESSERACT.id)
+        if not binary.is_file():
+            raise RuntimeError("缺少 Tesseract OCR 组件。" + _OCR_HINT)
+        executable = str(binary)
         import pytesseract
         from .tesseract_process import installed_tessdata, prepare_tesseract_processes
         prepare_tesseract_processes(pytesseract)
-        root = resources() / "tesseract"
-        candidates = [root / "tesseract.exe", Path(os.environ.get("LYRICSYNC_TESSERACT", "")),
-                      Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe")]
-        executable = next((str(p) for p in candidates if p.is_file()), shutil.which("tesseract"))
-        if not executable:
-            raise RuntimeError('未找到内置 Tesseract 组件，请使用完整安装包。')
         pytesseract.pytesseract.tesseract_cmd = executable
         self.executable = executable
         data = Path(executable).parent / "tessdata"
@@ -133,7 +134,7 @@ class TesseractOCR:
         installed = pytesseract.get_languages(config=self.config)
         missing = set(language.split("+")) - set(installed)
         if missing:
-            raise ValueError("缺少 OCR 语言模型：" + ", ".join(sorted(missing)))
+            raise ValueError("缺少 OCR 语言模型：" + ", ".join(sorted(missing)) + "。" + _OCR_HINT)
         self.signature = {"name": self.name, "version": str(pytesseract.get_tesseract_version()),
                           "lang": language,
                           "models": {n: file_hash(data / (n + ".traineddata")) for n in language.split("+")}}
@@ -169,8 +170,8 @@ class TesseractOCR:
 class RapidOCRProvider:
     name = "rapidocr"
 
-    def __init__(self, language="jpn+eng", references=(), device='cpu', threads=2, model='ppocrv6', preprocess='subtitle', **_):
-        self._settings = dict(language=language,references=references,device=device,threads=threads,model=model,preprocess=preprocess)
+    def __init__(self, language="jpn+eng", references=(), device='cpu', threads=2, model='ppocrv6', preprocess='subtitle', cache_root=None, **_):
+        self._settings = dict(language=language,references=references,device=device,threads=threads,model=model,preprocess=preprocess,cache_root=cache_root)
         try:
             self._initialize(**self._settings)
         except Exception as exc:
@@ -182,17 +183,19 @@ class RapidOCRProvider:
         return (getattr(sys,'frozen',False) and self._settings['device']!='cpu' and
             any(word in str(exc).lower() for word in ('executionprovider','execution provider','cuda','cudnn','directml','显卡','硬件加速','dml','gpu','device removed')))
 
-    def _initialize(self,language,references,device,threads,model,preprocess):
-        from rapidocr import RapidOCR, LangRec
+    def _initialize(self,language,references,device,threads,model,preprocess,cache_root=None):
         from importlib.metadata import version
-        from .ocr_models import verified_v6_models
+        from .ocr_models import verified_profile
         from .ocr_preprocess import PREPROCESS_VERSION
         if model not in ("ppocrv6", "ppocrv4"):
             raise ValueError("未知 OCR 识字模型")
         if preprocess not in ("subtitle", "raw"):
             raise ValueError("未知 OCR 预处理方式")
         self.preprocess = preprocess
-        import rapidocr
+        # Resolve and verify first: RapidOCR may fetch omitted detector, classifier,
+        # recognizer, or font inputs. Never fall back to its data directory.
+        root, verified = verified_profile(model, cache_root, resources_dir=resources())
+        from rapidocr import RapidOCR, LangRec
         from onnxruntime import get_available_providers, __version__ as ort_version
         available=get_available_providers()
         requested={'cpu':'CPUExecutionProvider','cuda':'CUDAExecutionProvider','directml':'DmlExecutionProvider'}
@@ -203,17 +206,7 @@ class RapidOCRProvider:
         if device not in requested:raise ValueError('OCR 设备应为 cpu、cuda、directml 或 auto')
         if requested[device] not in available:raise RuntimeError('当前环境不支持 '+device+' 加速，请改用 CPU。可用后端：'+', '.join(available))
         if type(threads) is not int or not 1<=threads<=32:raise ValueError('OCR CPU 线程数应为 1～32')
-        root = resources() / "models"
-        package_models = Path(rapidocr.__file__).parent / "models"
-        if not root.is_dir():
-            root = package_models
-        verified = verified_v6_models(root) if model == "ppocrv6" else {}
         detection_path = root / ("PP-OCRv6_det_small.onnx" if model == "ppocrv6" else "ch_PP-OCRv4_det_infer.onnx")
-        # RapidOCR may otherwise download a missing explicit detector/classifier.
-        # Offline distribution must fail before constructing any engine instead.
-        for required in (detection_path, root / "ch_ppocr_mobile_v2.0_cls_infer.onnx"):
-            if not required.is_file():
-                raise RuntimeError("缺少离线 OCR 模型：" + required.name + "；不会自动下载，请使用完整安装包。")
         has_japanese = any(any("\u3040" <= c <= "\u30ff" or "\u3400" <= c <= "\u9fff" for c in t)
                            for t in references) if references else "jpn" in language
         if language in ("chi_sim", "zh", "chi_tra"):
@@ -245,13 +238,12 @@ class RapidOCRProvider:
         elif has_latin or not has_japanese:
             paths.append(root / "ch_PP-OCRv4_rec_infer.onnx")
         if has_japanese and model == "ppocrv4":
-            japan = root / "japan_PP-OCRv4_rec_infer.onnx"
-            if not japan.is_file():
-                raise RuntimeError('缺少日文 RapidOCR 识别模型，请使用完整安装包。')
-            paths.append(japan)
+            paths.append(root / "japan_PP-OCRv4_rec_infer.onnx")
         for model_path in paths:
-            if not model_path.is_file():
-                raise RuntimeError("缺少离线 OCR 模型：" + model_path.name)
+            # Check again immediately at the call boundary in case the cache moved.
+            all_inputs = (model_path, detection_path, root / "ch_ppocr_mobile_v2.0_cls_infer.onnx", font)
+            if not all(path.is_file() for path in all_inputs):
+                raise RuntimeError("OCR 离线文件发生变化，不会自动下载；请在「模型下载与加速中心」重新校验组件。")
             self.engines.append(RapidOCR(params={**params, "Rec.model_path": str(model_path),
                 "Rec.rec_img_shape": [3, 48, 320],
                 "Rec.lang_type": LangRec.JAPAN if model_path.name.startswith("japan") else LangRec.CH}))
@@ -383,9 +375,15 @@ def make_ocr(settings, references=()):
         raise ValueError("未知 OCR 引擎。")
     provider = RapidOCRProvider if kind == "rapidocr" else TesseractOCR
     if kind == 'rapidocr' and getattr(sys,'frozen',False):
+        # Missing optional models must surface as a component hint even when
+        # the isolated ONNX process/runtime is unavailable. No worker is started.
+        from .ocr_models import verified_profile
+        verified_profile(settings.get("ocr_model", "ppocrv6"), settings.get("cache_root"),
+                         resources_dir=resources(), hashes=False)
         from .ocr_worker import IsolatedOCR
         provider = IsolatedOCR
     return provider(
+        cache_root=settings.get('cache_root'),
         language=settings.get("language", "jpn+eng"), references=references,
         device=settings.get('ocr_device', 'auto' if kind == 'rapidocr' and getattr(sys,'frozen',False) else 'cpu'),
         threads=settings.get('ocr_threads',2),
@@ -675,7 +673,7 @@ def refine_track(video, track, interval, threshold, cancel, text_probe=None):
         # Do not refine into another occurrence of identical text across an
         # already observed disappearance. Duration is not a split heuristic.
         if boundary == "start" and track.prior_absent is not None:
-            left = max(left, track.prior_absent)
+            left = max(left, max(0.0, track.prior_absent - frame_step))
         if boundary == "end" and track.next_absent is not None:
             right = min(right, track.next_absent + frame_step)
         observations = [(t, visibility_score(track.template, frame, track.box))

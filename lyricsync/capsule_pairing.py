@@ -43,30 +43,42 @@ def state(project):
         for t in project.translations
         if not t.subtitle_metadata.get('capsule_derived')], 'groups': []}
 
+def source_text_for_mapping(project, row, *, lyrics=None, before=None):
+    if lyrics is None:
+        lyrics = {lyric.id: lyric for lyric in project.lyrics}
+    if before is None:
+        saved = project.settings.get(KEY) or {}
+        before = {g['cue_id']: g['before'] for g in saved.get('groups', ()) if g.get('before')}
+    linked = [lyrics[i] for i in row.lyric_ids if i in lyrics and not i.startswith('ocr-source-')]
+    edited = [lyric.text for lyric in linked if lyric.subtitle_metadata.get('cue_source_edit')]
+    if edited:
+        return '\n'.join(edited)
+    original = before.get(row.id, {})
+    role = original.get('text_role', row.text_role)
+    value = original.get('text_override', row.text_override)
+    if role in ('source_import', 'source_original', 'source_asr') and value is not None:
+        return value
+    return '\n'.join(lyric.text for lyric in linked)
+
+
 def sources(project):
-    # Timed original rows are identities, never text-matched (repeated chorus safe).
     lyrics = {r.id: r for r in project.lyrics}
     saved = project.settings.get(KEY)
     before = {}
     if saved:
         _validate_state(saved)
-        before = {group['cue_id']: group['before'] for group in saved['groups']
-                  if isinstance(group.get('before'), dict)}
-    out = []
+        before = {g['cue_id']: g['before'] for g in saved['groups'] if g.get('before')}
+    result = []
     for row in project.mappings:
-        if row.lyric_ids:
-            if any(i not in lyrics for i in row.lyric_ids):
-                continue
-            original = '\n'.join(lyrics[i].text for i in row.lyric_ids)
-        else:
-            prior = before.get(row.id, {})
-            role = prior.get('text_role', row.text_role)
-            original = prior.get('text_override', row.text_override)
-            if (role not in ('source_import', 'source_original', 'source_asr') or row.start is None
-                    or row.end is None or not isinstance(original, str) or not original.strip()):
-                continue
-        out.append({'id': row.id, 'text': original, 'start': row.start, 'end': row.end})
-    return out
+        if row.lyric_ids and any(i not in lyrics for i in row.lyric_ids):
+            continue
+        if not row.lyric_ids and (row.start is None or row.end is None):
+            continue
+        original = source_text_for_mapping(project, row, lyrics=lyrics, before=before)
+        if original.strip():
+            result.append({'id': row.id, 'text': original, 'start': row.start, 'end': row.end})
+    return result
+
 
 def _check_row(project, identity):
     row = next((r for r in project.mappings if r.id == identity), None)
@@ -79,12 +91,102 @@ def _check_row(project, identity):
 def _bound(st):
     return {p for g in st['groups'] for p in g['piece_ids']}
 
+def _bind(draft, group, row, ordered_ids, pieces, translations):
+    if group.get('before') and (row.translation_ids != group.get('applied_ids') or row.text_override != group.get('applied_text')):
+        raise ValueError('此句配对后已有其他文字修改，不能追加覆盖；请先核对。')
+    if group.get('applied_fields') and any(getattr(row,key) != value for key,value in group['applied_fields'].items()):
+        raise ValueError('此句配对后已有其他属性修改，不能追加覆盖；请先核对。')
+    if row.text_segments:
+        raise ValueError('该句有已分配的文字片段，请先完成片段整理。')
+    if 'before' not in group:
+        group['before'] = {'translation_ids': list(row.translation_ids),
+            'text_override': row.text_override, 'text_role': row.text_role,
+            'human_edited': row.human_edited, 'confirmed': row.confirmed,
+            'reasons': list(row.reasons)}
+    group['piece_ids'] = list(ordered_ids)
+    derived = []
+    for identity in ordered_ids:
+        piece = pieces[identity]
+        translation_id = 'capsule-' + identity
+        if translation_id not in translations:
+            item = Translation(translation_id, piece['text'], subtitle_metadata={
+                'capsule_derived': True, 'origin_ids': list(piece['origins'])})
+            draft.translations.append(item)
+            translations[translation_id] = item
+        derived.append(translation_id)
+    row.translation_ids = derived
+    combined = ''
+    previous = None
+    for identity in group['piece_ids']:
+        piece = pieces[identity]
+        separator = '' if previous is None or previous['origins'][-1:] == piece['origins'][:1] else '\n'
+        combined += separator + piece['text']
+        previous = piece
+    row.text_override = combined
+    row.text_role = 'translation'
+    row.human_edited = True
+    row.confirmed = False
+    row.reasons = list(dict.fromkeys(row.reasons + ['用户拖动配对已有译文；原词时间未改']))
+    draft.settings.setdefault('subtitle_content_mode', 'bilingual_source_first')
+    group['applied_text'] = row.text_override
+    group['applied_ids'] = derived
+    group['applied_fields'] = {key: deepcopy(getattr(row,key)) for key in group['before']}
+
+
+def _restore(group, row):
+    if not group.get('before'):
+        return
+    if row.translation_ids != group['applied_ids'] or row.text_override != group['applied_text']:
+        raise ValueError('此句配对后已在其他位置编辑，请先核对，未覆盖新修改。')
+    if group.get('applied_fields') and any(getattr(row,key) != value for key,value in group['applied_fields'].items()):
+        raise ValueError('此句配对后已有其他属性修改，未覆盖；请先核对。')
+    for key, value in group['before'].items():
+        setattr(row, key, deepcopy(value))
+    for key in ('before', 'applied_ids', 'applied_text', 'applied_fields'):
+        group.pop(key, None)
+    group['piece_ids'] = []
+
+
+def _collect_unreferenced(draft, st, translations):
+    # Snapshots and tombstones can still require a derived record after a rebind.
+    referenced = set()
+    def include(ids, segments=()):
+        referenced.update(ids)
+        referenced.update(part['id'] for part in segments)
+    for row in draft.mappings:
+        include(row.translation_ids, row.text_segments)
+    for row in draft.settings.get('deleted_mappings', ()):
+        include(row.get('translation_ids', ()), row.get('text_segments', ()))
+    for group in st['groups']:
+        include(group.get('applied_ids', ()))
+        include(group.get('before', {}).get('translation_ids', ()))
+        include(['capsule-' + i for i in group['piece_ids']])
+    todo = list(referenced)
+    while todo:
+        item = translations.get(todo.pop())
+        if item is None:
+            continue
+        meta = item.subtitle_metadata
+        parents = set(meta.get('origin_ids', ()))
+        if meta.get('origin_translation_id'):
+            parents.add(meta['origin_translation_id'])
+        todo.extend(parents - referenced)
+        referenced.update(parents)
+    draft.translations = [t for t in draft.translations
+                          if not t.subtitle_metadata.get('capsule_derived') or t.id in referenced]
+
+
+def auto_prepair(project):
+    return operate(project, 'auto_prepair')
+
+
 def operate(project, action, *, ids=(), target='', offset=None):
     """One explicit operation -> one validated draft, committed by caller history."""
     draft = Project.from_dict(deepcopy(project.to_dict()))
     before = [(r.id, r.start, r.end) for r in draft.mappings]
     original_lyrics = deepcopy(draft.to_dict()['lyrics'])
-    original_translations = {t.id: t.text for t in draft.translations}
+    translations = {t.id: t for t in draft.translations}
+    original_translations = {t.id: t.text for t in draft.translations if not t.subtitle_metadata.get('capsule_derived')}
     st = state(draft)
     pieces = {p['id']: p for p in st['pieces']}
     selected = list(ids)
@@ -132,45 +234,42 @@ def operate(project, action, *, ids=(), target='', offset=None):
         if not group or not selected or any(i not in pieces or i in _bound(st) for i in selected):
             raise ValueError('请把未配对译文拖到中间的原词胶囊。')
         row = _check_row(draft, group['cue_id'])
-        if group.get('before') and (row.translation_ids != group.get('applied_ids') or row.text_override != group.get('applied_text')):
-            raise ValueError('此句配对后已有其他文字修改，不能追加覆盖；请先核对。')
-        if group.get('applied_fields') and any(getattr(row,key) != value for key,value in group['applied_fields'].items()):
-            raise ValueError('此句配对后已有其他属性修改，不能追加覆盖；请先核对。')
-        if row.text_segments:
-            raise ValueError('该句有已分配的文字片段，请先完成片段整理。')
-        if 'before' not in group:
-            group['before'] = {'translation_ids': list(row.translation_ids),
-                'text_override': row.text_override, 'text_role': row.text_role,
-                'human_edited': row.human_edited, 'confirmed': row.confirmed,
-                'reasons': list(row.reasons)}
         wanted = set(group['piece_ids']) | set(selected)
-        group['piece_ids'] = [p['id'] for p in st['pieces'] if p['id'] in wanted]
-        texts = []
-        derived = []
-        for identity in group['piece_ids']:
-            piece = pieces[identity]
-            texts.append(piece['text'])
-            translation_id = 'capsule-' + identity
-            if not any(t.id == translation_id for t in draft.translations):
-                draft.translations.append(Translation(translation_id, piece['text'],
-                    subtitle_metadata={'capsule_derived': True, 'origin_ids': list(piece['origins'])}))
-            derived.append(translation_id)
-        row.translation_ids = derived
-        combined = ''
-        previous = None
-        for identity in group['piece_ids']:
-            piece = pieces[identity]
-            separator = '' if previous is None or previous['origins'][-1:] == piece['origins'][:1] else '\n'
-            combined += separator + piece['text']
-            previous = piece
-        row.text_override = combined
-        row.text_role = 'translation'
-        row.human_edited = True
-        row.confirmed = False
-        row.reasons = list(dict.fromkeys(row.reasons + ['用户拖动配对已有译文；原词时间未改']))
-        group['applied_text'] = row.text_override
-        group['applied_ids'] = derived
-        group['applied_fields'] = {key: deepcopy(getattr(row,key)) for key in group['before']}
+        _bind(draft, group, row, [i for i in pieces if i in wanted], pieces, translations)
+    elif action == 'auto_prepair':
+        bound = _bound(st)
+        available = [i for i in pieces if i not in bound]
+        if not available:
+            return project
+        used = {g['cue_id'] for g in st['groups']}
+        locked = set(draft.settings.get('manual_locked_ids', ()))
+        editable = {r.id: r for r in draft.mappings if not (r.locked or r.confirmed or r.id in locked or r.text_segments)}
+        ordered = sources(draft)
+        order = {item['id']: i for i, item in enumerate(ordered)}
+        for item in ordered:
+            identity = item['id']
+            if identity in editable and identity not in used:
+                st['groups'].append({'id': _id('pair'), 'cue_id': identity, 'piece_ids': []})
+        empty = sorted((g for g in st['groups'] if not g['piece_ids'] and g['cue_id'] in editable),
+                       key=lambda g: order.get(g['cue_id'], len(order)))
+        if not empty:
+            return project
+        for group, identity in zip(empty, available):
+            _bind(draft, group, editable[group['cue_id']], [identity], pieces, translations)
+    elif action in ('shift_down', 'shift_up'):
+        position = next((i for i, g in enumerate(st['groups']) if g['id'] == target), None)
+        if position is None:
+            raise ValueError('请选择起始配对槽。')
+        tail = st['groups'][position:]
+        rows = [_check_row(draft, g['cue_id']) for g in tail]
+        old = [list(g['piece_ids']) for g in tail]
+        free = [i for i in pieces if i not in _bound(st)]
+        replacement = ([[]] + old[:-1] if action == 'shift_down' else old[1:] + [free[:1]])
+        for group, row in zip(tail, rows):
+            _restore(group, row)
+        for group, row, ids_for_slot in zip(tail, rows, replacement):
+            if ids_for_slot:
+                _bind(draft, group, row, ids_for_slot, pieces, translations)
     elif action in ('remove', 'detach_keep_text'):
         chosen = [g for g in st['groups'] if g['id'] in selected]
         if not chosen or len(chosen) != len(selected):
@@ -185,28 +284,22 @@ def operate(project, action, *, ids=(), target='', offset=None):
                 # Explicit exit: preserve the current authoritative text and
                 # its references, release only the workbench binding.
                 continue
-            if group.get('before'):
-                if row.translation_ids != group['applied_ids'] or row.text_override != group['applied_text']:
-                    raise ValueError('此句配对后已在其他位置编辑，请先核对，未覆盖新修改。')
-                if group.get('applied_fields') and any(getattr(row,key) != value for key,value in group['applied_fields'].items()):
-                    raise ValueError('此句配对后已有其他属性修改，未覆盖；请先核对。')
-                for key, value in group['before'].items():
-                    setattr(row, key, deepcopy(value))
+            _restore(group, row)
         st['groups'] = [g for g in st['groups'] if g['id'] not in selected]
     else:
         raise ValueError('未知配对操作。')
     draft.settings[KEY] = st
     if 'pending_translation_ids' in draft.settings:
-        completed = {origin for g in st['groups'] if g['piece_ids'] for identity in g['piece_ids']
-                     for origin in next(p['origins'] for p in st['pieces'] if p['id'] == identity)}
-        # A split original remains pending until every fragment is paired.
-        incomplete = {origin for p in st['pieces'] if p['id'] not in _bound(st) for origin in p['origins']}
+        bound = _bound(st)
+        completed = {o for p in st['pieces'] if p['id'] in bound for o in p['origins']}
+        incomplete = {o for p in st['pieces'] if p['id'] not in bound for o in p['origins']}
         completed -= incomplete
         draft.settings['pending_translation_ids'] = [t.id for t in draft.translations
             if not t.subtitle_metadata.get('capsule_derived') and t.id not in completed]
+    if action in ('bind', 'auto_prepair', 'remove', 'shift_down', 'shift_up', 'detach_keep_text'):
+        _collect_unreferenced(draft, st, translations)
     assert before == [(r.id, r.start, r.end) for r in draft.mappings]
     assert original_lyrics == draft.to_dict()['lyrics']
-    assert all(next(t.text for t in draft.translations if t.id == i) == text
-               for i, text in original_translations.items())
+    assert original_translations == {t.id: t.text for t in draft.translations if not t.subtitle_metadata.get('capsule_derived')}
     draft.validate_timeline()
     return draft

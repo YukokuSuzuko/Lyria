@@ -15,7 +15,7 @@ def _guard_museum_archive(arguments):
         return
     bypass = ('--storage-dir', '--self-check', '--ocr-workflow-self-check',
               '--reading-dialog-self-check', '--foundation-self-check',
-              '--editing-self-check', '--qc-self-check', '--ui-030-self-check',
+              '--editing-self-check', '--release-workflow-self-check', '--qc-self-check', '--ui-030-self-check',
               '--split-acceptance', '--reading-worker')
     if any(arg == flag or arg.startswith(flag + '=') for arg in arguments for flag in bypass):
         return
@@ -97,7 +97,11 @@ def main(argv=None):
     parser.add_argument('--editing-self-check',help='仅测试：独立纯编辑、音频及时间轴导入探针 JSON')
     parser.add_argument('--reading-dialog-self-check',help='仅内测：隔离桌面上的真实内嵌注音对话框闭环报告')
     parser.add_argument('--ocr-workflow-self-check',help='仅内测：在隔离桌面核验合成素材的识别、核对、应用与撤销')
+    parser.add_argument('--release-workflow-self-check',metavar='REPORT',help='仅测试：在独立目录验证打轴、更新和旧工程副本')
     args=parser.parse_args(arguments)
+    if args.release_workflow_self_check:
+        if args.editing_self_check:parser.error('请选择一个独立自检。')
+        args.editing_self_check=args.release_workflow_self_check
     args.qa_ui=tag if qa_ui else ''
     if args.ocr_workflow_self_check:
         if any((args.project,args.video,args.storage_dir,args.self_check,args.qc_self_check,args.qc_reference,args.foundation_self_check,args.editing_self_check,args.reading_dialog_self_check,args.exit_after,args.screenshot)):
@@ -175,9 +179,6 @@ def _run_application(args, diagnostics, hooks):
         args.video, args.project,
     ))
     bridge=Bridge(storage_dir=args.storage_dir,diagnostics=diagnostics,startup=not bool(qa_ui or args.video or args.project or args.foundation_self_check or args.editing_self_check or reading_dialog_self_check or ocr_workflow_self_check),allow_onboarding=allow_onboarding)
-    # Only a local release-channel gate in unsigned candidates; no network or installer.
-    from lyricsync.software_update import startup_status
-    bridge._software_update_status = startup_status()
     try:
         engine=QQmlApplicationEngine()
         engine.rootContext().setContextProperty('bridge',bridge)
@@ -195,6 +196,8 @@ def _run_application(args, diagnostics, hooks):
             diagnostics.record('qml-load-failed')
             raise StartupFailure()
         window=engine.rootObjects()[0]
+        if not any((qa_ui,args.self_check,args.exit_after,args.foundation_self_check,args.editing_self_check,reading_dialog_self_check,ocr_workflow_self_check)):
+            bridge.updates.start()
         bridge.quitRequested.connect(app.quit)
         app.aboutToQuit.connect(bridge.shutdown)
         from desktop_qt.split_dialog import guide
@@ -215,7 +218,9 @@ def _run_application(args, diagnostics, hooks):
                             bridge._message('显卡加速未启用，已自动回退 CPU：' + split_profiles.REASON)
                 QTimer.singleShot(300, check_result)
             QTimer.singleShot(0,begin_verification)
-            if not getattr(bridge, '_onboarding_open', False):
+            if getattr(bridge, '_onboarding_open', False):
+                bridge._deferred_startup_guide = True
+            else:
                 QTimer.singleShot(0,lambda:guide(bridge,'startup'))
         if not any((qa_ui, args.self_check, args.exit_after)):
             def _warm_fonts():
@@ -248,8 +253,9 @@ def _run_application(args, diagnostics, hooks):
             bridge._foundation_probe=FoundationProbe(app,bridge,window,args.foundation_self_check)
             bridge._foundation_probe.start()
         if args.editing_self_check:
-            from desktop_qt.editing_probe import EditingProbe
-            bridge._editing_probe=EditingProbe(app,bridge,window,args.editing_self_check)
+            from desktop_qt.editing_probe import EditingProbe, ReleaseWorkflowProbe
+            probe_type=ReleaseWorkflowProbe if getattr(args,'release_workflow_self_check',None) else EditingProbe
+            bridge._editing_probe=probe_type(app,bridge,window,args.editing_self_check)
             bridge._editing_probe.start()
         if args.project:QTimer.singleShot(0,lambda:bridge.command('project.open',{'path':args.project}))
         elif args.video:QTimer.singleShot(0,lambda:bridge.command('media.open',{'path':args.video}))

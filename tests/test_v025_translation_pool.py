@@ -60,11 +60,12 @@ def test_import_preserves_all_fifty_originals(bridge, tmp_path, monkeypatch, edi
     from desktop_qt.pairing_workbench import pairing_dialog
     dialog=pairing_dialog(bridge)
     try:
-        assert dialog.change('source',ids=['m0'])
-        staged=deepcopy(bridge.document.project.to_dict())
-        group=state(bridge.document.project)['groups'][0]
-        translations=state(bridge.document.project)['pieces']
-        assert dialog.change('bind',ids=[translations[0]['id']],target=group['id'])
+        assert dialog.middle.count() == 50
+        assert dialog.right.count() == 0
+        assert sum(bool(g['piece_ids']) for g in state(dialog._draft)['groups']) == 31
+        assert bridge.document.project.to_dict() == after
+        dialog.apply_button.click()
+        assert len(bridge.history.undo_stack) == depth + 2
         assert [(r.id,r.start,r.end,r.speaker_id,r.style_overrides) for r in bridge.document.main_timeline] == [
             (r.id,r.start,r.end,r.speaker_id,r.style_overrides) for r in old_rows]
         assert sources(bridge.document.project)[0]['text']=='original 0'
@@ -72,7 +73,6 @@ def test_import_preserves_all_fifty_originals(bridge, tmp_path, monkeypatch, edi
         write_document(bridge.document.snapshot(explicit_save=True), paired)
         assert sources(load_document(paired).project)[0]['text']=='original 0'
         assert bridge.document.project.to_dict()['lyrics']==before['lyrics']
-        assert bridge.command('history.undo',{}) and bridge.document.project.to_dict()==staged
         assert bridge.command('history.undo',{}) and bridge.document.project.to_dict()==after
     finally:
         dialog.close()

@@ -54,6 +54,13 @@ Panel {
     }
     onToolChanged: { razorHoverFrame = 0; razorHoverId = "" }
     property int rowMode: 0
+    readonly property string timelineTextMode: (state.workspaceLayout || {}).timelineTextMode || "bilingual"
+    function clipCaption(source, main, emptyText) {
+        var left = (source || "").trim(), right = (main || "").trim()
+        if (timelineTextMode === "source") return left || right || emptyText
+        if (timelineTextMode === "translation") return right || left || emptyText
+        return left && right && left !== right ? left + " · " + right : (left || right || emptyText)
+    }
     // Session choice survives page switches because this item stays alive.
     // Default on; never re-enable from onVisibleChanged or navigation handlers.
     property bool followEnabled: true
@@ -523,6 +530,22 @@ Panel {
                 }
             }
 
+            Row {
+                objectName: "timelineTextModeSwitch"
+                visible: !!(timeline.state.fullReview || {}).hasSourceColumn
+                spacing: 2
+                Repeater {
+                    model: [{key:"bilingual", label:"双语"}, {key:"source", label:"原文"}, {key:"translation", label:"译文"}]
+                    ActionButton {
+                        required property var modelData
+                        objectName: "timelineTextMode_" + modelData.key
+                        text: modelData.label; compact: true; horizontalPadding: 5; focusPolicy: Qt.NoFocus
+                        checked: timeline.timelineTextMode === modelData.key
+                        tip: "时间轴显示：" + modelData.label + "（不影响字幕导出）"
+                        onClicked: { timeline.cmd("view.timelineTextMode", {mode: modelData.key}); timeline.forceActiveFocus() }
+                    }
+                }
+            }
             ActionButton { id: allocateText; objectName: "allocateTextButton"; text: "分配文字"; compact: true; visible: !!timeline.current.pendingText; onClicked: timeline.cmd("textAllocation.begin", {id: timeline.current.cueId}); tip: "点选字间切分位置，将歌词分给前后两段" }
             Rectangle { visible: !timeline.readOnly; width: 1; height: 17; y: 5; color: Theme.line }
             Check { objectName: "manualTimingMode"; height: 27; visible: !timeline.readOnly; ToolTip.visible: hovered; ToolTip.text: "打轴模式：按 D 键打入点，再按 D 键打出点"; ToolTip.delay: 650; text: "打轴模式"; checked: !!(timeline.state.manualTiming || {}).enabled; onToggled: timeline.cmd("timeline.manualMode", {enabled: checked}) }
@@ -543,7 +566,7 @@ Panel {
                 visible: !timeline.collapsed; spacing: 4
                 ActionButton { objectName: "timelineZoomOut"; text: "−"; compact: true; enabled: timeline.total > 0; onClicked: timeline.zoom(1.5); tip: "缩小时间轴" }
                 ActionButton { objectName: "timelineZoomIn"; text: "+"; compact: true; enabled: timeline.total > 0; onClicked: timeline.zoom(1 / 1.5); tip: "放大时间轴" }
-                ActionButton { objectName: "audioVisibilityToggle"; glyph: "audio-wave"; compact: true; checkable: true; checked: timeline.audioVisible; onClicked: timeline.cmd("view.layout", {audioVisible:!timeline.audioVisible}); tip: (timeline.audioVisible ? "隐藏" : "显示") + (timelineAudio.mode === "waveform" ? "波形图" : "频谱图") }
+                ActionButton { objectName: "audioVisibilityToggle"; focusPolicy: Qt.NoFocus; glyph: "audio-wave"; compact: true; checkable: true; checked: timeline.audioVisible; onClicked: { timeline.cmd("view.layout", {audioVisible:!timeline.audioVisible}); timeline.forceActiveFocus() } tip: (timeline.audioVisible ? "隐藏" : "显示") + (timelineAudio.mode === "waveform" ? "波形图" : "频谱图") }
             }
             ActionButton { id: followButton; objectName: "followCurrentButton"; text: "跟随"; compact: true; checkable: true; checked: timeline.followEnabled; onClicked: { timeline.followEnabled = !timeline.followEnabled; if (timeline.followEnabled) { timeline.followedId = ""; timeline.follow() } } visible: !timeline.collapsed }
             ActionButton {
@@ -601,9 +624,9 @@ Panel {
                 id: audioToolbar; objectName: "audioToolbarViewport"
                 parent: timeline.lyricVisible ? audioDock : analysisStrip
                 spacing: 5
-                // Space activates the focused control instead of the workspace playback shortcut.
+                // Only capture Space when a dropdown popup inside this toolbar is open.
                 Keys.onShortcutOverride: event => {
-                    if (event.key === Qt.Key_Space) event.accepted = true
+                    if (event.key === Qt.Key_Space && (audioModeChoice.popup.visible || audioSourceChoice.popup.visible)) event.accepted = true
                 }
                 component ToolbarChoice: ChoiceBox {
                     id: choice
@@ -611,7 +634,7 @@ Panel {
                     FontMetrics { id: metrics; font: choice.font }
                     width: Math.ceil(metrics.advanceWidth(widestLabel)) + leftPadding + rightPadding + 5
                     height: 27
-                    focusPolicy: Qt.StrongFocus
+                    focusPolicy: Qt.ClickFocus
                     background: Rectangle {
                         radius: 6; color: parent.hovered || parent.visualFocus ? Theme.paper : Theme.slab
                         border.width: parent.visualFocus ? 2 : 1
@@ -619,24 +642,26 @@ Panel {
                     }
                 }
                 ToolbarChoice {
+                    id: audioModeChoice
                     objectName: "timelineAudioModeSwitch"; Accessible.name: "音轨显示"
                     model: ["波形", "频谱"]; widestLabel: "频谱"
                     currentIndex: timelineAudio.mode === "spectrum" ? 1 : 0
-                    onActivated: index => timelineAudio.displaySettings({audioMode:index === 1 ? "spectrum":"waveform"})
+                    onActivated: index => { timelineAudio.displaySettings({audioMode:index === 1 ? "spectrum":"waveform"}); timeline.forceActiveFocus() }
                 }
                 ToolbarChoice {
+                    id: audioSourceChoice
                     objectName: "audioSourceSelector"; Accessible.name: "音源"
                     model: ["原声", "分离人声"]; widestLabel: "分离人声"
                     currentIndex: timelineAudio.analysis.source === "vocal" ? 1 : 0
-                    onActivated: index => timeline.controller.selectAudioAnalysisSource(index === 1 ? "vocal":"original")
+                    onActivated: index => { timeline.controller.selectAudioAnalysisSource(index === 1 ? "vocal":"original"); timeline.forceActiveFocus() }
                     ToolTip.visible: hovered; ToolTip.text: "Alt+V 切换原声与分离人声"
                 }
                 ActionButton {
-                    objectName: "spectrumSettings"; glyph: "gear"; compact: true; quiet: true
+                    objectName: "spectrumSettings"; glyph: "gear"; compact: true; quiet: true; focusPolicy: Qt.NoFocus
                     tip: "频谱显示设置"; onClicked: timelineAudio.openMenu(this)
                 }
-                ActionButton { objectName: "audioFollowCurrentButton"; text: "跟随"; compact: true; visible: !timeline.lyricVisible; checkable: true; checked: timeline.followEnabled
-                    onClicked: { timeline.followEnabled = !timeline.followEnabled; timeline.pagePlayhead() } }
+                ActionButton { objectName: "audioFollowCurrentButton"; focusPolicy: Qt.NoFocus; text: "跟随"; compact: true; visible: !timeline.lyricVisible; checkable: true; checked: timeline.followEnabled
+                    onClicked: { timeline.followEnabled = !timeline.followEnabled; timeline.pagePlayhead(); timeline.forceActiveFocus() } }
             }
             Repeater {
                 model: !timeline.audioExpanded ? [] : timelineAudio.mode === "spectrum" ? timelineAudio.frequencyLabels() : [{hz:"波形",p:.5}]
@@ -783,25 +808,38 @@ Panel {
                     required property int index
                     required property string cueId
                     required property string chinese
+                    required property string source
+                    required property string cleanChinese
                     required property string textRole
                     required property string speakerColor
                     readonly property color roleTint: speakerColor || Theme.lilac
                     readonly property string emptyText: textRole === "translation" ? "（空白译文）" : "（空白原文）"
-                    readonly property string displayText: chinese || emptyText
+                    readonly property string displayText: timeline.clipCaption(source, cleanChinese || chinese, emptyText)
                     required property int firstFrame
                     required property int lastFrame
                     required property bool locked
                     required property bool overlap
+                    required property int assLayer
+                    required property bool layerStack
+                    required property int groupLayerCount
+                    required property string groupBadge
                     required property bool pendingText
                     required property int number
                     property var cue: ({cueId: cueId, chinese: chinese, firstFrame: firstFrame, lastFrame: lastFrame, locked: locked})
                     readonly property bool multiSelected: (timeline.state.multiSelectedIds || []).indexOf(cueId) >= 0
                     property bool selected: timeline.current.cueId === cueId
+                    readonly property bool playheadActive: (timeline.media.activeCueIds || []).indexOf(cueId) >= 0
                     readonly property bool splitEligible: SplitTarget.eligible(cue, timeline.splitFrame)
                     readonly property bool showSplitTarget: !timeline.readOnly && timeline.tool === "razor" && timeline.razorHoverId === cueId && timeline.razorHoverValid
                     objectName: "timelineRow_" + cueId
                     width: tracks.width; height: timeline.rowHeight
-                    Label { textFormat: Text.PlainText; x: 0; y: 5; width: timeline.labelWidth - 4; text: (lane.selected ? "当前句 " : "第 ") + lane.number + (lane.selected ? "" : " 句"); color: (lane.selected || lane.multiSelected) ? "#5E3B9E" : Theme.label; font.pixelSize: 11; font.weight: (lane.selected || lane.multiSelected) ? Font.DemiBold : Font.Normal; elide: Text.ElideRight }
+                    Label {
+                        textFormat: Text.PlainText; x: 0; y: 5; width: timeline.labelWidth - 4
+                        text: ((timeline.state.view || {}).collapseFxActive && lane.groupLayerCount > 1)
+                            ? ((lane.selected ? "当前 " : "#") + lane.number + "·" + lane.groupLayerCount + "层")
+                            : ((lane.selected ? "当前 " : "#") + lane.number + ((lane.assLayer > 0 || lane.layerStack) ? "·L" + lane.assLayer : (lane.selected ? "" : " 句")))
+                        color: (lane.selected || lane.multiSelected) ? "#5E3B9E" : lane.playheadActive ? "#63419C" : Theme.label; font.pixelSize: 11; font.weight: (lane.selected || lane.multiSelected || lane.playheadActive) ? Font.DemiBold : Font.Normal; elide: Text.ElideRight
+                    }
                     MouseArea {
                         id: labelMouse
                         x: 0; y: 0; width: timeline.labelWidth; height: 26
@@ -818,7 +856,7 @@ Panel {
                     Item {
                         id: laneContent
                         x: timeline.labelWidth; width: lanes.width; height: 26; clip: true
-                        Rectangle { anchors.fill: parent; radius: 6; color: lane.overlap ? Theme.roseBg : Theme.paper; border.color: Theme.line }
+                        Rectangle { anchors.fill: parent; radius: 6; color: lane.overlap ? Theme.roseBg : (lane.layerStack ? "#F7F3FD" : Theme.paper); border.color: Theme.line }
                         MouseArea {
                             id: laneMouse
                             anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton; preventStealing: true
@@ -844,9 +882,9 @@ Panel {
                                         x: timeline.xFor(timeline.first(lane.cue))
                                         width: Math.max(3, (timeline.last(lane.cue) - timeline.first(lane.cue) + 1) / timeline.span * lanes.width)
                                         height: 26; radius: 5
-                                        color: lane.selected ? Theme.lilac : lane.multiSelected ? "#CBB6F4" : lane.speakerColor ? Qt.rgba(lane.roleTint.r, lane.roleTint.g, lane.roleTint.b, .18) : Theme.lilacSoft
-                                        border.color: lane.showSplitTarget ? timeline.lyricSplitBorder : (lane.multiSelected && !lane.selected) ? "#5E3B9E" : lane.speakerColor ? lane.roleTint : lane.selected ? Theme.lilacDark : Theme.lilac
-                                        border.width: lane.showSplitTarget || lane.selected || lane.multiSelected ? 2 : 1
+                                        color: lane.selected ? Theme.lilac : lane.multiSelected ? "#CBB6F4" : lane.playheadActive ? "#E8DCFC" : lane.speakerColor ? Qt.rgba(lane.roleTint.r, lane.roleTint.g, lane.roleTint.b, .18) : Theme.lilacSoft
+                                        border.color: lane.showSplitTarget ? timeline.lyricSplitBorder : (lane.multiSelected && !lane.selected) ? "#5E3B9E" : lane.playheadActive && !lane.selected ? "#7B52BD" : lane.speakerColor ? lane.roleTint : lane.selected ? Theme.lilacDark : Theme.lilac
+                                        border.width: lane.showSplitTarget || lane.selected || lane.multiSelected || lane.playheadActive ? 2 : 1
                                         property bool presentationReady: false
                                         property bool pendingState: lane.pendingText
                                         property int entranceDuration: 200
@@ -874,6 +912,7 @@ Panel {
                                         Rectangle { objectName: "pendingClipFill_" + lane.cueId; anchors.fill: parent; radius: parent.radius; color: Theme.pendingTextBg; border.color: timeline.lyricPendingAccent; opacity: lane.selected ? 0 : pendingFade.value }
                                         Rectangle { objectName: "pendingClipMark_" + lane.cueId; x: 6; y: parent.height - 4; width: Math.max(0, parent.width - 12); height: 3; radius: 1; color: timeline.lyricPendingAccent; opacity: lane.selected ? pendingFade.value : 0 }
                                         Rectangle { objectName: "multiClipAccent_" + lane.cueId; visible: lane.multiSelected && !lane.selected; x: 1; y: 2; width: 4; height: parent.height - 4; radius: 2; color: "#5E3B9E" }
+                                        Rectangle { objectName: "playheadActiveAccent_" + lane.cueId; visible: lane.playheadActive && !lane.selected && !lane.multiSelected; x: 1; y: 2; width: 4; height: parent.height - 4; radius: 2; color: "#7B52BD" }
                                         Label { objectName: "timelineText_" + lane.cueId; textFormat: Text.PlainText; x: Math.max(12, -clipBar.x + 12); width: Math.max(0, Math.min(clipBar.width, laneContent.width - clipBar.x) - x - 12); clip: true; visible: width > 0; height: parent.height; text: (lane.multiSelected && !lane.selected ? "✓ " : "") + (lane.pendingText && !lane.chinese ? "待分配文字" : lane.displayText); color: lane.selected ? "white" : (lane.multiSelected ? "#2F1B59" : Theme.ink); font.weight: lane.multiSelected && !lane.selected ? Font.DemiBold : Font.Normal; style: Text.Normal; opacity: !lane.selected && lane.pendingText && !lane.chinese ? 0.8 : 1; font.italic: lane.pendingText && !lane.chinese; font.pixelSize: 11; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
                                         MouseArea {
                                             anchors.fill: parent; acceptedButtons: Qt.RightButton
@@ -913,6 +952,13 @@ Panel {
                                                 else if (timeline.createMode) mouse.accepted = false
                                                 else if (timeline.tool === "razor") timeline.forceActiveFocus()
                                                 else timeline.beginMove(lane.cue, pt.x)
+                                            }
+                                            onDoubleClicked: mouse => {
+                                                if (timeline.tool === "select" && !timeline.createMode && !timeline.readOnly &&
+                                                        !lane.locked && lane.source && mouse.button === Qt.LeftButton && !mouse.modifiers) {
+                                                    timeline.cancelMove()
+                                                    timeline.cmd("row.promptSource", {id: lane.cueId})
+                                                }
                                             }
                                             onClicked: mouse => { if (timeline.tool === "razor" && mouse.button === Qt.LeftButton && !(mouse.modifiers & Qt.ShiftModifier)) { var pt = mapToItem(lanes, mouse.x, mouse.y); timeline.razor(lane.cue, pt.x) } }
                                             onPositionChanged: mouse => { var pt = mapToItem(lanes, mouse.x, mouse.y); timeline.previewRazor(lane.cue, pt.x); if (pressed) {

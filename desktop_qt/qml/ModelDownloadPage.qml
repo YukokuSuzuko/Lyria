@@ -22,22 +22,28 @@ Panel {
         page.closeRequested()
     }
 
-    ScrollView {
-        id: scroll
-        anchors.fill: parent; anchors.margins: 24
-        contentWidth: availableWidth; clip: true
-        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-        ColumnLayout {
-            width: scroll.availableWidth; spacing: 14
-            RowLayout {
-                Layout.fillWidth: true
-                ColumnLayout {
-                    Layout.fillWidth: true; spacing: 3
-                    Label { textFormat: Text.PlainText; text: "模型下载与加速中心"; font.pixelSize: 20; font.weight: Font.DemiBold; color: Theme.ink }
-                    Label { textFormat: Text.PlainText; text: "统一设置下载线路与模型存放目录。下载完成或外部拷入模型文件后，全软件自动读取并在数秒内免重启就绪。"; font.pixelSize: 12; color: Theme.label; wrapMode: Text.Wrap; Layout.fillWidth: true }
-                }
-                ActionButton { objectName: "closeModelCenterButton"; text: "返回（Esc）"; onClicked: page.closeRequested() }
+    ColumnLayout {
+        anchors.fill: parent; anchors.margins: 24; spacing: 12
+
+        RowLayout {
+            Layout.fillWidth: true
+            ColumnLayout {
+                Layout.fillWidth: true; spacing: 3
+                Label { textFormat: Text.PlainText; text: "模型下载与加速中心"; font.pixelSize: 20; font.weight: Font.DemiBold; color: Theme.ink }
+                Label { textFormat: Text.PlainText; text: "统一设置下载线路与模型存放目录。下载完成或外部拷入模型文件后，全软件自动读取并在数秒内免重启就绪。"; font.pixelSize: 12; color: Theme.label; wrapMode: Text.Wrap; Layout.fillWidth: true }
             }
+            ActionButton { objectName: "closeModelCenterButton"; text: "返回（Esc）"; onClicked: page.closeRequested() }
+        }
+
+        Rectangle { Layout.fillWidth: true; height: 1; color: Theme.lineSoft }
+
+        ScrollView {
+            id: scroll
+            Layout.fillWidth: true; Layout.fillHeight: true
+            contentWidth: availableWidth; clip: true
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            ColumnLayout {
+                width: scroll.availableWidth; spacing: 14
 
             // Source & directory control card
             Rectangle {
@@ -52,14 +58,14 @@ Panel {
                         Label { textFormat: Text.PlainText; text: "下载线路"; color: Theme.ink; font.pixelSize: 12; font.weight: Font.DemiBold; Layout.preferredWidth: 84 }
                         ActionButton {
                             objectName: "sourceMirrorButton"
-                            text: "🚀 国内镜像源（推荐 · HF-Mirror / 魔搭 / GitHub 加速）"
-                            compact: true; checked: page.sourceMode === "mirror"; enabled: !page.busy
+                            text: "国内镜像源（推荐 · HF-Mirror / 魔搭 / GitHub 加速）"
+                            compact: true; focusPolicy: Qt.NoFocus; checked: page.sourceMode === "mirror"; enabled: !page.busy
                             onClicked: page.cmd("models.setSource", {source: "mirror"})
                         }
                         ActionButton {
                             objectName: "sourceOfficialButton"
-                            text: "🌐 官方直连源（Hugging Face / GitHub）"
-                            compact: true; checked: page.sourceMode === "official"; enabled: !page.busy
+                            text: "官方直连源（Hugging Face / GitHub）"
+                            compact: true; focusPolicy: Qt.NoFocus; checked: page.sourceMode === "official"; enabled: !page.busy
                             onClicked: page.cmd("models.setSource", {source: "official"})
                         }
                         Item { Layout.fillWidth: true }
@@ -108,49 +114,61 @@ Panel {
                 }
             }
 
-            // 5 models list
-            Label { textFormat: Text.PlainText; text: "本地 AI 模型清单（共 5 项 · 按需下载即可）"; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.ink }
+            // Models list (including optional on-demand OCR bundles)
+            Label { textFormat: Text.PlainText; text: "本地 AI 与 OCR 组件清单（共 " + (page.mc.models || []).length + " 项 · 按需下载即可）"; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.ink }
             Repeater {
                 model: page.mc.models || []
                 Rectangle {
                     required property var modelData
                     objectName: "modelCard_" + modelData.id
-                    Layout.fillWidth: true; implicitHeight: mRow.implicitHeight + 22
+                    Layout.fillWidth: true; implicitHeight: cardCol.implicitHeight + 22
                     radius: 11; color: Theme.paper; border.color: modelData.ready ? "#B9DFC4" : Theme.line
-                    RowLayout {
-                        id: mRow
+                    ColumnLayout {
+                        id: cardCol
                         anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                        anchors.leftMargin: 14; anchors.rightMargin: 14; spacing: 12
-                        ColumnLayout {
-                            Layout.fillWidth: true; spacing: 3
-                            RowLayout {
-                                spacing: 8
-                                Label { textFormat: Text.PlainText; text: modelData.title; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.ink }
-                                Badge {
-                                    text: modelData.stateText
-                                    foreground: modelData.ready ? Theme.green : (modelData.present ? Theme.lilacDark : (modelData.wrongSize ? Theme.amber : Theme.muted))
-                                    fill: modelData.ready ? Theme.greenBg : (modelData.present ? Theme.lilacSoft : Theme.slab)
+                        anchors.leftMargin: 14; anchors.rightMargin: 14; spacing: 8
+                        RowLayout {
+                            id: mRow
+                            Layout.fillWidth: true; spacing: 10
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 3
+                                RowLayout {
+                                    spacing: 8
+                                    Label { textFormat: Text.PlainText; text: modelData.title; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.ink }
+                                    Badge {
+                                        text: modelData.stateText
+                                        foreground: modelData.ready ? Theme.green : (modelData.present ? Theme.lilacDark : (modelData.wrongSize ? Theme.amber : Theme.muted))
+                                        fill: modelData.ready ? Theme.greenBg : (modelData.present ? Theme.lilacSoft : Theme.slab)
+                                    }
                                 }
+                                Label { textFormat: Text.PlainText; text: modelData.desc + " · " + modelData.sizeText + " · 许可：" + modelData.license; font.pixelSize: 11; color: Theme.label; wrapMode: Text.Wrap; Layout.fillWidth: true }
                             }
-                            Label { textFormat: Text.PlainText; text: modelData.desc + " · " + modelData.sizeText + " · 许可：" + modelData.license; font.pixelSize: 11; color: Theme.label; wrapMode: Text.Wrap; Layout.fillWidth: true }
-                        }
-                        ActionButton {
-                            objectName: "downloadModel_" + modelData.id
-                            text: modelData.ready ? "已就绪" : "下载"
-                            emphasized: !modelData.ready
-                            compact: true
-                            enabled: !page.busy && !modelData.ready
-                            onClicked: page.cmd("models.download", {modelId: modelData.id})
-                        }
-                        ActionButton {
-                            text: "导入本地…"
-                            compact: true; enabled: !page.busy
-                            onClicked: page.cmd("models.import", {modelId: modelData.id})
-                        }
-                        ActionButton {
-                            text: "校验"
-                            compact: true; enabled: !page.busy && modelData.present
-                            onClicked: page.cmd("models.verify", {modelId: modelData.id})
+                            ActionButton {
+                                objectName: "downloadModel_" + modelData.id
+                                text: modelData.ready ? "已就绪" : "下载"
+                                emphasized: !modelData.ready
+                                compact: true
+                                enabled: !page.busy && !modelData.ready
+                                onClicked: page.cmd("models.download", {modelId: modelData.id})
+                            }
+                            ActionButton {
+                                objectName: modelData.isOcrBundle ? ("importZip_" + modelData.id) : ("importModel_" + modelData.id)
+                                text: modelData.isOcrBundle ? "导入 ZIP…" : "导入本地…"
+                                compact: true; enabled: !page.busy
+                                onClicked: page.cmd(modelData.isOcrBundle ? "models.importZip" : "models.import", {modelId: modelData.id})
+                            }
+                            ActionButton {
+                                visible: !!modelData.isOcrBundle
+                                objectName: "importFolder_" + modelData.id
+                                text: "选目录"
+                                compact: true; quiet: true; enabled: !page.busy
+                                onClicked: page.cmd("models.importFolder", {modelId: modelData.id})
+                            }
+                            ActionButton {
+                                text: "校验"
+                                compact: true; enabled: !page.busy && modelData.present
+                                onClicked: page.cmd("models.verify", {modelId: modelData.id})
+                            }
                         }
                     }
                 }
@@ -195,6 +213,7 @@ Panel {
                         ActionButton { text: "更多配置…"; compact: true; onClicked: page.cmd("settings.acceleration") }
                     }
                 }
+            }
             }
         }
     }

@@ -3,8 +3,85 @@ from copy import deepcopy
 from pathlib import Path
 import json
 import uuid
+from .ass_styles import AssStyle, rgba_to_ass_color
 from .speakers import validate_style, default_style
 from .storage import atomic_json
+
+
+_ASS_EXT_KEYS = frozenset({
+    'primary_alpha',
+    'secondary_colour',
+    'outline_colour',
+    'back_colour',
+    'underline',
+    'strikeout',
+    'scale_x',
+    'scale_y',
+    'spacing',
+    'angle',
+    'border_style',
+    'outline',
+    'shadow',
+    'alignment',
+    'margin_l',
+    'margin_r',
+    'margin_v',
+    'encoding',
+})
+
+
+def validate_ass_extensions(ass_ext):
+    if not isinstance(ass_ext, dict):
+        raise ValueError('ASS 扩展样式数据无效。')
+    unknown = set(ass_ext) - _ASS_EXT_KEYS
+    if unknown:
+        raise ValueError(f'不支持的 ASS 扩展字段：{", ".join(sorted(unknown))}')
+    clean = deepcopy(ass_ext)
+    probe = AssStyle.from_legacy_style({'font': 'Arial', 'size': 48, 'color': '#FFFFFF', 'bold': False, 'italic': False})
+    alpha = clean.get('primary_alpha')
+    if alpha is not None:
+        if type(alpha) is not int or not 0 <= alpha <= 255:
+            raise ValueError('ASS 主色透明度必须为 0–255。')
+        probe.primary_colour = rgba_to_ass_color('#FFFFFF', alpha)
+    for key, val in clean.items():
+        if key == 'primary_alpha':
+            continue
+        setattr(probe, key, float(val) if key in ('scale_x', 'scale_y', 'spacing', 'angle', 'outline', 'shadow') and isinstance(val, int) and type(val) is not bool else val)
+    probe.validate()
+    return clean
+
+
+def profile_to_ass_style(
+    profile,
+    *,
+    name='Default',
+    resolution=(1920, 1080),
+    alignment=2,
+    margin_l=None,
+    margin_r=None,
+    margin_v=None,
+):
+    ass = AssStyle.from_legacy_style(
+        profile['style'],
+        name=name,
+        resolution=resolution,
+        alignment=alignment,
+        margin_l=margin_l,
+        margin_r=margin_r,
+        margin_v=margin_v,
+    )
+    ass.secondary_colour = '&H00FFFFFF'
+    ext = profile.get('ass') or {}
+    if ext:
+        if 'primary_alpha' in ext:
+            ass.primary_colour = rgba_to_ass_color(profile['style']['color'], int(ext['primary_alpha']))
+        for key, val in ext.items():
+            if key == 'primary_alpha':
+                continue
+            if key in ('scale_x', 'scale_y', 'spacing', 'angle', 'outline', 'shadow') and isinstance(val, int):
+                val = float(val)
+            setattr(ass, key, val)
+    return ass.validate()
 
 
 def validate_profiles(profiles):
@@ -14,12 +91,15 @@ def validate_profiles(profiles):
     for identity, profile in profiles.items():
         if not isinstance(identity, str) or not identity or len(identity) > 80:
             raise ValueError('样式编号无效。')
-        if not isinstance(profile, dict) or set(profile) != {'name', 'style'}:
+        if not isinstance(profile, dict) or not {'name', 'style'} <= set(profile) or not set(profile) <= {'name', 'style', 'ass'}:
             raise ValueError('样式数据无效。')
         name = profile['name']
         if not isinstance(name, str) or not name.strip() or len(name) > 80 or any(ord(c) < 32 for c in name):
             raise ValueError('样式名称须为 1–80 个字符。')
-        result[identity] = {'name': name.strip(), 'style': validate_style(profile['style'])}
+        entry = {'name': name.strip(), 'style': validate_style(profile['style'])}
+        if 'ass' in profile and profile['ass']:
+            entry['ass'] = validate_ass_extensions(profile['ass'])
+        result[identity] = entry
     return result
 
 

@@ -1,6 +1,6 @@
 # dev5 local alignment and transcription (2026-11-12)
 
-This is the current source-level guide for the recovered dev5 implementation (historical provenance notes: `PHASE5_LOCAL_MODELS_20261112.md` and `DEV5_TEST_SCOPE_20261112.md`). Historical dev4 results are separated at the end; they are not acceptance of rebuilt source, the final integrated application or a portable release.
+This is the current source-level guide for the recovered dev5 implementation. See [model sources, recovery receipts and remaining gates](PHASE5_LOCAL_MODELS_20261112.md) and [the dev5 test scope](DEV5_TEST_SCOPE_20261112.md). Historical dev4 results are separated at the end; they are not acceptance of rebuilt source, the final integrated application or a portable release.
 
 ## Current workflow
 

@@ -6,36 +6,48 @@ from lyricsync.local_models import QWEN
 
 @pytest.mark.parametrize('action',['probe','install_runtime','prepare','download','import_folder','verify','reading_probe','reading_install','readings','asr'])
 @pytest.mark.parametrize('fail',[False,True])
-def test_task_buttons_never_disappear(app,tmp_path,action,fail):
-    d=dialog(tmp_path);d.show();app.processEvents()
-    buttons=[d.pause_task,d.cancel_task,d.resume_task,d.reading_repair,d.external_button,d.edit_lyrics_button,d.prepare_button,d.asr_download]
-    before=[b.isHidden() for b in buttons]
-    from PySide6.QtCore import QPoint
-    geometry=lambda:[(b.mapTo(d,QPoint(0,0)),b.size()) for b in buttons]
-    initial_geometry=geometry()
+def test_task_controls_match_running_operation_and_restore_idle(app,tmp_path,action,fail):
+    d=dialog(tmp_path)
+    d.show()
+    app.processEvents()
+    model=d.alignment_model.currentData()
     released=[]
     def work(cancel,progress):
-        while not released and not cancel():time.sleep(.005)
-        if fail:raise RuntimeError('controlled test failure')
+        while not released and not cancel():
+            time.sleep(.005)
+        if fail:
+            raise RuntimeError('controlled test failure')
         return {}
-    d._start_task(work,action=action);app.processEvents()
-    assert [b.isHidden() for b in buttons]==before
-    assert geometry()==initial_geometry
-    assert not d.manage_alignment_model.isEnabled()
-    assert not d.alignment_model.isEnabled()
-    released.append(True);wait(app,lambda:d._task is None);app.processEvents()
-    assert [b.isHidden() for b in buttons]==before
-    assert geometry()==initial_geometry
-    assert d.manage_alignment_model.isEnabled()
+    d._start_task(work,action=action)
+    try:
+        app.processEvents()
+        assert not d.progress.isHidden()
+        assert not d.cancel_task.isHidden() and d.cancel_task.isEnabled()
+        assert d.pause_task.isHidden()==(action!='download')
+        assert d.pause_task.isEnabled()==(action=='download')
+        assert d.resume_task.isHidden() and not d.resume_task.isEnabled()
+        assert not d.manage_alignment_model.isEnabled() and not d.alignment_model.isEnabled()
+    finally:
+        released.append(True)
+        wait(app,lambda:d._task is None)
+        app.processEvents()
+    assert d.progress.isHidden() and d.cancel_task.isHidden() and d.pause_task.isHidden()
+    assert d.manage_alignment_model.isEnabled() and d.alignment_model.isEnabled()
+    assert d.alignment_model.currentData()==model
+    d.close()
 
-def test_qwen_readings_visible_but_not_required(app,tmp_path):
+def test_qwen_does_not_prompt_for_nextfire_readings(app,tmp_path):
+    from lyricsync.local_models import NEXTFIRE
     d=dialog(tmp_path)
     d.alignment_model.setCurrentIndex(d.alignment_model.findData(QWEN.id))
     d._preflight()
-    assert not d.reading_group.isHidden()
-    assert not d.reading_group.isEnabled()
-    assert not d.reading_tool.isEnabled()
-    assert not d.reading_repair.isHidden()
+    assert d.review_readings.isHidden() and d.reading_group.isHidden()
+    assert not d.reading_group.isEnabled() and not d.reading_tool.isEnabled()
+    d.alignment_model.setCurrentIndex(d.alignment_model.findData(NEXTFIRE.id))
+    assert not d.review_readings.isHidden() and d.reading_group.isHidden()
+    d.review_readings.click()
+    assert not d.reading_group.isHidden() and d.reading_group.isEnabled()
+    d.close()
 
 
 def test_long_errors_preserve_management_button_geometry_and_full_text(app,tmp_path):

@@ -24,9 +24,10 @@ Panel {
     readonly property var capabilities: state.capabilities || ({})
     readonly property var pendingAction: state.pendingTextAction || ({})
     property var activeEditor: null
+    property var sourceEditor: null
     property var splitCursor: null
     readonly property int splitFrame: SplitTarget.nearest(state.markers || [], media.displayedFrame || 0)
-    readonly property bool editingHasFocus: (activeEditor && activeEditor.activeFocus) || speakerField.editing || firstField.activeFocus || lastField.activeFocus
+    readonly property bool editingHasFocus: (sourceEditor && sourceEditor.activeFocus) || (activeEditor && activeEditor.activeFocus) || speakerField.editing || firstField.activeFocus || lastField.activeFocus
     readonly property string markerSignature: JSON.stringify(state.markers || [])
     // Reveal only on explicit marker changes, never every playback tick. A
     // focused text/IME session owns its viewport until the user leaves it.
@@ -86,6 +87,7 @@ Panel {
     }
     signal fullWidthRequested()
     property bool showTimecodes: false
+    property bool showInlineAssCode: false
     signal timeFormatRequested()
     property bool evidenceCollapsed: false
     property string followedId: ""
@@ -241,7 +243,7 @@ Panel {
         if (activeEditor && activeEditor.inputMethodComposing) { feedback("请先完成输入法选词，再切分歌词"); return }
         var caret = activeEditor && activeEditor.objectName === "chineseEditor_" + current.cueId
             ? {cueId: current.cueId, text: activeEditor.text, offset: activeEditor.cursorPosition} : splitCursor
-        if (!hasCurrent || !caret || caret.cueId !== current.cueId || caret.text !== current.chinese) { feedback("请先将光标移到当前句要切分的字间位置"); return }
+        if (!hasCurrent || !caret || caret.cueId !== current.cueId || (caret.text !== current.chinese && caret.text !== (current.cleanChinese || current.chinese))) { feedback("请先将光标移到当前句要切分的字间位置"); return }
         var markers = state.markers || []
         if (markers.length === 0) { feedback("请先按 M 添加标记点，再将光标放在要切分的字间位置"); return }
         var chosen = splitFrame
@@ -283,22 +285,37 @@ Panel {
                     }
                 }
 
-            Label { textFormat: Text.PlainText; text: "当前 " + (panel.current.number || "—") + "/" + (panel.state.rowCount || 0); font.pixelSize: 12; color: Theme.label }
+            Label { textFormat: Text.PlainText; text: "当前 " + (panel.current.number || "—") + "/" + (panel.state.activeRowCount !== undefined ? panel.state.activeRowCount : (panel.state.rowCount || 0)); font.pixelSize: 12; color: Theme.label }
             Item { Layout.fillWidth: true; Layout.minimumWidth: 0 }
-            ActionButton { objectName: "pairingWorkbenchButton"; emphasized: true; text: panel.state.pairingLabel || "与翻译配对"; compact: true; enabled: panel.editable && !(panel.state.task || {}).running; onClicked: panel.cmd("pairing.workbench") }
-            ActionButton { objectName: "reviewFullWidthButton"; text: "全宽"; compact: true; tip: "展开全宽表格，不改变工程或配对关系"; onClicked: panel.fullWidthRequested() }
-            ActionButton { id: operationsAnchor; objectName: "reviewOperationsButton"; glyph: "more"; tip: "更多编辑操作 · F" + panel.splitFrame + " · " + SplitTarget.range(panel.current); compact: true; onClicked: operations.showMenu() }
-        }
-        Flow {
-            Layout.fillWidth: true; spacing: 4
-            ReviewTaskStatus { controller:panel.controller; state:panel.state; width:implicitWidth; height:implicitHeight }
-            Check { objectName: "unconfirmedFilter"; visible: panel.editable; text: "待确认"; checked: (panel.state.view || {}).unconfirmedOnly === true; font.pixelSize: 11; onToggled: panel.cmd("view.filter", {unconfirmedOnly: checked}) }
-            ActionButton { objectName: "reviewTimeFormat"; text: panel.showTimecodes ? "分秒" : "帧数"; compact: true; tip: "切换列表与时间轴格式（分秒 / 帧数）"; onClicked: panel.timeFormatRequested() }
-            ActionButton { id: addBlankAnchor; objectName: "reviewAddBlankButton"; visible: panel.editable; glyph: "plus"; text: "新增"; compact: true; tip: "在当前句之前或之后新建空白句"; onClicked: { if (panel.hasCurrent) addBlankMenu.showMenu(); else panel.cmd("row.add", {}) }
+            ActionButton { objectName: "pairingWorkbenchButton"; text: panel.state.pairingLabel || "与翻译配对"; compact: true; focusPolicy: Qt.NoFocus; enabled: panel.editable && !(panel.state.task || {}).running; onClicked: panel.cmd("pairing.workbench") }
+            ActionButton { objectName: "reviewTimeFormat"; text: panel.showTimecodes ? "分秒" : "帧数"; compact: true; focusPolicy: Qt.NoFocus; tip: "切换列表与时间轴格式（分秒 / 帧数）"; onClicked: panel.timeFormatRequested() }
+            ActionButton { id: addBlankAnchor; objectName: "reviewAddBlankButton"; visible: panel.editable; text: "新增"; compact: true; focusPolicy: Qt.NoFocus; tip: "在当前句之前或之后新建空白句"; onClicked: { if (panel.hasCurrent) addBlankMenu.showMenu(); else panel.cmd("row.add", {}) }
                 MotionMenu { id: addBlankMenu; objectName: "reviewAddBlankMenu"; ownerActive: panel.visible && panel.editable
                     MenuItem { objectName: "reviewAddBefore"; text: "在当前句之前"; onTriggered: panel.cmd("row.add", {before: panel.current.cueId}) }
                     MenuItem { objectName: "reviewAddAfter"; text: "在当前句之后"; onTriggered: panel.cmd("row.add", {after: panel.current.cueId}) }
                 }
+            }
+            ActionButton { id: operationsAnchor; objectName: "reviewOperationsButton"; glyph: "more"; tip: "更多编辑操作 · F" + panel.splitFrame + " · " + SplitTarget.range(panel.current); compact: true; focusPolicy: Qt.NoFocus; onClicked: operations.showMenu() }
+        }
+        Flow {
+            Layout.fillWidth: true; spacing: 8
+            ReviewTaskStatus { controller:panel.controller; state:panel.state; width:implicitWidth; height:implicitHeight }
+            Check { objectName: "unconfirmedFilter"; visible: panel.editable; text: "待确认"; checked: (panel.state.view || {}).unconfirmedOnly === true; font.pixelSize: 11; onToggled: panel.cmd("view.filter", {unconfirmedOnly: checked}) }
+            Check {
+                objectName: "collapseFxLayersCheck"
+                visible: panel.editable
+                text: "隐藏特效层" + (((panel.state.view || {}).collapsedHiddenCount || 0) > 0 ? " (" + (panel.state.view || {}).collapsedHiddenCount + ")" : "")
+                checked: (panel.state.view || {}).collapseFxFourPane !== false
+                font.pixelSize: 11
+                onToggled: panel.cmd("view.collapseFxLayers", {collapsed: checked, scope: "fourPane"})
+            }
+            Check {
+                objectName: "reviewShowAssCodeCheck"
+                visible: panel.editable
+                text: "显示代码"
+                checked: panel.showInlineAssCode
+                font.pixelSize: 11
+                onToggled: panel.showInlineAssCode = checked
             }
             ActionButton { visible: !!panel.state.candidateReadOnly; text: "返回主时间轴"; compact: true; onClicked: panel.controller.switchCandidateSource("main") }
         }
@@ -394,6 +411,9 @@ Panel {
                     required property int index
                     required property string cueId
                     required property string chinese
+                    required property string cleanChinese
+                    required property int assLayer
+                    required property string assPrefixTags
                     required property string textRole
                     required property string textRoleLabel
                     required property string source
@@ -407,6 +427,9 @@ Panel {
                     required property string speakerColor
                     required property string styleName
                     required property bool specialStyle
+                    required property bool hasAssFx
+                    required property int groupLayerCount
+                    required property string groupBadge
                     required property real cps
                     required property bool cpsWarning
                     required property string timeLabel
@@ -417,6 +440,14 @@ Panel {
                     readonly property bool splitEligible: panel.editable && SplitTarget.eligible({firstFrame: firstFrame, lastFrame: lastFrame, locked: locked}, panel.splitFrame)
                     readonly property bool showSplitTarget: panel.editable && ((drop.containsDrag && drop.validFrame) || (row.editing && (panel.state.markers || []).length > 0 && splitEligible))
                     property bool editing: false
+                    property bool editingSource: false
+                    readonly property bool bilingualSource: row.textRole === "translation" && !!row.source.trim() && row.source.trim() !== row.displayChinese.trim()
+                    function beginSourceEdit() {
+                        if (!panel.editable || row.locked) return
+                        if (!row.selected) panel.selectRow(row.cueId, 0)
+                        panel.stopAutoScroll(true); panel.splitCursor = null
+                        editingSource = true
+                    }
                     onSelectedChanged: if (!selected) endEditing()
                     onLockedChanged: if (locked) endEditing()
                     function beginEditing(x, y) {
@@ -430,20 +461,21 @@ Panel {
                         panel.editingStarted(editor)
                     }
                     function endEditing() {
-                        if (editor.activeFocus) panel.forceActiveFocus()
-                        editing = false
+                        if (editor.activeFocus || (sourceLoader.item && sourceLoader.item.activeFocus)) panel.forceActiveFocus()
+                        editing = false; editingSource = false
                     }
-                    onChineseChanged: {
-                        if (!editor.inputMethodComposing && editor.text !== chinese) {
+                    readonly property string displayChinese: panel.showInlineAssCode ? row.chinese : (row.cleanChinese || row.chinese)
+                    onDisplayChineseChanged: {
+                        if (!editor.inputMethodComposing && editor.text !== displayChinese) {
                             var caret = editor.cursorPosition
                             editor.syncing = true
-                            editor.text = chinese
+                            editor.text = displayChinese
                             editor.cursorPosition = Math.min(caret, editor.length)
                             editor.syncing = false
                         }
                     }
                     width: list.width
-                    readonly property real targetRowHeight: Math.max(36, editor.contentHeight + 10)
+                    readonly property real targetRowHeight: sourceStrip.height + Math.max(36, editor.contentHeight + 10)
                     readonly property bool heightAnimating: rowHeight.running
                     implicitHeight: rowHeight.value
                     height: implicitHeight
@@ -458,7 +490,7 @@ Panel {
                         id: rowHeight; targetValue: row.targetRowHeight
                         duration: 160; easingType: Easing.OutQuart
                         // Preedit must remain fully visible, not wait for a tween.
-                        motion: Theme.motionEnabled && !row.editing && !editor.inputMethodComposing
+                        motion: Theme.motionEnabled && !row.editing && !row.editingSource && !editor.inputMethodComposing
                     }
                     radius: 7
                     color: rowColor.value
@@ -478,12 +510,80 @@ Panel {
                         }
                         Item {
                             Layout.fillWidth: true; Layout.fillHeight: true
+                            Item {
+                                id: sourceStrip
+                                anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+                                visible: row.bilingualSource || row.editingSource
+                                height: !visible ? 0 : Math.max(22, sourceLabel.implicitHeight + 4,
+                                                              sourceLoader.item ? sourceLoader.item.contentHeight + 6 : 0)
+                                Text {
+                                    id: sourceLabel; objectName: "rowSource_" + row.cueId
+                                    anchors.fill: parent; leftPadding: 3; topPadding: 3
+                                    text: row.source; textFormat: Text.PlainText; wrapMode: Text.Wrap
+                                    font.family: Theme.fontFamily; font.pixelSize: 12; color: "#766981"
+                                    visible: !row.editingSource
+                                    Accessible.name: "第 " + row.number + " 句原文：" + text
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: mouse => panel.selectRow(row.cueId, mouse.modifiers)
+                                        onDoubleClicked: row.beginSourceEdit()
+                                    }
+                                }
+                                Loader {
+                                    id: sourceLoader
+                                    anchors.fill: parent; active: row.editingSource
+                                    sourceComponent: Component {
+                                        TextArea {
+                                            id: srcEditor; objectName: "rowSourceEditor_" + row.cueId
+                                            property bool initialized: false
+                                            property string original: ""
+                                            readOnly: !panel.editable || row.locked
+                                            selectByMouse: true; padding: 3
+                                            font.family: Theme.fontFamily; font.pixelSize: 12
+                                            color: Theme.text; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap
+                                            background: Rectangle { color: Theme.paper; radius: 4; border.color: Theme.lilac }
+                                            Accessible.name: "编辑第 " + row.number + " 句原文"
+                                            Component.onCompleted: {
+                                                original = row.source; text = original
+                                                forceActiveFocus(); selectAll(); initialized = true
+                                                panel.sourceEditor = srcEditor; panel.editingStarted(srcEditor)
+                                            }
+                                            Component.onDestruction: {
+                                                if (panel.sourceEditor === srcEditor) panel.sourceEditor = null
+                                                if (activeFocus && panel.controller) panel.cmd("editor.activity", {id: row.cueId, active:false, composing:false})
+                                            }
+                                            function finish(accept) {
+                                                if (!initialized) return
+                                                initialized = false
+                                                if (accept && !readOnly && !inputMethodComposing && text !== original)
+                                                    panel.cmd("row.editSource", {id: row.cueId, text: text})
+                                                panel.cmd("editor.activity", {id: row.cueId, active: false, composing: false})
+                                                row.editingSource = false
+                                            }
+                                            onActiveFocusChanged: {
+                                                if (activeFocus) panel.cmd("editor.activity", {id: row.cueId, active:true, composing:inputMethodComposing})
+                                                else finish(true)
+                                            }
+                                            onInputMethodComposingChanged: panel.cmd("editor.activity", {id: row.cueId, active:activeFocus, composing:inputMethodComposing})
+                                            Keys.onPressed: event => {
+                                                if (inputMethodComposing) return
+                                                if (event.key === Qt.Key_Escape) {
+                                                    event.accepted = true; finish(false); panel.forceActiveFocus()
+                                                } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
+                                                    event.accepted = true; finish(true); panel.forceActiveFocus()
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             TextArea {
                                 textFormat: TextEdit.PlainText
                                 id: editor
                                 objectName: "chineseEditor_" + row.cueId
                                 property bool syncing: false
-                                anchors.fill: parent
+                                anchors.top: sourceStrip.bottom; anchors.bottom: parent.bottom
+                                anchors.left: parent.left; anchors.right: parent.right
                                 font.family: Theme.fontFamily; font.pixelSize: 15
                                 color: Theme.text
                                 padding: 3; topPadding: 4; bottomPadding: 4
@@ -493,13 +593,13 @@ Panel {
                                 readOnly: !panel.editable || !row.editing || !row.selected || row.locked
                                 activeFocusOnPress: row.editing
                                 activeFocusOnTab: row.editing
-                                placeholderText: panel.editable ? (row.textRole === "translation" ? "双击或按 F2 填写中文译文" : "双击或按 F2 编辑原文歌词") : "暂无文字"
+                                placeholderText: panel.editable ? (row.textRole === "translation" ? "双击或按 F2 编辑译文，可直接输入 {\\fad(200,200)} 等 ASS 代码" : "双击或按 F2 编辑原文，可直接输入 {\\...} ASS 代码") : "暂无文字"
                                 placeholderTextColor: Theme.faint
                                 Accessible.name: "第 " + row.number + " 句" + row.textRoleLabel
                                 background: Rectangle { color: "transparent"; border.width: 0 }
-                                Binding { target: editor; property: "text"; value: row.chinese; when: !editor.activeFocus && !editor.inputMethodComposing; restoreMode: Binding.RestoreNone }
-                                Component.onCompleted: text = row.chinese
-                                function commit() { if (!syncing && activeFocus && !inputMethodComposing && text !== row.chinese && !readOnly) panel.cmd("row.edit", {id: row.cueId, text: text}) }
+                                Binding { target: editor; property: "text"; value: row.displayChinese; when: !editor.activeFocus && !editor.inputMethodComposing; restoreMode: Binding.RestoreNone }
+                                Component.onCompleted: text = row.displayChinese
+                                function commit() { if (!syncing && activeFocus && !inputMethodComposing && text !== row.displayChinese && !readOnly) panel.cmd("row.edit", {id: row.cueId, text: text}) }
                                 onTextChanged: commit()
                                 onInputMethodComposingChanged: { if (inputMethodComposing) { panel.stopAutoScroll(true); panel.splitCursor = null } panel.cmd("editor.activity", {id: row.cueId, active: activeFocus, composing: inputMethodComposing}); if (!inputMethodComposing) { commit(); panel.scheduleViewport() } }
                                 onActiveFocusChanged: {
@@ -612,6 +712,22 @@ Panel {
                         ReviewBadge { objectName: "rowStyle_" + row.cueId; maximumWidth: 100; visible: row.specialStyle; glyph: "spark"; text: row.styleName; foreground: Theme.lilacDark; fill: Theme.lilacSoft
                             MouseArea { anchors.fill: parent; enabled: panel.editable; onClicked: mouse => { if (mouse.modifiers & (Qt.ControlModifier|Qt.ShiftModifier)) panel.selectRow(row.cueId,mouse.modifiers); else { if (!row.multiSelected && !row.selected) panel.selectRow(row.cueId,0); stylePicker.popup.open() } } }
                         }
+                        ReviewBadge {
+                            objectName: "rowAssFx_" + row.cueId; maximumWidth: 78
+                            visible: row.hasAssFx === true || row.groupLayerCount > 1
+                            text: ((panel.state.view || {}).collapseFxActive && row.groupBadge) ? row.groupBadge : "FX"
+                            foreground: "#5E3B9E"; fill: "#EDE4FC"
+                            ToolTip.visible: fxHover.hovered; ToolTip.text: ((panel.state.view || {}).collapseFxActive && row.groupLayerCount > 1) ? ("已合并 " + row.groupLayerCount + " 个同轴同文特效层 · 点击直达底部编辑 ASS 标签") : "点击直达底部编辑本句 ASS 标签与图层"
+                            HoverHandler { id: fxHover }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    panel.selectRow(row.cueId, 0)
+                                    Qt.callLater(function() { if (fourPaneAssInput) { fourPaneAssInput.forceActiveFocus(); fourPaneAssInput.selectAll() } })
+                                }
+                            }
+                        }
                         ReviewBadge { maximumWidth: 90; visible: row.cpsWarning; text: "! " + row.cps + "字/s"; foreground: Theme.amber; fill: Theme.amberBg }
                         Label { textFormat: Text.PlainText; text: row.firstFrame > 0 && row.lastFrame > 0 ? (panel.showTimecodes ? row.timeLabel : row.firstFrame + "–" + row.lastFrame) : "未打轴"; Layout.preferredWidth: panel.showTimecodes ? 100 : 76; horizontalAlignment: Text.AlignHCenter; color: Theme.label; font.pixelSize: 11 }
                         Label {
@@ -641,6 +757,35 @@ Panel {
                     }
                 }
                 Label { textFormat: Text.PlainText; anchors.centerIn: parent; visible: list.count === 0; text: panel.state.entryMode === "edit" ? "暂无歌词\n可导入歌词，或点击上方「新建空白句」" : "暂无字幕\n可导入歌词、运行画面 OCR，或点击上方「新建空白句」"; horizontalAlignment: Text.AlignHCenter; lineHeight: 1.6; color: Theme.muted; font.pixelSize: 12 }
+            }
+        }
+        Rectangle {
+            id: assHelperBar
+            objectName: "assInlineHelperBar"
+            visible: panel.editable && !!panel.activeEditor && panel.activeEditor.activeFocus
+            Layout.fillWidth: true
+            Layout.preferredHeight: 26
+            radius: 7
+            color: "#F5F0FD"
+            border.color: "#E1D4F7"
+            function insertSnippet(snippet) {
+                var ed = panel.activeEditor
+                if (!ed) return
+                var pos = ed.cursorPosition
+                ed.insert(pos, snippet)
+                ed.forceActiveFocus()
+            }
+            RowLayout {
+                anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 6; spacing: 4
+                Label {
+                    Layout.fillWidth: true; elide: Text.ElideRight
+                    text: "支持直接输入 {\\...} ASS 代码 · libass 实时预览"
+                    color: "#5E3B9E"; font.pixelSize: 11
+                }
+                ActionButton { text: "+\\fad"; compact: true; quiet: true; focusPolicy: Qt.NoFocus; tip: "在光标处插入淡入淡出 {\\fad(200,200)}"; onClicked: assHelperBar.insertSnippet("{\\fad(200,200)}") }
+                ActionButton { text: "+\\blur"; compact: true; quiet: true; focusPolicy: Qt.NoFocus; tip: "在光标处插入边缘模糊 {\\blur2}"; onClicked: assHelperBar.insertSnippet("{\\blur2}") }
+                ActionButton { text: "+\\frz"; compact: true; quiet: true; focusPolicy: Qt.NoFocus; tip: "在光标处插入旋转 {\\frz8}"; onClicked: assHelperBar.insertSnippet("{\\frz8}") }
+                ActionButton { text: "+\\c"; compact: true; quiet: true; focusPolicy: Qt.NoFocus; tip: "在光标处插入高亮变色 {\\c&H00FFFF&}"; onClicked: assHelperBar.insertSnippet("{\\c&H00FFFF&}") }
             }
         }
         Rectangle {
@@ -684,6 +829,76 @@ Panel {
                         Label { textFormat: Text.PlainText; text: panel.current.aiNote || "暂无 AI 核对记录"; color: Theme.label; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.Wrap }
                         ActionButton { text: "AI 核对本句"; visible: panel.editable; tip: "用 AI 核对本句译文与原文配对（不改动时间轴）"; compact: true; enabled: panel.hasCurrent && panel.capabilities["row.align"] === true; onClicked: panel.cmd("row.align", {id: panel.current.cueId}) }
                     }
+                }
+            }
+        }
+        Rectangle {
+            id: fourPaneAssBar
+            objectName: "fourPaneAssBar"
+            visible: panel.editable
+            enabled: panel.hasCurrent && !panel.current.locked
+            Layout.fillWidth: true
+            Layout.preferredHeight: 30
+            radius: 7
+            color: "#F7F4FC"
+            border.color: "#E2D9F3"
+            function insertTagSnippet(snippet) {
+                var base = String(fourPaneAssInput.text || "").trim()
+                if (base.startsWith("{") && base.endsWith("}")) {
+                    var inner = snippet.replace(/^\{|\}$/g, "")
+                    fourPaneAssInput.text = "{" + base.slice(1, -1) + inner + "}"
+                } else {
+                    fourPaneAssInput.text = base ? (base + snippet) : snippet
+                }
+                fourPaneAssInput.forceActiveFocus()
+            }
+            RowLayout {
+                anchors.fill: parent; anchors.leftMargin: 7; anchors.rightMargin: 6; spacing: 4
+                Label {
+                    textFormat: Text.PlainText
+                    text: "ASS 标签:"
+                    font.pixelSize: 11; font.weight: Font.DemiBold; color: Theme.lilacDark
+                }
+                LilacTextField {
+                    id: fourPaneAssInput
+                    objectName: "fourPaneAssInput"
+                    Layout.fillWidth: true
+                    implicitHeight: 23
+                    font.family: "Consolas"; font.pixelSize: 11
+                    placeholderText: "如 {\\fad(200,200)\\blur3\\frz5}（点句尾 FX 徽章可直达）"
+                    Binding {
+                        target: fourPaneAssInput
+                        property: "text"
+                        value: panel.current.assPrefixTags || ""
+                        when: !fourPaneAssInput.activeFocus
+                        restoreMode: Binding.RestoreNone
+                    }
+                    onAccepted: if (panel.hasCurrent) panel.cmd("ass.setCueFx", {prefixTags: text.trim(), layer: fourPaneLayerSpin.value})
+                }
+                ActionButton { text: "+\\fad"; compact: true; implicitHeight: 22; quiet: true; focusPolicy: Qt.NoFocus; tip: "追加淡入淡出 {\\fad(200,200)}"; onClicked: fourPaneAssBar.insertTagSnippet("{\\fad(200,200)}") }
+                ActionButton { text: "+\\blur"; compact: true; implicitHeight: 22; quiet: true; focusPolicy: Qt.NoFocus; tip: "追加模糊 {\\blur4}"; onClicked: fourPaneAssBar.insertTagSnippet("{\\blur4}") }
+                Label { text: "L"; font.pixelSize: 11; font.weight: Font.DemiBold; color: Theme.label }
+                LilacSpinBox {
+                    id: fourPaneLayerSpin
+                    objectName: "fourPaneAssLayerSpin"
+                    from: 0; to: 999; implicitWidth: 68; implicitHeight: 23
+                    Binding {
+                        target: fourPaneLayerSpin
+                        property: "value"
+                        value: panel.current.assLayer !== undefined ? panel.current.assLayer : 0
+                        when: !fourPaneLayerSpin.activeFocus
+                        restoreMode: Binding.RestoreNone
+                    }
+                }
+                ActionButton {
+                    objectName: "fourPaneAssApplyBtn"
+                    text: "应用"; compact: true; implicitHeight: 22; emphasized: true; focusPolicy: Qt.NoFocus
+                    onClicked: panel.cmd("ass.setCueFx", {prefixTags: fourPaneAssInput.text.trim(), layer: fourPaneLayerSpin.value})
+                }
+                ActionButton {
+                    objectName: "fourPaneAssClearBtn"
+                    text: "清空"; compact: true; implicitHeight: 22; focusPolicy: Qt.NoFocus
+                    onClicked: panel.cmd("ass.clearCueFx", {})
                 }
             }
         }
@@ -792,8 +1007,8 @@ Panel {
                 onClicked: { var identity = pressedCueId || panel.current.cueId; pressedCueId = ""; panel.cmd("row.confirmNext", {id: identity}) }
                 tip: "确认当前句并跳至下一句（Ctrl+Enter）"
             }
-            ActionButton { objectName: "reviewPrevRowButton"; glyph: "arrow-up"; text: ""; implicitWidth: 30; tip: "上一句"; compact: true; enabled: !!panel.previousVisible.cueId; onClicked: panel.cmd("row.select", {id: panel.previousVisible.cueId}) }
-            ActionButton { objectName: "reviewNextRowButton"; glyph: "arrow-down"; text: ""; implicitWidth: 30; tip: "下一句"; compact: true; enabled: !!panel.nextVisible.cueId; onClicked: panel.cmd("row.select", {id: panel.nextVisible.cueId}) }
+            ActionButton { objectName: "reviewPrevRowButton"; text: panel.width < 340 ? "上句" : "上一句"; tip: "上一句"; compact: true; enabled: !!panel.previousVisible.cueId; onClicked: panel.cmd("row.select", {id: panel.previousVisible.cueId}) }
+            ActionButton { objectName: "reviewNextRowButton"; text: panel.width < 340 ? "下句" : "下一句"; tip: "下一句"; compact: true; enabled: !!panel.nextVisible.cueId; onClicked: panel.cmd("row.select", {id: panel.nextVisible.cueId}) }
             Item { Layout.fillWidth:true }
             ActionButton { objectName: "deleteCurrentCueButton"; visible: panel.editable; destructive: true; text: "删除"; compact: true; enabled: panel.hasCurrent && !panel.current.locked; onClicked: panel.cmd("row.delete", {id: panel.current.cueId}); tip: "删除当前句（可撤销）" }
         }
@@ -803,6 +1018,8 @@ Panel {
         objectName: "reviewOperationsMenu"
         parent: operationsAnchor; x: operationsAnchor.width - width; y: operationsAnchor.height + 4
         ownerActive: panel.visible
+        MenuItem { objectName: "reviewFullWidthMenuAction"; text: "切换全宽特效台    F4"; onTriggered: panel.fullWidthRequested() }
+        MenuSeparator { }
         MenuItem { objectName: "reviewCurrentOcr"; text: "核对本轮 OCR 结果…"; visible: !!(panel.state.candidateTask || {}).resultId && panel.state.candidateTask.source === "ocr"; height: visible ? implicitHeight : 0; onTriggered: panel.controller.reopenOcrResult() }
         MenuItem { text: "对比与应用识别/打轴结果…"; enabled: !!panel.state.candidateComparisonAvailable; onTriggered: panel.controller.compareCandidates() }
         MenuItem { text: "切换/管理保留时间轴…"; enabled: !!panel.state.timelineSwitchAvailable; onTriggered: panel.controller.manageTimelines() }

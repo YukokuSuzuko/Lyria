@@ -858,6 +858,11 @@ def apply_plan(document, history, plan, *, frame_index=None, current_provenance=
             target.reasons.append(note)
         if seed_rows is not None and not candidate_row['provenance']['translation_ids']:
             target.reasons.append('待补译')
+        from .model import valid_time
+        if (body.get('automatic_vocal_timing') is True and record['source'] == 'vocal'
+                and valid_time(target.start, target.end)
+                and (target.start, target.end) == (candidate_row['start'], candidate_row['end'])):
+            draft.settings.setdefault('verified_vocal_timing', {})[target.id] = [target.start, target.end, note]
         target.method = 'candidate_' + record['source']
         target.confirmed = False
         target.human_edited = (target.human_edited or body['apply_text'] or

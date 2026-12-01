@@ -39,7 +39,7 @@ class Bridge:
 
 class CapsuleUiTests(unittest.TestCase):
     def setUp(self):
-        self.b=Bridge();self.d=CapsulePairingDialog(self.b);self.d.show();APP.processEvents()
+        self.b=Bridge();self.d=CapsulePairingDialog(self.b, auto_prepair=False);self.d.show();APP.processEvents()
     def tearDown(self):
         self.d.close();self.d.deleteLater();APP.processEvents()
     def test_factory_routes_ocr_to_evidence_capsules_and_keeps_non_ocr(self):

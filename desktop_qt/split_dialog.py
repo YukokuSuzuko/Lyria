@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButto
 from .native_theme import apply_dialog_theme
 from .local_alignment_settings import effective_cache_root, effective_download_source, load, save, update_model_preferences
 from .local_model_tasks import model_tasks
-from lyricsync.local_models import ModelManager,NEXTFIRE,UVR,UVR_HQ1,QWEN,ASR,default_cache,readable_bytes
+from lyricsync.local_models import (ModelManager,CATALOG,OCR_BUNDLE_NAMES,PPOCR_V4,PPOCR_V6,TESSERACT,NEXTFIRE,UVR,UVR_HQ1,QWEN,ASR,default_cache,readable_bytes)
 from lyricsync.shared_runtime import application_dir
 from lyricsync.storage import atomic_json
 
@@ -43,18 +43,15 @@ def _ocr_digest(path,size,modified,changed):
     with open(path,"rb") as stream:
         return hashlib.file_digest(stream,"sha256").hexdigest()
 
-def _ocr_state():
-    from .ocr_asset_pins import PINS
-    from lyricsync.vision import resources
-    total=0
-    for name,expected in PINS.items():
-        asset=resources()/name
-        try:
-            st=asset.stat()
-            if _ocr_digest(asset,st.st_size,st.st_mtime_ns,st.st_ctime_ns)!=expected:return "校验失败"
-            total+=st.st_size
-        except OSError:return "缺少文件"
-    return "已校验 · "+readable_bytes(total)
+def _ocr_state(cache_root=None):
+    from lyricsync.local_models import ocr_runtime_status
+    st=ocr_runtime_status(cache_root=cache_root)
+    names=[]
+    if st.get('rapidocr_v4_ready'):names.append('PP-OCRv4')
+    if st.get('rapidocr_v6_ready'):names.append('PP-OCRv6')
+    if st.get('tesseract_ready'):names.append('Tesseract')
+    if names:return '已校验 · '+' / '.join(names)
+    return '按需下载（可在模型中心获取）'
 
 def _state(status):
     if status['verification_cached']:return '已校验'
@@ -91,8 +88,17 @@ def guide(bridge,stage='settings'):
     intro=QWidget();introbox=c.layout(intro,space=3);layout.addWidget(intro)
     introbox.addWidget(c.label('准备本地模型与显卡加速','heading'))
     introbox.addWidget(c.label('编辑、核对与导出随时可用。模型让识别和打轴能运行，GPU 加速包只让它更快。','muted',True))
-    specs=[(NEXTFIRE,'NextFire'),(UVR,'HQ3'),(UVR_HQ1,'HQ1'),(QWEN,'Qwen 多语言对时'),(ASR,'ASR 听写')]
-    modelcard=c.card(layout);head,summary=c.header(modelcard,'本地模型')
+    definitions=[
+        (PPOCR_V4,'PP-OCRv4 · 基础画面识字（推荐）','用于「画面字幕 OCR」的中 / 日 / 英基础识字'),
+        (PPOCR_V6,'PP-OCRv6 · 高精画面识字','针对复杂花字与低清硬字幕的高准度识字模型'),
+        (TESSERACT,'Tesseract · 辅助画面识字（备选）','便携版 Tesseract 引擎与中 / 日 / 英离线字库'),
+        (NEXTFIRE,'NextFire · 日语高精对齐（推荐）','针对日语原词读音进行音素级对轴与卡拉 OK 切分'),
+        (UVR,'人声分离 · HQ3（推荐）','高效剥离歌曲伴奏与和声干扰，提升对轴精度'),
+        (UVR_HQ1,'人声分离 · HQ1（备选）','偏纯净人声轮廓模型，适合部分强节奏曲目'),
+        (QWEN,'Qwen3 · 多语言强制对齐','支持中 / 英 / 日 / 粤 / 韩原词智能贴合人声'),
+        (ASR,'Qwen3 · 离线语音听写（ASR）','无歌词时生成演唱初稿，也是 5 分钟以上长曲精对轴的必选定位器')]
+    specs=[(spec,title) for spec,title,_ in definitions]
+    modelcard=c.card(layout);head,summary=c.header(modelcard,'本地 AI 与 OCR 模型')
     import_btn,imports=c.menu_button('导入文件夹','link','guideImportModel');head.addWidget(import_btn)
     def notice(text):
         statusbar.setText(str(text));statusbar.setVisible(bool(text))
@@ -102,34 +108,31 @@ def guide(bridge,stage='settings'):
     def model_job(spec,action):
         manager=ModelManager(cache)
         if action=='verify':
-            start(lambda cancel,progress:manager.verify(spec.id,cancel=cancel,progress=progress),'verify')
-        elif action=='import_folder':
-            folder=QFileDialog.getExistingDirectory(dialog,'选择含原始权重与配置的模型文件夹',str(cache))
-            if folder:start(lambda cancel,progress:manager.import_folder(folder,spec.id,cancel=cancel,progress=progress),'import_folder')
+            start(lambda cancel,progress,m=manager,s=spec:m.verify(s.id,cancel=cancel,progress=progress),'verify')
+        elif action in ('import_folder','import_zip','import'):
+            if spec.id in OCR_BUNDLE_NAMES:
+                picked,_=QFileDialog.getOpenFileName(dialog,f'选择 {spec.id} 离线组件 ZIP',str(cache),'OCR 组件压缩包 (*.zip)')
+            else:
+                picked=QFileDialog.getExistingDirectory(dialog,'选择含原始权重与配置的模型文件夹',str(cache))
+            if picked:
+                kind='import_zip' if picked.lower().endswith('.zip') else 'import_folder'
+                start(lambda cancel,progress,m=manager,p=picked,s=spec:m.import_folder(p,s.id,cancel=cancel,progress=progress),kind)
         else:
-            src_label = '国内镜像源（HF-Mirror / 魔搭 / GitHub 加速）' if source_mode == 'mirror' else '官方直连源（Hugging Face / GitHub）'
-            if QMessageBox.question(dialog,'下载模型',f'{spec.id} · {readable_bytes(spec.size)}\n下载线路：{src_label}\n来源：{spec.source_url}\n许可：{spec.license} · {spec.license_url}\n将下载到 {cache} 并校验。继续？')!=QMessageBox.Yes:return
-            start(lambda cancel,progress:manager.download(spec.id,source=source_mode,cancel=cancel,progress=progress),'download')
-    for spec,title in specs:imports.addAction(title,lambda checked=False,s=spec:model_job(s,'import_folder'))
-    definitions=[
-        ('画面字幕 OCR','识别视频内嵌字幕，已含离线字库。',()),
-        ('NextFire · 日语自动打轴','歌词自动对时，按演唱原词与读音对齐。',(NEXTFIRE,)),
-        ('人声分离 · HQ3 / HQ1','分离人声与伴奏，提升复杂配乐打轴稳定度。',(UVR,UVR_HQ1)),
-        ('多语言打轴与听写','Qwen 多语言打轴与 ASR 长曲粗定位。',(QWEN,ASR))]
+            start(lambda cancel,progress,m=manager,s=spec,src=source_mode:m.download(s.id,source=src,cancel=cancel,progress=progress),'download')
+    for spec,title in specs:imports.addAction(title,lambda checked=False,s=spec:model_job(s,'import'))
     views=[]
-    for title,hint,group in definitions:
-        row=c.band(modelcard,(14,8,14,8),10);row.parentWidget().setMinimumHeight(54)
+    for spec,title,hint in definitions:
+        row=c.band(modelcard,(14,7,14,7),8);row.parentWidget().setMinimumHeight(48)
         left=QVBoxLayout();left.setSpacing(2);row.addLayout(left,1)
-        left.addWidget(c.label(title,'title'));left.addWidget(c.Elide(hint,'muted'))
-        size=c.label('','muted');state=c.label('','verified');row.addWidget(size);row.addWidget(state)
-        action,menu=c.menu_button('选择…','soft');row.addWidget(action)
-        verify=c.button('校验',lambda checked=False,g=group:model_job(g[0],'verify') if g else None)
+        left.addWidget(c.label(title,'title'));left.addWidget(c.Elide(f'{hint} · {readable_bytes(spec.size)}','muted'))
+        state=c.label('','verified');row.addWidget(state)
+        verify=c.button('校验',lambda checked=False,s=spec:model_job(s,'verify'),'','guideVerify_'+spec.id)
         row.addWidget(verify)
-        for spec in group:
-            target=menu.addMenu(next(n for m,n in specs if m==spec)) if len(group)>1 else menu
-            for verb,op in [('校验','verify'),('导入文件夹…','import_folder'),('下载模型…','download')]:
-                target.addAction(verb,lambda checked=False,s=spec,o=op:model_job(s,o))
-        views.append((size,state,action,verify));c.line(modelcard)
+        imp_btn=c.button('导入 ZIP…' if spec.id in OCR_BUNDLE_NAMES else '导入本地…',lambda checked=False,s=spec:model_job(s,'import'),'','guideImport_'+spec.id)
+        row.addWidget(imp_btn)
+        dl_btn=c.button('下载',lambda checked=False,s=spec:model_job(s,'download'),'soft','guideDownload_'+spec.id)
+        row.addWidget(dl_btn)
+        views.append((state,verify,imp_btn,dl_btn));c.line(modelcard)
     model_path=c.band(modelcard,(14,6,14,6));model_path.addWidget(c.label('目录','muted'))
     current=c.Elide('',middle=True);model_path.addWidget(current,1)
     source_combo=QComboBox()
@@ -151,31 +154,29 @@ def guide(bridge,stage='settings'):
     model_path.addWidget(c.button('更改目录',choose_cache,'quiet'))
     def refresh():
         manager=ModelManager(cache);count=0
-        for i,(_,hint,group) in enumerate(definitions):
-            size,state,action,verify=views[i];verify.hide();action.hide();size.clear()
-            if not group:
-                checked=_ocr_state();ready=checked.startswith('已校验');msg='✓ 已内置' if ready else checked
-                state.setToolTip(checked)
+        for i,(spec,_,_) in enumerate(definitions):
+            state,verify,imp_btn,dl_btn=views[i]
+            st=manager.status(spec.id)
+            ready=bool(st['verification_cached']);present=bool(st['present']);wrong_size=bool(st['wrong_size'])
+            detail=f"{spec.id} · {_state(st)} · {readable_bytes(spec.size)}"
+            state.setToolTip(detail)
+            if ready:
+                msg='HQ3 已校验' if spec==UVR else '✓ 已校验'
+            elif present:
+                msg='文件在位，待校验'
+            elif wrong_size:
+                msg='大小不符'
             else:
-                statuses=[manager.status(t.id) for t in group]
-                valid=[v for v in statuses if v['verification_cached']]
-                ready=bool(valid) if i==2 else len(valid)==len(group)
-                detail='\n'.join(f'{spec.id} · {_state(st)} · {readable_bytes(spec.size)}' for spec,st in zip(group,statuses))
-                state.setToolTip(detail);action.setToolTip(detail);size.setToolTip(detail)
-                if ready:
-                    size.setText(readable_bytes(sum(spec.size for spec,st in zip(group,statuses) if st['verification_cached'])))
-                    msg='✓ 已就绪';action.setVisible(True)
-                    action.setText('管理 ▾')
-                elif any(st['present'] for st in statuses):
-                    msg='已找到';size.setText(readable_bytes(sum(spec.size for spec,st in zip(group,statuses) if st['present'])))
-                    verify.setVisible(len(group)==1);action.setVisible(len(group)>1)
-                else:
-                    msg='校验异常' if any(st['wrong_size'] for st in statuses) else '按需'
-                    action.show();action.setText('选择…')
+                msg='未下载 · 缺少文件'
             count+=int(ready);state.setText(msg)
-            state.setProperty('styleRole','verified' if ready else 'found' if msg=='已找到' else 'muted')
+            state.setProperty('styleRole','verified' if ready else 'found' if present else 'muted')
             state.style().unpolish(state);state.style().polish(state)
-        summary.setText(f'已准备 {count} / 4 项');current.setValue(clean(cache))
+            verify.setVisible(present and not ready)
+            dl_btn.setText('已就绪' if ready else '下载')
+            dl_btn.setEnabled(not ready)
+            dl_btn.setProperty('styleRole','' if ready else 'soft')
+            dl_btn.style().unpolish(dl_btn);dl_btn.style().polish(dl_btn)
+        summary.setText(f'已准备 {count} / {len(definitions)} 项');current.setValue(clean(cache))
     gpu=c.card(layout);gpuhead,_=c.header(gpu,'显卡加速','可选 · 仅提升识别与打轴速度')
     rescan_btn=c.button('重新检测',lambda:(device_state(),refresh()),'quiet','guideGpuRescan')
     gpuhead.addWidget(rescan_btn)
@@ -297,10 +298,10 @@ def guide(bridge,stage='settings'):
     never.toggled.connect(remember);dialog.finished.connect(remember)
     def update_tasks():
         busy=work.task is not None;action=work.action
-        show=busy and action in ('download','verify','import_folder','nvidia_online','amd_online','split_install')
+        show=busy and action in ('download','verify','import_folder','import_zip','nvidia_online','amd_online','split_install')
         paused=not busy and work.stop_reason=='pause' and work.resume_work is not None
         progressbar.setVisible(show);tasks.setVisible(show or paused)
-        cancel.setVisible(show and action in ('nvidia_online','amd_online'));cancel_model.setVisible(show and action in ('download','verify','import_folder'))
+        cancel.setVisible(show and action in ('nvidia_online','amd_online'));cancel_model.setVisible(show and action in ('download','verify','import_folder','import_zip'))
         pause.setVisible(show and action=='download');resume.setVisible(paused)
         install_button.setVisible(profiles.ACTIVE!='nvidia' and has_nvidia and not (show and action=='nvidia_online'))
         install_amd_button.setVisible(profiles.ACTIVE!='amd' and has_amd and not (show and action=='amd_online'))
@@ -309,13 +310,14 @@ def guide(bridge,stage='settings'):
         update_tasks()
         if not progressbar.isHidden():progressbar.setValue(n);notice(msg)
     def finished():
-        if work.action in ('nvidia_online','amd_online','split_install','download','verify','import_folder'):
+        if work.action in ('nvidia_online','amd_online','split_install','download','verify','import_folder','import_zip'):
             notice(work.error or ('加速扩展已安装并立即生效。' if work.action in ('nvidia_online','amd_online','split_install') else '模型任务已完成并已自动就绪。'))
         refresh();device_state();update_tasks()
+        if hasattr(bridge, '_refresh'): bridge._refresh(False)
     refresh();device_state();update_tasks();progress(work.percent,work.message)
     work.progress.connect(progress);work.finished.connect(finished)
     c.theme(dialog)
-    dialog.resize(650,min(640,dialog.screen().availableGeometry().height()-38))
+    dialog.resize(740,min(760,dialog.screen().availableGeometry().height()-38))
     show_device_name()
     try:
         if stage=='startup':atomic_json(path,dict(prefs,seen=True))

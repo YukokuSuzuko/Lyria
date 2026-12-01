@@ -37,6 +37,7 @@ from desktop_qt.font_preview_widget import (
 from desktop_qt.local_alignment_dialog import LocalAlignmentDialog
 
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
 QML_MAIN = Path(__file__).resolve().parents[1] / "desktop_qt" / "qml" / "Main.qml"
 
 
@@ -75,8 +76,14 @@ def _load_main_window(app, tmp_path, *, startup=False, allow_onboarding=False):
     return engine, bridge, win, warnings
 
 
-def test_version_identity_v034():
-    assert lyricsync.__version__ == "v0.3.4"
+def test_version_and_local_roadmap_files():
+    assert lyricsync.__version__ == "v0.4.0"
+    roadmap = REPO_ROOT / "docs" / "ROADMAP.md"
+    museum_roadmap = Path("F:/Lyria博物馆/Lyria-版本升级路线图.md")
+    assert roadmap.is_file()
+    text = roadmap.read_text(encoding="utf-8")
+    assert "v0.3.4" in text and "v0.4.0" in text and "v0.6.0" in text
+    assert museum_roadmap.is_file()
 
 
 def test_default_model_nextfire_across_dialogs_and_model_center(app, tmp_path):

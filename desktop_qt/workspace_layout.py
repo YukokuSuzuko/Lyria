@@ -4,7 +4,7 @@ import math
 
 DEFAULTS = {'previewFraction': .52, 'topFraction': .58, 'previewHeight': 420.,
             'audioHeight': 160., 'audioHeightExplicit': False, 'audioMode': 'spectrum', 'controlsHeight': 0.,
-            'previewVisible': True, 'reviewVisible': True, 'timelineVisible': True, 'audioVisible': True, 'spectrumPreset': 'detail', 'spectrumWindow': 384, 'spectrumGain': 7.2, 'spectrumBlack': 0., 'spectrumTilt': 3., 'spectrumFrequency': 10000, 'spectrumAxis': 'balanced'}
+            'timelineTextMode': 'bilingual', 'previewVisible': True, 'reviewVisible': True, 'timelineVisible': True, 'audioVisible': True, 'spectrumPreset': 'detail', 'spectrumWindow': 384, 'spectrumGain': 7.2, 'spectrumBlack': 0., 'spectrumTilt': 3., 'spectrumFrequency': 10000, 'spectrumAxis': 'balanced'}
 LIMITS = {'previewFraction': (.08, .92), 'topFraction': (.08, .92),
           'previewHeight': (240., 2400.), 'audioHeight': (36., 600.), 'controlsHeight': (-52., 0.), 'spectrumGain': (-12., 12.), 'spectrumBlack': (0., .3)}
 
@@ -22,6 +22,8 @@ def update_layout(current, payload, *, loading=False):
         if key == 'reset' and not loading:
             continue
         if key == 'audioMode' and value in ('waveform', 'spectrum'):
+            updated[key] = value
+        elif key == 'timelineTextMode' and value in ('bilingual', 'source', 'translation'):
             updated[key] = value
         elif key in ('previewVisible', 'reviewVisible', 'timelineVisible', 'audioVisible', 'audioHeightExplicit') and type(value) is bool:
             updated[key] = value

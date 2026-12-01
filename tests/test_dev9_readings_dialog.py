@@ -60,14 +60,17 @@ def enable_fake_reading_tool(d):
     d.reading_tool.setCurrentIndex(n);d._busy_state()
 
 
-def test_non_download_task_keeps_pause_visible_but_disabled(app, tmp_path):
+def test_non_download_task_can_cancel_and_cannot_pause(app, tmp_path):
     d = dialog(tmp_path)
     def work(cancel, progress):
         while not cancel(): time.sleep(.005)
         raise InterruptedError('cancelled')
     d._start_task(work, action='readings')
-    assert not d.pause_task.isHidden() and not d.pause_task.isEnabled()
-    d._cancel_task(); wait(app, lambda: d._task is None)
+    try:
+        assert d.pause_task.isHidden() and not d.pause_task.isEnabled()
+        assert not d.cancel_task.isHidden() and d.cancel_task.isEnabled()
+    finally:
+        d._cancel_task(); wait(app, lambda: d._task is None)
 
 
 def test_external_source_reopens_from_project_scoped_snapshot(app, tmp_path):
@@ -103,7 +106,7 @@ def test_reading_outcome_does_not_overwrite_edit_made_while_running(app, tmp_pat
     assert d.reading_table.item(1,1).text() == 'suggested'
 
 
-def test_nextfire_start_reads_first_then_requires_review(app, tmp_path, monkeypatch):
+def test_nextfire_offers_start_after_generating_valid_optional_readings(app, tmp_path, monkeypatch):
     from lyricsync import local_alignment_runtime as runtime
     d = dialog(tmp_path)
     enable_fake_reading_tool(d)
@@ -116,7 +119,9 @@ def test_nextfire_start_reads_first_then_requires_review(app, tmp_path, monkeypa
     d._accept(); wait(app, lambda: d._task is None)
     assert calls[0]['operation'] == 'readings'
     assert d.result() != d.DialogCode.Accepted
-    assert '核对' in d.status.text()
+    assert '可直接开始' in d.status.text()
+    assert not any(row.get('reading_confirmed_for') for row in d._current_readings())
+    assert not d.review_readings.isChecked()
 
 
 def test_reading_error_exposes_specific_dependency_help(app, tmp_path):

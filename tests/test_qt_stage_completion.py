@@ -72,9 +72,9 @@ def test_ass_literal_braces_show_compatibility_warning_only_when_needed(bridge):
     p.mappings=[Mapping('m',['t'],start=0,end=1)]
     bridge._refresh()
     assert bridge.uiState['export']['compatibilityWarnings']==[]
-    p.mappings[0].text_override=r'原样{\alpha&HFF&}'
-    bridge._refresh()
-    assert 'ASS 格式下可能被识别为特效代码' in bridge.uiState['export']['compatibilityWarnings'][0]
-    p.mappings[0].text_override='普通文字'
-    bridge._refresh()
+    assert bridge.command('row.edit',{'id':'m','text':r'原样{\alpha&HFF&}'})
+    assert not any('大括号' in w for w in bridge.uiState['export']['compatibilityWarnings'])
+    assert bridge.command('row.edit',{'id':'m','text':'原样{桥段}'})
+    assert any('非 ASS 指令的大括号' in w for w in bridge.uiState['export']['compatibilityWarnings'])
+    assert bridge.command('row.edit',{'id':'m','text':'普通文字'})
     assert bridge.uiState['export']['compatibilityWarnings']==[]

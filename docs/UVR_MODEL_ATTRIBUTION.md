@@ -12,7 +12,7 @@ Lyria credits **Ultimate Vocal Remover (UVR), its developers and model contribut
 
 The official README says:
 
-> The **Ultimate Vocal Remover GUI** code is [MIT-licensed](https://github.com/Anjok07/ultimatevocalremovergui/blob/master/LICENSE).
+> The **Ultimate Vocal Remover GUI** code is [MIT-licensed](LICENSE).
 >
 > **Please Note:** For all third-party application developers who wish to use our models, please honor the MIT license by providing credit to UVR and its developers.
 

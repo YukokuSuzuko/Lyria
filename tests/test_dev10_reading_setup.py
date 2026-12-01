@@ -157,8 +157,12 @@ def test_disabling_custom_range_also_clears_hidden_sentence_scope(app,tmp_path):
     d=LocalAlignmentDialog(doc,initial_options={'cache_root':str(tmp_path),'text_source':'main'})
     d.main_source_confirm.setChecked(True)
     d.custom_range.setChecked(True);d.first.setValue(2);d.last.setValue(3)
+    assert not d.main_source_confirm.isChecked()
+    d.main_source_confirm.setChecked(True)
     assert len(d._source_rows())==2
     d.custom_range.setChecked(False)
+    assert not d.main_source_confirm.isChecked()
+    d.main_source_confirm.setChecked(True)
     assert len(d._source_rows())==4
     assert d._raw_options()['sentence_ids']==['0','1','2','3']
     assert d._raw_options()['duration_seconds'] is None

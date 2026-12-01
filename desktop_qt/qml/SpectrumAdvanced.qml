@@ -13,6 +13,7 @@ Popup {
     padding: 16
     modal: true
     focus: true
+    onClosed: if (advanced.settingsPanel && advanced.settingsPanel.timelineView) advanced.settingsPanel.timelineView.forceActiveFocus()
     background: Rectangle { radius: 14; color: Theme.paper; border.color: Theme.line }
 
     component SettingRow: ColumnLayout {
@@ -32,6 +33,7 @@ Popup {
                 ActionButton {
                     required property var modelData
                     objectName: "advanced_" + field.settingKey + "_" + modelData.value
+                    focusPolicy: Qt.NoFocus
                     text: modelData.title
                     tip: modelData.tip || modelData.title
                     compact: true

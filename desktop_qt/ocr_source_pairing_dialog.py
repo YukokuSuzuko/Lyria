@@ -818,6 +818,9 @@ class OcrSourcePairingDialog(QDialog):
                 or b._task.get('running') or b._editor_active or b._editor_composing):
             self.status.setText('请先返回可编辑主轴并结束当前任务。')
             return
+        if self.past:
+            from lyricsync.export import enable_bilingual_default
+            enable_bilingual_default(self.draft)
         if self.past and b._adopt_project(self.draft,'应用 OCR 原文配对草案'):
             b._changed()
             self.accept()

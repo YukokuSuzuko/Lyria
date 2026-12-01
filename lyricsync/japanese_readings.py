@@ -187,7 +187,7 @@ def reading_is_confirmed(row):
     return row.get('reading_confirmed_for') in ([row.get('text',''),row.get('reading','')],(row.get('text',''),row.get('reading','')))
 
 
-def invalid_reading_rows(rows):
+def invalid_reading_rows(rows, *, include_optional=True):
     """Collect every issue rather than stopping at the first bad line."""
     if __package__:
         from .experimental_nextfire_alignment import normalize_reading
@@ -206,7 +206,7 @@ def invalid_reading_rows(rows):
             issues.append(dict(index=index,id=row.get('id'),kind='invalid_labels',message='；'.join(hard)))
         pending=[x['message'] for x in row.get('reading_issues',[]) if x.get('requires_review')]
         stale=row.get('reading_confirmed_for') is not None and not reading_is_confirmed(row)
-        if pending and not reading_is_confirmed(row) and (row.get('reading_origin')!='manual' or stale):
+        if include_optional and pending and not reading_is_confirmed(row) and (row.get('reading_origin')!='manual' or stale):
             issues.append(dict(index=index,id=row.get('id'),kind='review_input',message='；'.join(pending)))
     return issues
 

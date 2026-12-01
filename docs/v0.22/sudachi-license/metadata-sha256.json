@@ -1,0 +1,33 @@
+[
+  {
+    "name": "sudachipy",
+    "version": "0.6.11",
+    "license": "Apache-2.0",
+    "license_expression": null,
+    "files": [
+      {
+        "name": "sudachipy-0.6.11.dist-info/METADATA",
+        "sha256": "678d332c79ea0576c53a2d45d4fa53d38cb619fc0ef2ab46ac1be16e6c6696f4",
+        "size": 13260
+      }
+    ]
+  },
+  {
+    "name": "sudachidict_small",
+    "version": "20260116",
+    "license": "Apache-2.0",
+    "license_expression": null,
+    "files": [
+      {
+        "name": "sudachidict_small-20260116.dist-info/METADATA",
+        "sha256": "f95a9eb58f05bb25bdb09de60d0f210b895047b887e370a26e6988a9df36283d",
+        "size": 2659
+      },
+      {
+        "name": "sudachidict_small-20260116.dist-info/licenses/LICENSE-2.0.txt",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "size": 11358
+      }
+    ]
+  }
+]

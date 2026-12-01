@@ -348,11 +348,12 @@ def ocr_settings(bridge,providers,*,start_after=False):
     engine.currentIndexChanged.connect(update_rapid_controls);update_rapid_controls()
     threads=QSpinBox();threads.setRange(1,32);threads.setValue(settings.get('ocr_threads',2));language=QComboBox();language.setObjectName('ocrLanguage');language.setToolTip('仅列出本机已部署权重支持的选项；模型是否能成功加载仍以运行检查为准。')
     from .ocr_languages import language_options
+    from .local_alignment_settings import effective_cache_root
     from lyricsync.vision import resources
     def update_languages():
         old=language.currentData() or settings.get('language','jpn+eng')
         language.clear()
-        for label,value in language_options(engine.currentData(),model.currentData(),resources()):language.addItem(label,value)
+        for label,value in language_options(engine.currentData(),model.currentData(),resources(),cache_root=effective_cache_root(bridge.storage_dir)):language.addItem(label,value)
         language.setCurrentIndex(max(0,language.findData(old)))
         language.setEnabled(language.count()>0)
     engine.currentIndexChanged.connect(update_languages);model.currentIndexChanged.connect(update_languages);update_languages()

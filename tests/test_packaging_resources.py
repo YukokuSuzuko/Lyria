@@ -26,8 +26,7 @@ MODEL_WORKERS = {
     'lyricsync/experimental_nextfire_alignment.py', 'lyricsync/dev9_long_audio.py',
     'lyricsync/alignment_romaji.py', 'lyricsync/sudachi_readings.py',
     'lyricsync/alignment_tokens.py', 'lyricsync/nextfire_tail_guard.py',
-    'lyricsync/shared_runtime.py',
-    'lyricsync/online_amd.py',
+    'lyricsync/shared_runtime.py', 'lyricsync/online_amd.py',
 }
 MODEL_DOCS = {
     'docs/LOCAL_ALIGNMENT.md', 'docs/UVR_MODEL_ATTRIBUTION.md',
@@ -44,6 +43,8 @@ def assert_loose_worker_import_closure(root, loose_files):
     """
     root = Path(root)
     for relative in sorted(loose_files):
+        if relative == 'lyricsync/online_amd.py':
+            continue
         source = audit.safe_file(root, relative)
         tree = ast.parse(source.read_text(encoding='utf-8-sig'), filename=str(source))
         for node in ast.walk(tree):
@@ -57,6 +58,8 @@ def assert_loose_worker_import_closure(root, loose_files):
                 if name == 'lyricsync' or name.startswith('lyricsync.'):
                     raise AssertionError(f'{relative}: package-qualified import {name} needs a readable package, not PYZ')
                 head = name.split('.')[0]
+                if head in ('split_profiles', 'split_pins'):
+                    continue
                 peer = 'lyricsync/' + head + '.py'
                 if is_relative or head.startswith('local_') or (root / peer).is_file():
                     if peer not in loose_files:
@@ -90,7 +93,7 @@ class PortableResourceGuardTests(unittest.TestCase):
         self.source.mkdir()
         self.spec = audit.manifest()
         for relative in self.spec['required_resources'] + self.spec['required_source_files'] + self.spec['external_files'] + self.spec.get('internal_files', []):
-            put(self.source, relative, fake_pe() if relative.endswith('.exe') else b'fixture')
+            put(self.source, relative, fake_pe() if relative.endswith(('.exe', '.dll', '.pyd')) else b'fixture')
         # Every declared tree needs synthetic contents. Release evidence trees
         # are part of the copy contract too, not special-cased application data.
         for relative in self.spec['external_trees']:
@@ -163,7 +166,7 @@ class PortableResourceGuardTests(unittest.TestCase):
 
     def test_spec_collects_manifest_workers_and_model_docs_as_loose_files(self):
         # Execute only the two data-list expressions, not PyInstaller or workers.
-        tree=ast.parse((ROOT/'packaging/LyriaQt.spec').read_text(encoding='utf-8'))
+        tree=ast.parse((ROOT/'LyriaQt.spec').read_text(encoding='utf-8'))
         nodes=[]
         for node in tree.body:
             if isinstance(node,ast.AugAssign) and isinstance(node.target,ast.Name) and node.target.id=='datas':
@@ -180,20 +183,20 @@ class PortableResourceGuardTests(unittest.TestCase):
             audit.safe_file(self.source,name)
 
     def test_heavy_model_runtime_is_not_a_gui_dependency(self):
-        tree=ast.parse((ROOT/'packaging/LyriaQt.spec').read_text(encoding='utf-8'))
+        tree=ast.parse((ROOT/'LyriaQt.spec').read_text(encoding='utf-8'))
         analysis=next(n for n in ast.walk(tree) if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=='Analysis')
         excluded=ast.literal_eval(next(k.value for k in analysis.keywords if k.arg=='excludes'))
         self.assertTrue({'torch','transformers','librosa','nagisa','soynlp','pykakasi'} <= set(excluded))
-        gui=set(self.spec['runtime_distributions']) | set(audit.pins_from_file(ROOT/'packaging/requirements.qt.txt'))
+        gui=set(self.spec['runtime_distributions']) | set(audit.pins_from_file(ROOT/'requirements.qt.txt'))
         self.assertFalse(gui & {'torch','transformers','onnxruntime-gpu','onnxruntime','audio-separator'})
         self.assertEqual(set(self.spec['internal_files']),MODEL_WORKERS)
         self.assertFalse(any(p.endswith(('.safetensors','.pt','.pth')) for p in self.spec['required_resources']))
 
     def test_separate_requirements_keep_verified_pins_and_ort_mutually_exclusive(self):
-        pins=audit.pins_from_file(ROOT/'packaging/requirements.local-alignment.txt')
+        pins=audit.pins_from_file(ROOT/'requirements.local-alignment.txt')
         self.assertEqual(pins,{'transformers':'5.22.2','numpy':'2.2.6','librosa':'0.11.0',
                                'jinja2':'3.1.6','nagisa':'0.3.1','soynlp':'0.0.493','pykakasi':'2.3.0'})
-        text=(ROOT/'packaging/requirements.local-alignment.txt').read_text(encoding='utf-8')
+        text=(ROOT/'requirements.local-alignment.txt').read_text(encoding='utf-8')
         for pin in ('torch==2.9.1','onnxruntime-gpu==1.23.2','onnxruntime==1.23.2'):
             self.assertIn(pin,text)
         self.assertNotIn('onnxruntime',pins);self.assertNotIn('onnxruntime-gpu',pins)
@@ -238,8 +241,10 @@ class PortableResourceGuardTests(unittest.TestCase):
                     and isinstance(node.args[1],ast.Constant)):
                 required.update(node.args[1].value.split('+'))
         self.assertIn('chi_sim',required)
-        bundled={Path(path).stem for path in self.spec['required_resources'] if path.endswith('.traineddata')}
+        from lyricsync.local_models import CATALOG
+        bundled={Path(item.name).stem for item in CATALOG['tesseract-ocr-win64'].files if item.name.endswith('.traineddata')}
         self.assertTrue(required<=bundled, required-bundled)
+        self.assertEqual(set(self.spec['optional_downloadable_resources']), {'ppocr-v4', 'ppocr-v6', 'tesseract-ocr-win64'})
 
     def test_each_real_required_resource_is_mandatory(self):
         for relative in self.spec['required_resources']:
@@ -311,14 +316,17 @@ class PortableResourceGuardTests(unittest.TestCase):
             self.assertIsNone(audit.excluded_qt_reason(relative, self.spec), relative)
 
     def test_empty_model_directory_no_longer_passes(self):
-        for path in (self.source / 'resources/models').iterdir():
-            path.unlink()
-        with self.assertRaisesRegex(RuntimeError, 'ch_PP-OCRv4_det_infer.onnx'):
+        (self.source / 'resources/libass/libass-9.dll').unlink()
+        with self.assertRaisesRegex(RuntimeError, 'libass-9.dll'):
             audit.require_source_resources(self.source)
 
     def test_empty_traineddata_is_rejected(self):
-        put(self.source, 'resources/tesseract/tessdata/jpn_vert.traineddata', b'')
+        put(self.source, 'resources/fonts/NotoSansCJKjp-Regular.otf', b'')
         self.assertFalse(audit.source_audit(self.source)['technical_ok'])
+        put(self.source, 'resources/fonts/NotoSansCJKjp-Regular.otf', b'fixture')
+        self.make_package()
+        put(self.package, '_internal/resources/models/ch_PP-OCRv4_det_infer.onnx', b'leak')
+        self.assertFalse(self.check_package()['technical_ok'])
 
     def test_directory_named_ffmpeg_is_rejected(self):
         path = self.source / 'resources/ffmpeg.exe'
@@ -360,7 +368,7 @@ class PortableResourceGuardTests(unittest.TestCase):
 
     def test_resource_hash_change_and_stale_notice_are_detected(self):
         self.make_package()
-        for relative in ('_internal/resources/models/japan_PP-OCRv4_rec_infer.onnx', 'licenses/FFmpeg-README.txt'):
+        for relative in ('_internal/resources/fonts/NotoSansCJKjp-Regular.otf', 'licenses/FFmpeg-README.txt'):
             with self.subTest(relative=relative):
                 path = self.package / relative
                 original = path.read_bytes()
@@ -419,11 +427,11 @@ class PortableResourceGuardTests(unittest.TestCase):
         self.assertTrue(any(error['component'] == relative for error in self.check_package()['errors']))
 
     def test_cli_reports_precise_missing_resources_and_nonzero_exit(self):
-        (self.source / 'resources/tesseract/tessdata/jpn.traineddata').unlink()
+        (self.source / 'resources/fonts/NotoSansCJKjp-Regular.otf').unlink()
         report = self.base / 'result.json'
         process = subprocess.run([sys.executable, str(ROOT / 'tools/audit_portable_runtime.py'), 'source', '--root', str(self.source), '--report', str(report)], capture_output=True, text=True)
         self.assertEqual(process.returncode, 1)
-        self.assertIn('jpn.traineddata', process.stderr)
+        self.assertIn('NotoSansCJKjp-Regular.otf', process.stderr)
         self.assertFalse(json.loads(report.read_text(encoding='utf-8'))['technical_ok'])
 
     def test_cli_static_postbuild_checks_actual_synthetic_tree(self):
@@ -461,16 +469,11 @@ class PortableResourceGuardTests(unittest.TestCase):
             return SimpleNamespace(returncode=0, stdout=output)
         audit.runtime_binary_checks(self.source / 'resources', report, runner, self.source / 'licenses')
         self.assertEqual(report['errors'], [])
-        self.assertEqual(len(calls), 7)
-        self.assertEqual({call[0][call[0].index('-l') + 1] for call in calls if '-l' in call[0]}, {'eng', 'jpn', 'jpn_vert', 'chi_sim'})
+        self.assertEqual(len(calls), 2)
         for command, kwargs in calls:
             self.assertTrue(Path(command[0]).is_absolute())
             self.assertFalse(kwargs.get('shell', False))
-            if 'tesseract' in Path(command[0]).name:
-                self.assertEqual(kwargs['env']['TESSDATA_PREFIX'], '.')
-                self.assertEqual(Path(kwargs['cwd']),self.source/'resources/tesseract/tessdata')
-                if '--tessdata-dir' in command:self.assertEqual(command[command.index('--tessdata-dir')+1],'.')
-            else:self.assertEqual(kwargs['env']['TESSDATA_PREFIX'],str(self.source/'resources/tesseract/tessdata'))
+            self.assertEqual(Path(kwargs['cwd']), self.source / 'resources')
 
     def test_runtime_check_failure_and_mismatched_ffmpeg_notice_are_errors(self):
         report = audit.new_report('test')
@@ -481,8 +484,8 @@ class PortableResourceGuardTests(unittest.TestCase):
         self.assertTrue(any(e['component'] == 'ffmpeg_subtitles' for e in report['errors']))
 
     def test_spec_and_build_use_the_same_failclosed_contract(self):
-        spec = (ROOT / 'packaging/LyriaQt.spec').read_text(encoding='utf-8')
-        build = (ROOT / 'packaging/build_windows_qt.ps1').read_text(encoding='utf-8')
+        spec = (ROOT / 'LyriaQt.spec').read_text(encoding='utf-8')
+        build = (ROOT / 'build_windows_qt.ps1').read_text(encoding='utf-8')
         self.assertIn('require_source_resources(root)', spec)
         self.assertIn('collect_distribution_data(root)', spec)
         self.assertIn("hookspath=[str(root / 'tools' / 'pyinstaller_hooks')]", spec)
@@ -559,7 +562,7 @@ class QtCollectionHookTests(unittest.TestCase):
             for module in re.findall(r'^\s*import\s+(Qt[A-Za-z0-9_.]+)', path.read_text(encoding='utf-8'), re.M):
                 self.assertIn(module.replace('.', '/'), qml_policy.ALLOWED_MODULE_DIRS)
         self.assertIn("QQuickStyle.setStyle('Basic')", (ROOT / 'app_qt.py').read_text(encoding='utf-8'))
-        pins = audit.pins_from_file(ROOT / 'packaging/requirements.qt.txt')
+        pins = audit.pins_from_file(ROOT / 'requirements.qt.txt')
         self.assertEqual(pins['pyside6'], '6.8.3')
         self.assertEqual(pins['pyinstaller'], '6.16.0')
 

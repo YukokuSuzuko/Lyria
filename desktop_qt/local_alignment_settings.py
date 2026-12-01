@@ -6,7 +6,7 @@ from lyricsync.storage import atomic_json
 from copy import deepcopy
 
 NAME = "local-alignment-settings.json"
-FIELDS = {"runtime_python", "reading_runtime_python", "cache_root", "model_id", "separation_model_id", "language", "device", "download_source", "use_separation", "reading_tool"}
+FIELDS = {"runtime_python", "reading_runtime_python", "cache_root", "model_id", "separation_model_id", "language", "device", "download_source", "use_separation", "reading_tool", "tesseract_archive_url"}
 
 def clean(value):
     if not isinstance(value, dict):
@@ -42,10 +42,19 @@ def effective_cache_root(directory):
         candidate = Path(raw).expanduser()
         if candidate.is_dir():
             nested = candidate / "models-v1"
-            if nested.is_dir() and not any((candidate / mid).is_dir() for mid in CATALOG) and any((nested / mid).is_dir() for mid in CATALOG):
+            subdirs = set(CATALOG) | {"ocr-models", "tesseract"}
+            if nested.is_dir() and not any((candidate / mid).is_dir() for mid in subdirs) and any((nested / mid).is_dir() for mid in subdirs):
                 return str(nested.resolve())
         return str(candidate.resolve()) if candidate.exists() else str(candidate)
     return str(default_cache())
+
+
+def effective_tesseract_archive_url(directory):
+    import os
+    raw = str(load(directory).get("tesseract_archive_url", "") or "").strip()
+    if raw:
+        return raw
+    return str(os.environ.get("LYRIA_TESSERACT_ARCHIVE_URL", "") or "").strip()
 
 
 def effective_download_source(directory):
@@ -59,7 +68,7 @@ def effective_download_source(directory):
     return "mirror"
 
 
-def update_model_preferences(directory, *, cache_root=None, download_source=None):
+def update_model_preferences(directory, *, cache_root=None, download_source=None, tesseract_archive_url=None):
     """Update shared model cache path and download source without erasing other preferences."""
     current = load(directory)
     if cache_root is not None:
@@ -68,6 +77,11 @@ def update_model_preferences(directory, *, cache_root=None, download_source=None
         if download_source not in ("mirror", "official", "huggingface", "modelscope"):
             raise ValueError("不支持的下载源模式。")
         current["download_source"] = download_source
+    if tesseract_archive_url is not None:
+        url = str(tesseract_archive_url).strip()
+        if url and not url.startswith("https://"):
+            raise ValueError("Tesseract 归档地址必须使用 https:// 协议。")
+        current["tesseract_archive_url"] = url
     return save(directory, current)
 
 

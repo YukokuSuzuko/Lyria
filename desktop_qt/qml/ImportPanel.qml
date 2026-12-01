@@ -15,6 +15,7 @@ Panel {
     signal reviewRequested()
     signal roiSetupRequested()
     signal roiManualRequested()
+    signal modelCenterRequested()
     property bool regionsVisible: false
     signal visibilityRequested(bool value)
     signal showRegions()
@@ -55,7 +56,7 @@ Panel {
                 model: {
                     const mode = panel.state.entryMode || "ocr"
                     const media = {title:mode === "ocr" ? "字幕视频" : mode === "edit" ? "音视频素材（可选）" : "音视频素材", detail:"支持常见视频和音频格式", button:mode === "ocr" ? "选择视频" : "选择音视频", action:"media.open", role:""}
-                    const original = {title:mode === "audio" ? "演唱原文" : "参考原文（可选）", detail:"支持 TXT、SRT、LRC、ASS 和 SSA。", button:mode === "audio" ? "导入演唱原文" : "导入参考原文", action:"input.import", role:"source"}
+                    const original = {title:mode === "audio" ? "演唱原文" : "参考原文（可选）", detail:mode === "audio" ? "可导入演唱原词，也可在「开始自动打轴」中生成听写初稿。" : "支持 TXT、SRT、LRC、ASS 和 SSA。", button:mode === "audio" ? "导入演唱原文" : "导入参考原文", action:"input.import", role:"source"}
                     const translated = {title:mode === "edit" ? "歌词 / 已有字幕（可选）" : "中文字幕 / 译文（可选）", detail:mode === "audio" ? "用于打轴后的对照和配对。" : "支持带时间的字幕或纯文本译文。", button:"导入字幕 / 译文", action:"input.import", role:"translation"}
                     return mode === "separate" ? [media] : mode === "audio" ? [media, original, translated] : [media, translated, original]
                 }
@@ -74,7 +75,7 @@ Panel {
                         RowLayout {
                             Layout.fillWidth: true
                             Label { text: modelData.title; Layout.fillWidth: true; color: Theme.ink; font.pixelSize: 12; font.weight: Font.Medium }
-                            ActionButton { objectName: "chooseMaterial_" + (modelData.role || "media"); text: modelData.action === "media.open" && panel.media.ready ? "重新选择" : modelData.button; glyph: "upload"; compact: true; onClicked: panel.cmd(modelData.action, modelData.role ? {role:modelData.role,poolOnly:panel.state.entryMode === "audio" && modelData.role === "translation"} : {}) }
+                            ActionButton { objectName: "chooseMaterial_" + (modelData.role || "media"); text: modelData.action === "media.open" && panel.media.ready ? "重新选择" : modelData.button; compact: true; focusPolicy: Qt.NoFocus; onClicked: panel.cmd(modelData.action, modelData.role ? {role:modelData.role,poolOnly:panel.state.entryMode === "audio" && modelData.role === "translation"} : {}) }
                             ActionButton { objectName: "clearImportMaterialButton"; visible: !!importCard.loadedPath; text: "移除"; compact: true; enabled: !panel.task.running && !panel.candidateTask.running; onClicked: panel.cmd("input.clear", {role: modelData.action === "media.open" ? "media" : modelData.role}); tip: "只移除此项素材。已有编辑会受保护；不会删除磁盘文件。" }
                         }
                         Label { text: modelData.detail; color: Theme.muted; font.pixelSize: 10; Layout.fillWidth: true; wrapMode: Text.Wrap }
@@ -99,7 +100,23 @@ Panel {
             }
             Label { objectName: "separationScopeNotice"; visible: panel.state.entryMode === "separate"; text: "不需要歌词；默认处理整首音频，程序自动分段并合并，不需要手动切片。"; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.label; font.pixelSize: 11 }
             Label { objectName: "ocrManualAiNotice"; visible: (panel.state.entryMode || "ocr") === "ocr"; text: "仅运行本地 OCR，不自动发送 AI 请求。识别完成后可从字幕菜单重新打开本轮结果。"; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.label; font.pixelSize: 11 }
-            Label { objectName: "missingOcrEngine"; visible: (panel.state.entryMode || "ocr") === "ocr" && panel.capabilities["ocr.start"] === false; text: "未检测到可用的本地 OCR 引擎，当前仅支持导入字幕或手动编辑。"; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.amber; font.pixelSize: 11 }
+            Rectangle {
+                objectName: "missingOcrEngine"
+                visible: (panel.state.entryMode || "ocr") === "ocr" && panel.capabilities["ocr.start"] === false
+                Layout.fillWidth: true; implicitHeight: missingOcrCol.implicitHeight + 16
+                radius: 8; color: "#FAF6FE"; border.color: "#DCCCF3"
+                ColumnLayout {
+                    id: missingOcrCol
+                    anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 8; spacing: 6
+                    Label { textFormat: Text.PlainText; text: "首次使用「画面字幕 OCR」需先下载或导入轻量 OCR 组件（AI 自动对轴、手动打轴与特效压制可免下载直接使用）。"; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.ink; font.pixelSize: 11 }
+                    ActionButton {
+                        objectName: "gotoModelCenterForOcrBtn"
+                        text: "前往模型中心下载 / 导入 OCR 组件"
+                        compact: true; emphasized: true; focusPolicy: Qt.NoFocus
+                        onClicked: panel.modelCenterRequested()
+                    }
+                }
+            }
             ColumnLayout {
                 objectName: "ocrCompletion"
                 visible: (panel.state.entryMode || "ocr") === "ocr" && panel.candidateTask.source === "ocr"

@@ -29,13 +29,19 @@ def test_first_result_editable_and_single_undo(bridge):
  bridge.document.project,_=bridge.history.restore(bridge.document.project)
  assert bridge.document.project.to_dict()==before
 
-def test_rerun_stays_main_and_prompts_without_overwriting(bridge,monkeypatch):
+def test_rerun_keeps_main_and_opens_comparison_only_on_request(bridge,monkeypatch):
+ from PySide6.QtWidgets import QInputDialog
  ready(bridge,'audio')
  bridge.document.project.replace_timeline([Mapping('m',[],text_override='手改',start=.1,end=.3,human_edited=True,locked=True)])
  bridge._changed();before=deepcopy(bridge.document.project.to_dict());called=[]
  monkeypatch.setattr(bridge,'_offer_vocal_application',lambda record:called.append(record))
  start(bridge);settled(bridge)
- assert len(called)==1 and bridge._candidate_source=='main'
+ assert not called and bridge._candidate_source=='main'
+ assert bridge.document.project.to_dict()==before
+ result=bridge.document.source_candidates[-1]
+ monkeypatch.setattr(QInputDialog,'getItem',lambda _parent,_title,_label,items,*_args:(items[0],True))
+ bridge.compareCandidates()
+ assert called==[result]
  assert bridge.document.project.to_dict()==before
 
 def conflict(bridge):

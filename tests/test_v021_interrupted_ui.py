@@ -48,10 +48,12 @@ def test_manifest_failure_cannot_rollback_retained_candidate(bridge,monkeypatch,
     def broken(*args,**kwargs):raise OSError('controlled manifest failure')
     monkeypatch.setattr(alignment,'update_alignment_manifest',broken)
     bridge._entry_session['eligible']=False
+    original_stage=bridge.stage
     bridge._complete_vocal_candidate(record,cache_root=tmp_path)
     settled(bridge);wait(lambda:not bridge.jobs.live_threads())
     assert bridge.document.source_candidates
-    assert bridge.stage=='review'
+    assert bridge.stage==original_stage
+    assert not getattr(bridge,'_test_offered_record',None)
     assert not bridge.document.main_timeline
     assert bridge._candidate_task['resultStatus']=='retained'
 

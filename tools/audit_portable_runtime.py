@@ -1,10 +1,11 @@
 """Fail-closed inventory checks for the Windows Qt candidate, not release approval.
 
 source: inspect authorized input files only (works on Linux).
-prebuild: require Windows x64/Python 3.12, installed dependency pins, load local
-          ONNX models, exercise bundled FFmpeg/Tesseract, capture exact inputs.
-postbuild: compare actual onedir files to that prebuild inventory, require native
-           and QML artifacts, then exercise packaged FFmpeg/Tesseract on Windows.
+prebuild: require Windows x64/Python 3.12, installed dependency pins and the
+          base runtime; exercise FFmpeg and capture exact distribution inputs.
+postbuild: compare actual onedir files to that inventory, require native and QML
+           artifacts and reject optional OCR payloads; optionally exercise FFmpeg.
+OCR asset verification belongs to the separate model catalog and bundle packer.
 No downloads, installation, license inference, or PATH executable fallback.
 """
 from __future__ import annotations
@@ -91,13 +92,17 @@ def pe_x64_error(path):
     return None
 
 
+def is_optional_ocr_payload(relative):
+    """Identify asset destinations, not DLL basenames shared with other runtimes."""
+    path = PurePosixPath(str(relative).replace('\\', '/').casefold()).as_posix()
+    path = path.removeprefix('_internal/')
+    return (path.startswith(('resources/models/', 'resources/tesseract/'))
+            or (path.startswith('rapidocr/models/') and path.endswith('.onnx')))
+
+
 def is_excluded_copied_file(relative):
     normalized = str(relative).replace('\\', '/').casefold()
-    if normalized.startswith('desktop_qt/qml/tests/'):
-        return True
-    if normalized.startswith('resources/tesseract/') and normalized.endswith(('.html', '.jar')):
-        return True
-    return False
+    return normalized.startswith('desktop_qt/qml/tests/') or is_optional_ocr_payload(relative)
 
 
 def source_audit(root):
@@ -114,8 +119,8 @@ def source_audit(root):
         checked = require_file(report, root, relative)
         if checked:
             report['build_inputs'].append(record(checked, relative))
-    # Capture ALL source assets, Tesseract dependency DLLs, examples and historical
-    # notices, not just the minimum named resources. Do not package caches/tests.
+    # Inventory all base assets (including libass), examples and notices, never
+    # the developer's optional OCR trees or caches/tests.
     for tree in spec['copied_trees'] + spec['external_trees']:
         base = root / tree
         if not base.is_dir():
@@ -194,10 +199,7 @@ def normalize(name):
 def dependency_inventory(root, report, get_distribution=metadata.distribution):
     """Installed runtime dependency closure, exact metadata/notices, no license verdict."""
     from packaging.requirements import Requirement
-    qt_req = Path(root) / 'packaging' / 'requirements.qt.txt'
-    if not qt_req.is_file():
-        qt_req = Path(root) / 'requirements.qt.txt'
-    pins = pins_from_file(qt_req)
+    pins = pins_from_file(Path(root) / 'requirements.qt.txt')
     for name, expected in pins.items():
         try:
             actual = get_distribution(name).version
@@ -283,32 +285,18 @@ def collect_distribution_data(root):
 
 
 def runtime_binary_checks(resources, report, runner=subprocess.run, notices=None):
-    """Use exact candidate binaries and model directory; no shell or PATH fallback."""
+    """Exercise the exact base-package FFmpeg executable, not optional OCR or PATH binaries."""
     resources = Path(resources).resolve()
     env = os.environ.copy()
-    env['PATH'] = os.pathsep.join([str(resources / 'tesseract'), str(Path(env.get('SystemRoot', 'C:\\Windows')) / 'System32')])
-    env['TESSDATA_PREFIX'] = str(resources / 'tesseract' / 'tessdata')
-    commands = [('ffmpeg_version', resources / 'ffmpeg.exe', ['-hide_banner', '-version']),
-                ('ffmpeg_subtitles', resources / 'ffmpeg.exe', ['-hide_banner', '-filters']),
-                ('tesseract_version', resources / 'tesseract/tesseract.exe', ['--version'])]
-    # The same manifest must govern file checks and actual model initialization.
-    # Chinese QC defaults to chi_sim even when the project's source is Japanese.
-    languages=sorted(Path(path).stem for path in manifest()['required_resources']
-                     if path.startswith('resources/tesseract/tessdata/') and path.endswith('.traineddata'))
-    for lang in languages:
-        commands.append(('tesseract_load_' + lang, resources / 'tesseract/tesseract.exe',
-                         ['stdin', 'stdout', '--tessdata-dir', str(resources / 'tesseract/tessdata'), '-l', lang, '--psm', '6']))
-    for label, executable, args in commands:
+    env['PATH'] = str(Path(env.get('SystemRoot', 'C:\\Windows')) / 'System32')
+    commands = [('ffmpeg_version', ['-hide_banner', '-version']),
+                ('ffmpeg_subtitles', ['-hide_banner', '-filters'])]
+    for label, args in commands:
         try:
-            # A local blank PGM forces model initialization without user media.
-            blank = b'P5\n16 16\n255\n' + b'\xff' * 256 if label.startswith('tesseract_load_') else None
-            call_env=dict(env);call_cwd=resources;call_args=list(args)
-            if label.startswith('tesseract_'):
-                call_cwd=resources/'tesseract/tessdata';call_env['TESSDATA_PREFIX']='.'
-                if '--tessdata-dir' in call_args:call_args[call_args.index('--tessdata-dir')+1]='.'
-            completed = runner([str(executable), *call_args], input=blank, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, timeout=45, env=call_env, check=False,
-                               cwd=str(call_cwd),creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            completed = runner([str(resources / 'ffmpeg.exe'), *args], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=45,
+                               env=env, check=False, cwd=str(resources),
+                               creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             output = completed.stdout.decode('utf-8', errors='replace')
             ok = completed.returncode == 0
             if label == 'ffmpeg_version' and notices is not None:
@@ -320,7 +308,7 @@ def runtime_binary_checks(resources, report, runner=subprocess.run, notices=None
                 ok = ok and bool(re.search(r'^\s*\S+\s+subtitles\s', output, re.M))
             report['runtime_checks'][label] = {'ok': ok, 'returncode': completed.returncode, 'output': output}
             if not ok:
-                issue(report, label, 'Bundled binary/model check failed; see runtime_checks output')
+                issue(report, label, 'Bundled FFmpeg check failed; see runtime_checks output')
         except (OSError, subprocess.SubprocessError) as exc:
             issue(report, label, str(exc))
 
@@ -339,14 +327,6 @@ def prebuild_audit(root):
             report['runtime_checks']['pyav_linked_versions'] = {key: list(value) for key, value in av.library_versions.items()}
             if 'DmlExecutionProvider' not in ort.get_available_providers():
                 issue(report, 'DirectML', 'Installed runtime does not advertise DmlExecutionProvider')
-            for relative in manifest()['required_resources']:
-                if not relative.endswith('.onnx'):
-                    continue
-                session = ort.InferenceSession(str(Path(root) / relative), providers=['CPUExecutionProvider'])
-                if '_rec_' in relative and not session.get_modelmeta().custom_metadata_map.get('character'):
-                    issue(report, relative, 'Recognition model lacks embedded character dictionary; offline behavior is not established')
-                report['runtime_checks'][relative] = {'cpu_model_loaded': True}
-                del session
         except Exception as exc:
             issue(report, 'python_runtime_load', f'{type(exc).__name__}: {exc}')
     report['technical_ok'] = not report['errors']
@@ -452,7 +432,10 @@ def postbuild_audit(root, prebuild, run_binaries=False):
         require_file(report, root, relative)
     for path in sorted(root.rglob('*')):
         if path.is_file() and path.name != 'portable-audit.json':
-            reason = excluded_qt_reason(path.relative_to(root), spec)
+            relative = path.relative_to(root)
+            if is_optional_ocr_payload(relative):
+                issue(report, relative.as_posix(), 'Optional OCR payload was collected in the base package')
+            reason = excluded_qt_reason(relative, spec)
             if reason:
                 issue(report, path.relative_to(root).as_posix(), reason)
             checked = require_file(report, root, path.relative_to(root), allow_empty=True)
@@ -470,19 +453,30 @@ def postbuild_audit(root, prebuild, run_binaries=False):
         elif not report['errors']:
             runtime_binary_checks(root / '_internal/resources', report, notices=root / 'licenses')
     else:
-        report['warnings'].append('Packaged executable/model load checks were not run; this is a static artifact audit only.')
+        report['warnings'].append('Packaged FFmpeg checks were not run; this is a static artifact audit only.')
     report['technical_ok'] = not report['errors']
     return report
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('phase', choices=('source', 'prebuild', 'postbuild'))
-    parser.add_argument('--root', type=Path, required=True)
-    parser.add_argument('--report', type=Path, required=True)
+    phases = ('source', 'prebuild', 'postbuild')
+    parser.add_argument('phase', nargs='?', choices=phases, help='Legacy positional phase.')
+    parser.add_argument('--phase', dest='phase_option', choices=phases)
+    parser.add_argument('--root', type=Path, help='Source checkout (default), or portable root for postbuild.')
+    parser.add_argument('--report', type=Path, help='Write the full JSON inventory here; otherwise write no files.')
     parser.add_argument('--prebuild-report', type=Path)
     parser.add_argument('--run-binaries', action='store_true')
     args = parser.parse_args(argv)
+    if args.phase and args.phase_option and args.phase != args.phase_option:
+        parser.error('conflicting phase arguments')
+    args.phase = args.phase_option or args.phase
+    if not args.phase:
+        parser.error('provide --phase or a positional phase')
+    if args.root is None:
+        if args.phase == 'postbuild':
+            parser.error('postbuild requires --root pointing to a portable candidate')
+        args.root = MANIFEST_PATH.resolve().parents[1]
     try:
         if args.phase == 'postbuild':
             if not args.prebuild_report:
@@ -493,11 +487,13 @@ def main(argv=None):
     except Exception as exc:
         report = new_report(args.phase)
         issue(report, 'audit_error', f'{type(exc).__name__}: {exc}')
-    args.report.parent.mkdir(parents=True, exist_ok=True)
-    args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    if args.report:
+        args.report.parent.mkdir(parents=True, exist_ok=True)
+        args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     for error in report['errors']:
         print(error['component'] + ': ' + error['detail'], file=sys.stderr)
-    print(f'{args.phase}: {"PASS" if report["technical_ok"] else "FAIL"}; license/Windows acceptance NOT approved. Report: {args.report}')
+    summary = f'{args.phase}: {"PASS" if report["technical_ok"] else "FAIL"}; {len(report["files"])} files; license/Windows acceptance NOT approved.'
+    print(summary + (f' Report: {args.report}' if args.report else ''))
     return 0 if report['technical_ok'] else 1
 
 

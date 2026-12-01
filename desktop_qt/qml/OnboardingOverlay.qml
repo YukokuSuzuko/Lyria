@@ -8,13 +8,14 @@ Item {
     required property var controller
     required property var state
     readonly property bool isOpen: state.onboardingOpen === true
+    property bool suppressed: false
     property int step: 0
     readonly property int totalSteps: 5
 
-    visible: isOpen
-    enabled: isOpen
+    visible: isOpen && !suppressed
+    enabled: visible
     z: 960
-    focus: isOpen
+    focus: visible
 
     onIsOpenChanged: if (isOpen) step = 0
 
@@ -83,7 +84,7 @@ Item {
             cards: [
                 { badge: "经典对称双栏", badgeColor: "#5E3B9E", name: "字幕样式管理器", desc: "左「样式库」右「当前工程」，支持多套目录分类、排序按钮条、颜色圆点预览及 ASS 脚本导入导出。" },
                 { badge: "毫秒级响应", badgeColor: "#2C7A5B", name: "字体瀑布流预览", desc: "实时试看歌词字体效果并自动标注「⚠ 缺字」，支持深色字幕底板与浅色纸面底板切换对比。" },
-                { badge: "单语 / 双语 UTF-8", badgeColor: "#63419C", name: "原生 SRT 与 ASS 导出", desc: "菜单与导出页均支持「快速导出 SRT…」及双语上下轨配置，随时可一键撤销回到历史节点。" }
+                { badge: "单语 / 双语 UTF-8", badgeColor: "#63419C", name: "原生 libass 实时预览与 ASS 代码", desc: "支持在字幕框中直接输入 {\fad(200,200)} 等 ASS 特效代码或按 Ctrl+K 唤出命令行，搭配 libass 实时出画面并导出双语 SRT / ASS。" }
             ],
             keys: [],
             tip: "准备好了！点击下方「开始创作」，之后随时可在顶部「帮助 / 设置 → 新手操作指引…」再次唤醒。"

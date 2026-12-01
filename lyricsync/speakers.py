@@ -139,8 +139,18 @@ def style_for(project, mapping, profiles=None):
             profiles = project_profiles(project)
         if mapping.style_id not in profiles: raise ValueError('字幕引用的命名样式不存在。')
         style = deepcopy(profiles[mapping.style_id]['style'])
+    elif mapping.speaker_style:
+        style = deepcopy(mapping.speaker_style)
     else:
-        style = deepcopy(mapping.speaker_style) if mapping.speaker_style else default_style(project)
+        configured = project.settings.get('subtitle_styles')
+        if isinstance(configured, dict) and 'default' in configured:
+            if profiles is not None and 'default' in profiles:
+                style = deepcopy(profiles['default']['style'])
+            else:
+                from .styles import validate_profiles
+                style = deepcopy(validate_profiles(configured)['default']['style'])
+        else:
+            style = default_style(project)
     style.update(mapping.style_overrides)
     return validate_style(style)
 

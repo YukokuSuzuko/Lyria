@@ -28,3 +28,6 @@ evidence-local/
 
 dev8-menu-test-*/
 dev8-menu-preview-check/
+
+.build-qt-venv/
+.build-qt/

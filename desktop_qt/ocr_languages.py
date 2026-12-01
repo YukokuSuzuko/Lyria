@@ -4,10 +4,12 @@ import os
 import shutil
 
 
-def language_options(engine, model, root):
+def language_options(engine, model, root, *, cache_root=None):
+    from lyricsync.local_models import resolve_ocr_models_dir, resolve_tesseract_dir
     root=Path(root)
     if engine=='tesseract':
-        candidates=[root/'tesseract'/'tesseract.exe',Path(os.environ.get('LYRICSYNC_TESSERACT','')),Path(r'C:\Program Files\Tesseract-OCR\tesseract.exe')]
+        tess_dir = resolve_tesseract_dir(cache_root, resources_dir=root)
+        candidates=[tess_dir/'tesseract.exe',root/'tesseract'/'tesseract.exe',Path(os.environ.get('LYRICSYNC_TESSERACT','')),Path(r'C:\Program Files\Tesseract-OCR\tesseract.exe')]
         executable=next((p for p in candidates if p.is_file()),None)
         if executable is None:
             found=shutil.which('tesseract');executable=Path(found) if found else None
@@ -21,7 +23,9 @@ def language_options(engine, model, root):
         supported={p.stem for p in data.glob('*.traineddata')}
         choices=[('日语与英语','jpn+eng'),('日语','jpn'),('英语','eng'),('简体中文','chi_sim'),('简体中文与英语','chi_sim+eng'),('繁体中文','chi_tra'),('日语竖排','jpn_vert')]
         return [(label,value) for label,value in choices if set(value.split('+'))<=supported]
-    models=root/'models'
+    models = resolve_ocr_models_dir(cache_root, resources_dir=root)
+    if not models.is_dir():
+        models=root/'models'
     if not models.is_dir():
         try:
             import rapidocr

@@ -2,14 +2,20 @@
 
 面向 Windows 的本地歌词打轴、硬字幕 OCR 提取与双语字幕校对工具，基于 Qt Quick 与 Python 构建。
 
-软件围绕视频画面、音轨波形/频谱与双语文本组织工作区，提供从自动生成时间轴初稿到逐帧校对、原译文配对及字幕导出的完整流程。当前版本为 **`v0.3.4` 测试版**。
+软件围绕视频画面、音轨波形/频谱与双语文本组织工作区，提供从自动生成时间轴初稿到逐帧校对、原译文配对及字幕导出的完整流程。
 
 ## 下载与安装
 
-普通用户无需配置 Python 环境，可直接前往 [Releases 页面](https://github.com/YukokuSuzuko/Lyria/releases) 下载 Windows 10 / 11（64 位）单文件安装程序：
+本仓库当前源码为 **v0.6.4 测试版**。Windows 10 / 11（x64）安装包请前往 [Releases 页面](https://github.com/YukokuSuzuko/Lyria/releases)，以页面已经公开的版本为准。
 
-- **`Lyria-v0.3.4-Beta-Setup-x64.exe`**：内置主程序、离线画面 OCR 组件与 DirectML 显卡基础加速运行库，支持安装至普通用户目录（无需管理员权限）。
-- **可选本地模型**：人声分离（UVR）、日语歌词对齐（NextFire）与语音听写（Qwen3）等大体积模型不随安装包捆绑，安装后可在软件内「模型下载与加速」窗口按需下载（默认提供国内镜像源）或从本地文件夹导入。
+OCR 组件及人声分离、歌词对齐、语音听写等可选模型可在软件的「模型下载与加速」窗口按需下载或从本地导入。本源码仓库不包含模型权重、Windows 安装包或增量更新器。
+
+## v0.6.4 变更
+
+- 音频自动打轴模式下，只导入音视频时留在导入阶段，可继续导入演唱原词。
+- 正常有效的自动打轴结果可直接编辑和导出，无需逐句手动确认；既有人工编辑和冲突保护继续生效。
+- 日语读音的批量确认按钮按当前可操作的条目正确计数。
+- 可在软件中检查官方 Release；下载由用户确认，不会自动安装。
 
 ## 工作流程
 
@@ -41,7 +47,7 @@
 
 - **识别与对齐局限**：自动对轴在单人清晰演唱段落表现较好，多人合唱、厚重和声或词句交叠处容易产生漂移；画面 OCR 仅针对整句直切、无动态特效的硬字幕设计，渐入渐出、逐字浮现或复杂花字容易漏识或产生边界偏差。自动化结果仅作初稿辅助，成片导出前需人工复核。
 - **按需下载模型的独立许可**：软件本体不包含外部大模型权重。在模型中心按需下载的 `NextFire/mms-300m-ForcedAligner-karaoke-ja-Latn` 模型权重遵循 **CC-BY-NC-SA-4.0（仅限非商业用途）**，不受本仓库软件源码 GPL-3.0 协议覆盖，使用前请留意模型页面所示许可条款。
-- **测试版说明**：项目当前处于 `0.3.x` 公开测试阶段，工程格式与部分内部接口仍可能随后续版本演进调整，重要字幕工程建议定期备份。
+- **测试版说明**：项目当前处于 测试阶段，工程格式与部分内部接口仍可能随后续版本演进调整，重要字幕工程建议定期备份。
 
 ## 从源码运行
 
@@ -50,7 +56,7 @@
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.qt.txt -r requirements.qt.tests.txt
 
 # 启动桌面端界面
 python app_qt.py
@@ -60,7 +66,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 python -m pytest
 ```
 
-完整 Windows 独立安装包构建需额外准备本地外部运行资源目录（`resources/`，含 FFmpeg、RapidOCR 模型、Tesseract 及 DirectML 加速组件），构建约束见 [Windows 构建说明](docs/WINDOWS_BUILD_NOTES.md) 与 [构建与开发补充说明](docs/DEVELOPMENT.md)。
+完整 Windows 打包需预先准备不随 Git 仓库提供的本地运行时（包括 FFmpeg、libass、Noto CJK 字体等）。精确输入见 [运行时清单](tools/portable_runtime_manifest.json) 与 [构建说明](docs/DEVELOPMENT.md)。示例截图沿用较早公开版本，实际界面以程序为准。
 
 ## 目录结构
 
@@ -79,4 +85,4 @@ python -m pytest
 
 - 本仓库自有源代码基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 发布，并附有针对系统及硬件加速运行库的 [GPL-3.0 第 7 条附加许可声明](licenses/ADDITIONAL_PERMISSION_RUNTIME.txt)。
 - 源码依赖、字体使用边界与外部模型归属说明见 [THIRD_PARTY.md](docs/THIRD_PARTY.md) 及 [`licenses/`](licenses/) 目录。
-- Windows 安装包内所含第三方二进制组件（Qt / PySide6 6.8.3、PyAV 16.0.1 及内置 FFmpeg 8.0 / x264 / x265、独立 FFmpeg CLI 9.0.2、DirectML 1.15.4 等）的版本记录、适用许可证及同页伴随上游源码包说明见 [二进制组件与源码对照清单](docs/THIRD_PARTY_BINARIES.md)。
+- 较早公开安装包的组件及对应源码见 [历史二进制组件清单](docs/THIRD_PARTY_BINARIES.md)，该清单不是 v0.6.4 的再分发核验记录。

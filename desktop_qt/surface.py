@@ -38,6 +38,8 @@ def register_types():
     global _registered
     if not _registered:
         from PySide6.QtQml import qmlRegisterType
+        from .ass_overlay import AssSubtitleOverlay
         from .tool_cursor import ToolCursor
         qmlRegisterType(FrameSurface,'Lyria',1,0,'FrameSurface')
+        qmlRegisterType(AssSubtitleOverlay,'Lyria',1,0,'AssSubtitleOverlay')
         qmlRegisterType(ToolCursor,'Lyria',1,0,'ToolCursor');_registered=True

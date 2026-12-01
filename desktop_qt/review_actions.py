@@ -20,8 +20,10 @@ def time_label(seconds):
     return f'{int(seconds)//60}:{seconds%60:04.1f}'
 
 def row_metadata(project,row,text):
+    from desktop_qt.fx_studio_helper import clean_display_text
     duration=max(0,row.end-row.start) if row.start is not None and row.end is not None else 0
-    cps=sum(not c.isspace() for c in text)/duration if duration else 0
+    visible_text=clean_display_text(text,inline_placeholder="口")
+    cps=sum(not c.isspace() for c in visible_text)/duration if duration else 0
     default=current_style_id(project)
     name = speaker_name(project, row)
     return dict(speakerId=name,speakerColor=speaker_color(name),speakerDefault=not bool(name),
@@ -62,7 +64,10 @@ def guard(bridge,ids):
         raise ValueError('所选句已改变或锁定，请先解锁。')
 
 def assign(bridge,kind,payload):
-    p=bridge.document.project;ids=([bridge.selected] if payload.get('currentOnly') else selected_ids(bridge));guard(bridge,ids)
+    p=bridge.document.project;ids=([bridge.selected] if payload.get('currentOnly') else selected_ids(bridge))
+    if getattr(bridge, '_expand_target_ids', None):
+        ids = bridge._expand_target_ids(ids, p)
+    guard(bridge,ids)
     if kind=='speaker':
         identity=payload.get('id','');name=payload.get('name','')
         if identity and not name:

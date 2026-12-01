@@ -132,6 +132,8 @@ class OcrCapsulePairingDialog(CapsulePairingDialog):
                 result.alignment_graph.sync_unbound(result.lyrics,result.translations,result.visuals)
             else:
                 result=apply_draft(source,self.session.draft(),confirmed=True,frame_index=self.bridge.media_controller.index)
+                from lyricsync.export import enable_bilingual_default
+                enable_bilingual_default(result)
             result.api_records = deepcopy(self.bridge.document.project.api_records)
             self.bridge._adopt_project(result, '与翻译配对：确认草案')
             self.bridge._changed(); self.accept()

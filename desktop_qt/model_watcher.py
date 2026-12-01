@@ -38,7 +38,12 @@ class ModelDirectoryWatcher(QObject):
         if self._cache_root and self._cache_root.is_dir():
             candidates.append(self._cache_root)
             for mid, spec in CATALOG.items():
-                for folder in (self._cache_root / mid, self._cache_root / mid / spec.revision):
+                folders = [self._cache_root / mid, self._cache_root / mid / spec.revision]
+                if mid in ('ppocr-v4', 'ppocr-v6'):
+                    folders.append(self._cache_root / 'ocr-models')
+                elif mid == 'tesseract-ocr-win64':
+                    folders.append(self._cache_root / 'tesseract')
+                for folder in folders:
                     if folder.is_dir():
                         candidates.append(folder)
         if self._accel_root and self._accel_root.is_dir():

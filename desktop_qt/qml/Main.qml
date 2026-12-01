@@ -62,6 +62,7 @@ ApplicationWindow {
     }
     readonly property bool startup: state.startupVisible === true
     property bool fullWidthReview: false
+    onFullWidthReviewChanged: if (bridge) cmd("view.setFullWidth", {active: fullWidthReview})
     property string workspace: "make"
     property string previousWorkspace: "make"
     onWorkspaceChanged: {
@@ -130,7 +131,9 @@ ApplicationWindow {
     Shortcut { sequence: "Right"; enabled: !window.startup && !window.textFocus && !window.timelineEdgeFocus && !window.audioControlFocus && !!window.media.ready; onActivated: window.cmd("media.step", {delta: 1}) }
     Shortcut { sequence: "Shift+Left"; enabled: !window.startup && !window.textFocus && !window.timelineEdgeFocus && !window.audioControlFocus && !!window.media.ready; onActivated: window.cmd("media.step", {delta: -5}) }
     Shortcut { sequence: "Shift+Right"; enabled: !window.startup && !window.textFocus && !window.timelineEdgeFocus && !window.audioControlFocus && !!window.media.ready; onActivated: window.cmd("media.step", {delta: 5}) }
+    Shortcut { sequence: "F4"; autoRepeat: false; enabled: !window.startup && window.workspace === "make" && window.stage === "review"; onActivated: window.fullWidthReview = !window.fullWidthReview }
     Shortcut { sequence: "Shift+F6"; autoRepeat: false; enabled: !window.startup && !window.textFocus && window.workspace === "make" && window.stage === "review"; onActivated: review.revealSplitTarget() }
+    Shortcut { sequence: "Ctrl+K"; autoRepeat: false; enabled: !window.startup && window.workspace === "make"; onActivated: assCommandBar.toggleBar() }
     Shortcut { sequence: "F2"; autoRepeat: false; enabled: !window.startup && !window.textFocus && window.workspace === "make" && window.stage === "review"; onActivated: window.fullWidthReview ? fullReview.editSelectedRow() : review.editSelectedRow() }
     Shortcut { sequence: "M"; enabled: !window.startup && !window.textFocus && !!window.media.ready; onActivated: window.cmd("marker.add", {frame: window.media.displayedFrame}) }
     Shortcut { sequence: "V"; autoRepeat: false; enabled: !window.startup && !window.textFocus && window.workspace === "make" && window.stage === "review"; onActivated: timeline.selectTool("select") }
@@ -145,6 +148,7 @@ ApplicationWindow {
     Shortcut { sequence: "Delete"; autoRepeat: false; enabled: !window.startup && window.canDeleteCue(); onActivated: window.cmd("row.deleteSelected", {ids: (window.state.multiSelectedIds || []).length ? window.state.multiSelectedIds : [window.current.cueId]}) }
     Shortcut { sequence: "Ctrl+A"; enabled: window.reviewBrowseFocus(); onActivated: window.cmd("review.selectAll") }
     Shortcut { sequence: "Escape"; enabled: window.reviewBrowseFocus(); onActivated: window.cmd("review.clearSelection") }
+    Shortcut { sequence: "Escape"; autoRepeat: false; enabled: (window.workspace === "models" || window.workspace === "settings") && !window.textFocus; onActivated: window.workspace = window.previousWorkspace }
     Shortcut { sequence: "Alt+0"; autoRepeat: false; enabled: window.reviewBrowseFocus() && !window.state.candidateReadOnly; onActivated: window.cmd("review.speakerShortcut", {number:0}) }
     Shortcut { sequence: "Alt+1"; autoRepeat: false; enabled: window.reviewBrowseFocus() && !window.state.candidateReadOnly; onActivated: window.cmd("review.speakerShortcut", {number:1}) }
     Shortcut { sequence: "Alt+2"; autoRepeat: false; enabled: window.reviewBrowseFocus() && !window.state.candidateReadOnly; onActivated: window.cmd("review.speakerShortcut", {number:2}) }
@@ -209,22 +213,83 @@ ApplicationWindow {
                     RowLayout {
                         spacing: 8
                         Label { textFormat: Text.PlainText; text: window.project.name || "未命名工程"; font.pixelSize: 19; font.weight: Font.Bold; color: Theme.ink; elide: Text.ElideRight; Layout.minimumWidth: 0; Layout.maximumWidth: Math.min(260, Math.max(0, window.width-steps.implicitWidth-210)); Layout.fillWidth: true }
-                        ActionButton {
+                        Button {
                             id: modeBadgeBtn
                             objectName: "entryModeBadge"
                             visible: window.workspace === "make" && !window.startup
-                            compact: true; emphasized: true
                             text: ({audio:"AI 自动对轴 ▾", ocr:"画面字幕 OCR ▾", edit:"手动模式 ▾", separate:"人声分离 ▾"})[window.state.entryMode || "ocr"] || "手动模式 ▾"
-                            tip: "切换当前工作模式"
+                            implicitHeight: 24
+                            padding: 4
+                            horizontalPadding: 9
+                            hoverEnabled: true
+                            focusPolicy: Qt.NoFocus
+                            Accessible.name: text
+                            ToolTip.visible: hovered && visible && !down && !!window.active
+                            ToolTip.text: "切换当前工作模式"
+                            ToolTip.delay: 650
+                            background: Rectangle {
+                                radius: 12
+                                color: modeBadgeBtn.down ? "#E4DAF6" : (modeBadgeBtn.hovered ? "#EBE3F8" : "#F4F0FA")
+                                border.width: 1
+                                border.color: "#E3DAF2"
+                            }
+                            contentItem: Row {
+                                spacing: 5
+                                Rectangle {
+                                    width: 6; height: 6; radius: 3
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: "#8B6BC7"
+                                }
+                                Label {
+                                    text: modeBadgeBtn.text
+                                    textFormat: Text.PlainText
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 11
+                                    font.weight: Font.Medium
+                                    color: "#574B6E"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+                            }
                             onClicked: headerModeMenu.showMenu()
                             MotionMenu {
                                 id: headerModeMenu
                                 objectName: "headerEntryModeMenu"
                                 y: modeBadgeBtn.height + 4
                                 ownerActive: window.active && modeBadgeBtn.visible
-                                MenuItem { objectName: "headerModeAudio"; text: "AI 自动对轴"; checkable: true; checked: (window.state.entryMode || "ocr") === "audio"; onTriggered: window.cmd("editor.start", {mode: "audio"}) }
-                                MenuItem { objectName: "headerModeOcr"; text: "画面字幕 OCR"; checkable: true; checked: (window.state.entryMode || "ocr") === "ocr"; onTriggered: window.cmd("editor.start", {mode: "ocr"}) }
-                                MenuItem { objectName: "headerModeEdit"; text: "手动模式"; checkable: true; checked: (window.state.entryMode || "ocr") === "edit"; onTriggered: window.cmd("editor.start", {mode: "edit"}) }
+                                component ModeOption: MenuItem {
+                                    id: opt
+                                    required property string modeKey
+                                    required property string titleText
+                                    readonly property bool activeMode: (window.state.entryMode || "ocr") === modeKey
+                                    text: titleText
+                                    checkable: false
+                                    background: Rectangle {
+                                        radius: 6
+                                        color: opt.activeMode ? "#F1EAFE" : (opt.highlighted ? "#F6F3FC" : "transparent")
+                                    }
+                                    contentItem: RowLayout {
+                                        spacing: 8
+                                        Label {
+                                            Layout.fillWidth: true
+                                            text: opt.titleText
+                                            textFormat: Text.PlainText
+                                            font.family: Theme.fontFamily; font.pixelSize: 12
+                                            font.weight: opt.activeMode ? Font.DemiBold : Font.Normal
+                                            color: opt.activeMode ? "#5E3B9E" : Theme.ink
+                                        }
+                                        Label {
+                                            visible: opt.activeMode
+                                            text: "当前"
+                                            textFormat: Text.PlainText
+                                            font.pixelSize: 10
+                                            color: "#6E4AB0"
+                                        }
+                                    }
+                                    onTriggered: window.cmd("editor.start", {mode: modeKey})
+                                }
+                                ModeOption { objectName: "headerModeAudio"; modeKey: "audio"; titleText: "AI 自动对轴" }
+                                ModeOption { objectName: "headerModeOcr"; modeKey: "ocr"; titleText: "画面字幕 OCR" }
+                                ModeOption { objectName: "headerModeEdit"; modeKey: "edit"; titleText: "手动模式" }
                             }
                         }
                         Label { textFormat: Text.PlainText; text: (window.state.rowCount || 0) + " 条歌词" + (window.media.fpsLabel ? "  ·  " + window.media.fpsLabel : ""); color: Theme.label; font.pixelSize: 11; visible: window.width > 1220 }
@@ -270,9 +335,32 @@ ApplicationWindow {
                         model: [{key: "import", title: (window.state.entryMode === "audio" ? "导入 / AI 对轴" : (window.state.entryMode === "edit" ? "素材导入" : "导入 / 画面识别")), number: 1}, {key: "review", title: window.state.entryMode === "edit" ? "歌词编辑" : "逐句核对", number: 2}]
                         StepButton { required property var modelData; objectName: "stageButton_" + modelData.key; text: modelData.title; stepNumber: modelData.number; completed: (window.state.stageCompletion || {})[modelData.key] === true || (modelData.key === "review" && window.stage === "export"); checked: window.stage === modelData.key || (modelData.key === "import" && window.stage === "ocr"); onClicked: window.navigate(modelData.key) }
                     }
+                    Rectangle {
+                        id: topReviewModeSwitch
+                        objectName: "topReviewModeSwitch"
+                        visible: window.stage === "review" && !window.startup
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: 24; width: modePillRow.implicitWidth + 4
+                        radius: 7; color: "#F1ECF9"; border.color: "#DFD3F2"
+                        Row {
+                            id: modePillRow; anchors.centerIn: parent; spacing: 2
+                            ActionButton {
+                                objectName: "topModeFourPaneBtn"
+                                text: "四窗打轴"; compact: true; implicitHeight: 20; focusPolicy: Qt.NoFocus
+                                emphasized: !window.fullWidthReview; quiet: window.fullWidthReview
+                                onClicked: window.fullWidthReview = false
+                            }
+                            ActionButton {
+                                objectName: "topModeFullWidthBtn"
+                                text: "全宽特效"; compact: true; implicitHeight: 20; focusPolicy: Qt.NoFocus
+                                emphasized: window.fullWidthReview; quiet: !window.fullWidthReview
+                                onClicked: window.fullWidthReview = true
+                            }
+                        }
+                    }
                     Rectangle { width: 1; height: 16; color: Theme.line; anchors.verticalCenter: parent.verticalCenter }
                     Label { textFormat: Text.PlainText; text: "已确认 " + (window.state.confirmedCount || 0) + "/" + (window.state.rowCount || 0); color: Theme.label; font.pixelSize: 10; anchors.verticalCenter: parent.verticalCenter; leftPadding: 5; rightPadding: 5 }
-                    ActionButton { objectName: "exportStageButton"; emphasized: true; text: "导出字幕"; glyph: "export"; compact: true; checked: window.stage === "export"; onClicked: window.navigate("export") }
+                    ActionButton { objectName: "exportStageButton"; emphasized: true; text: "导出 / 压制"; compact: true; focusPolicy: Qt.NoFocus; checked: window.stage === "export"; onClicked: window.navigate("export") }
                 }
             }
         }
@@ -368,7 +456,7 @@ ApplicationWindow {
                                 objectName: "mainPreviewPanel"
                                 controlsExtraHeight: (window.state.workspaceLayout || {}).controlsHeight || 0
                                 onControlsHeightEdited: value => window.cmd("view.layout", {controlsHeight: value})
-                                controller: bridge; state: window.state; media: window.media; review: window.stage === "review"; windowActive: !window.startup && window.active && window.visible && window.workspace === "make" && window.stage !== "export"
+                                controller: bridge; state: window.state; media: window.media; review: window.stage === "review"; windowActive: !window.fullWidthReview && !window.startup && window.active && window.visible && window.workspace === "make" && window.stage !== "export"
                                 SplitView.preferredWidth: mainSplit.width * mainSplit.previewFraction
                                 SplitView.minimumWidth: 330
                                 SplitView.minimumHeight: previewPanel.minimumPanelHeight
@@ -383,7 +471,7 @@ ApplicationWindow {
                                 SplitView.minimumWidth: 380
                                 SplitView.minimumHeight: window.stage === "review" ? review.minimumPanelHeight : Math.min(400, mainSplit.height)
                                 ReviewPanel { id: review; showTimecodes: window.reviewTimecodes; onTimeFormatRequested: window.reviewTimecodes = !window.reviewTimecodes; anchors.fill: parent; viewportTop: 0; viewportHeight: height; visible: window.stage === "review"; controller: bridge; state: window.state; media: window.media; onFullWidthRequested: window.fullWidthReview = true; onEditingStarted: editor => window.revealLyricCaret(editor); onNextStep: window.navigate("export"); onFeedback: message => window.showNotice("info", message) }
-                                ImportPanel { anchors.fill: parent; visible: window.stage !== "review"; controller: bridge; state: window.state; media: window.media; ocrMode: window.stage === "ocr"; onReviewRequested: window.navigate("review"); regionsVisible: previewPanel.cropVisible; onVisibilityRequested: value => previewPanel.cropVisible = value; onShowRegions: previewPanel.cropVisible = true; onRoiSetupRequested: previewPanel.beginRoiSetup(); onRoiManualRequested: { if (previewPanel.ready && !previewPanel.nonVideo) { previewPanel.drawingNewRegion = true; previewPanel.roiSelecting = true; previewPanel.cropVisible = true } } }
+                                ImportPanel { anchors.fill: parent; visible: window.stage !== "review"; controller: bridge; state: window.state; media: window.media; ocrMode: window.stage === "ocr"; onReviewRequested: window.navigate("review"); onModelCenterRequested: { window.cmd("models.rescan"); window.workspace = "models" } regionsVisible: previewPanel.cropVisible; onVisibilityRequested: value => previewPanel.cropVisible = value; onShowRegions: previewPanel.cropVisible = true; onRoiSetupRequested: previewPanel.beginRoiSetup(); onRoiManualRequested: { if (previewPanel.ready && !previewPanel.nonVideo) { previewPanel.drawingNewRegion = true; previewPanel.roiSelecting = true; previewPanel.cropVisible = true } } }
                             }
                         }
                         FrameTimeline {
@@ -393,7 +481,7 @@ ApplicationWindow {
                             lyricVisible: window.timelineShown
                             showTimecodes: window.reviewTimecodes
                             controller: bridge; state: window.state; media: window.media
-                            windowActive: !window.startup && window.active && window.visible && window.workspace === "make" && window.stage !== "export"
+                            windowActive: !window.fullWidthReview && !window.startup && window.active && window.visible && window.workspace === "make" && window.stage !== "export"
                             SplitView.preferredHeight: verticalSplit.requestedTimelineHeight
                             SplitView.minimumHeight: collapsed ? implicitHeight : minimumExpandedHeight
                             SplitView.maximumHeight: collapsed ? implicitHeight : Math.max(minimumExpandedHeight, verticalSplit.height - mainSplit.SplitView.minimumHeight - 8)
@@ -435,6 +523,47 @@ ApplicationWindow {
                 anchors.fill: parent; anchors.leftMargin: 22; anchors.rightMargin: 22; spacing: 14
                 ShimmerText { running: !!window.task.running; text: window.task.running ? window.task.label || "正在处理…" : (window.state.status || "本地工程") + " · " + (window.project.autosaveStatus || "自动备份已开启"); color: "#4A3F60"; fontPixelSize: 12; Layout.fillWidth: true }
                 ActionButton { objectName: "apiProgressDetailsButton"; visible: !!window.task.running && !!window.task.details; text: "详情"; compact: true; implicitHeight: 23; onClicked: taskDetailsDialog.open() }
+                Rectangle {
+                    id: mcpStatusBadge
+                    objectName: "mcpStatusBadge"
+                    readonly property var mcpState: window.state.mcp || ({})
+                    readonly property bool mcpRunning: !!mcpState.running
+                    implicitHeight: 22
+                    implicitWidth: mcpBadgeRow.implicitWidth + 16
+                    radius: 11
+                    color: mcpRunning ? (mcpState.readOnly ? "#F1ECFB" : "#E6F5EE") : "#F5F2FA"
+                    border.width: 1
+                    border.color: mcpRunning ? (mcpState.readOnly ? "#D9CCF0" : "#BEE6D2") : "#E5DFF2"
+                    Row {
+                        id: mcpBadgeRow
+                        anchors.centerIn: parent
+                        spacing: 6
+                        Rectangle {
+                            width: 7; height: 7; radius: 3.5; anchors.verticalCenter: parent.verticalCenter
+                            color: mcpStatusBadge.mcpRunning ? (mcpStatusBadge.mcpState.readOnly ? "#63419C" : "#1E7A56") : "#9D8EB8"
+                        }
+                        Label {
+                            text: mcpStatusBadge.mcpRunning
+                                ? ((mcpStatusBadge.mcpState.readOnly ? "MCP 只读" : "MCP 可写") + " :" + (mcpStatusBadge.mcpState.port || 11451))
+                                : "MCP 未开启"
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                            color: mcpStatusBadge.mcpRunning ? (mcpStatusBadge.mcpState.readOnly ? "#5E3B9E" : "#1E7A56") : "#736985"
+                        }
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: window.cmd("settings.mcp")
+                    }
+                }
+                ActionButton {
+                    objectName: "assCommandButton"
+                    visible: !window.startup && window.workspace === "make"
+                    text: ">_ ASS"; compact: true; implicitHeight: 22; focusPolicy: Qt.NoFocus
+                    tip: "ASS 快捷命令行 (Ctrl+K) · 也支持直接在字幕框中输入 {\\...} 代码"
+                    onClicked: assCommandBar.toggleBar()
+                }
                 ThemeProgressBar { objectName: "foregroundTaskProgress"; visible: !!window.task.running && !!window.task.api; Layout.preferredWidth: 110; from: 0; to: 1; value: window.task.progress || 0 }
                 ActionButton { visible: !!window.task.running; text: window.task.api ? "停止后续请求" : "取消"; enabled: !window.task.cancelling; compact: true; implicitHeight: 23; onClicked: window.cmd("task.cancel") }
                 Label { textFormat: Text.PlainText; renderType: Text.NativeRendering; text: "Space 播放   ← → 逐帧   [ ] 设入/出点   M 标记点   Ctrl+Z 撤销"; color: "#655A7C"; font.pixelSize: 12; visible: window.width > 1100 }
@@ -442,7 +571,8 @@ ApplicationWindow {
             }
         }
     }
-    OnboardingOverlay { id: onboardingOverlay; anchors.fill: parent; controller: bridge; state: window.state }
+    OnboardingOverlay { id: onboardingOverlay; anchors.fill: parent; controller: bridge; state: window.state; suppressed: window.workspace === "models" }
+    AssCommandBar { id: assCommandBar; anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 42; controller: bridge; state: window.state; activeFocusRestoreTarget: workspaceArea }
     WindowResizeFrame { anchors.fill: parent; targetWindow: window; chrome: window.chrome }
     Rectangle {
         id: toast
@@ -479,7 +609,7 @@ ApplicationWindow {
         MenuSeparator { }
         MenuItem { text: "保存工程    Ctrl+S"; onTriggered: window.cmd("project.save") }
         MenuItem { text: "工程另存为"; onTriggered: window.cmd("project.saveAs") }
-        MenuItem { text: "导出字幕"; onTriggered: window.navigate("export") }
+        MenuItem { text: "导出与压制"; onTriggered: window.navigate("export") }
         MenuItem { objectName: "quickExportSrtAction"; text: "快速导出 SRT…"; enabled: (window.state.rowCount || 0) > 0; onTriggered: window.cmd("export.ass", {draft: true, format: "srt", directSrt: true, srtBom: true, srtMode: "main"}) }
         MenuSeparator { }
         MenuItem { objectName: "relocateSourcesAction"; text: "重新关联素材文件"; enabled: window.capabilities["project.relocate"] === true; onTriggered: window.cmd("project.relocate") }
@@ -523,6 +653,8 @@ ApplicationWindow {
     }
     MotionMenu {
         id: viewMenu; objectName: "viewMenu"; parent: viewMenuAnchor; y: viewMenuAnchor.height + 4
+        MenuItem { objectName: "toggleFullWidthMenuAction"; text: window.fullWidthReview ? "返回四窗打轴    F4" : "切换全宽特效台    F4"; enabled: window.reviewWorkspace; onTriggered: window.fullWidthReview = !window.fullWidthReview }
+        MenuSeparator { }
         MenuItem { objectName: "togglePicturePanel"; visible: false; height: 0; enabled: false; text: "画面预览"; checkable: true; checked: window.previewShown }
         MenuItem { objectName: "toggleReviewPanel"; text: window.state.entryMode === "edit" ? "歌词编辑" : "歌词核对"; checkable: true; checked: window.reviewShown; enabled: window.reviewWorkspace && (!checked || window.shownPanelCount > 1); onTriggered: window.togglePanel("reviewVisible", !window.reviewShown) }
         MenuItem { objectName: "toggleSpectrumPanel"; text: "频谱图"; checkable: true; checked: window.audioShown; enabled: window.reviewWorkspace && (!checked || window.shownPanelCount > 1); onTriggered: window.togglePanel("audioVisible", !window.audioShown) }
@@ -551,6 +683,7 @@ ApplicationWindow {
         MenuItem { text: "字幕样式设置"; enabled: !window.state.candidateReadOnly; onTriggered: window.cmd("style.manager") }
         MenuItem { objectName: "settingsAcceleration"; text: "模型与加速"; onTriggered: window.cmd("settings.acceleration") }
         MenuItem { text: "本地模型管理"; onTriggered: window.cmd("vocal.configure") }
+        MenuItem { objectName: "settingsMcpAction"; text: "AI / MCP 本地接口…"; onTriggered: window.cmd("settings.mcp") }
         MenuSeparator { }
         MenuItem { objectName: "settingsOnboardingAction"; text: "新手操作指引…"; onTriggered: window.cmd("onboarding.open") }
     }

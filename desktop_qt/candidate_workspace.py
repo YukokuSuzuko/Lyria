@@ -180,7 +180,7 @@ class CandidateWorkspace(EntryInitialization):
                 manifest('failed','install_failed');self._refresh(False)
                 raise
             self._candidate_task.update(label='已保留中断任务候选，待核对',resultStatus='retained',valid=summary['valid'],missing=summary['missing'],applied=0,appliedTimed=0,blocked=0,reason='interrupted_'+interrupted)
-            self.stage='review';self.switchCandidateSource('main');self._refresh(False);self._offer_vocal_application(record)
+            self.stage='review';self.switchCandidateSource('main');self._refresh(False)
             manifest('retained','interrupted_'+interrupted)
             self._message(f"已保留 {summary['valid']} 句有时间的候选，其余 {summary['missing']} 句未定位。主轴未改动；请预览确认后应用所选句。");return
 
@@ -195,8 +195,7 @@ class CandidateWorkspace(EntryInitialization):
                 self.switchCandidateSource('main');self.stage='review';self._select_first_candidate_issue(record)
             elif summary['valid']:
                 self._message('实际写入主轴 0 句；当前主轴保持可编辑，请对比确认所选句。')
-                self.switchCandidateSource('main');self.stage='review'
-                self._offer_vocal_application(record)
+                self.switchCandidateSource('main')
             else:
                 details='；'.join(dict.fromkeys(str(x) for row in record['rows'] for x in row.get('reasons',[]) if not str(x).startswith('diagnostic-run:')))[:600]
                 self._message(summary['message']+' 未跳转空白核对页。'+details)
@@ -365,7 +364,10 @@ class CandidateWorkspace(EntryInitialization):
         if not accepted or label not in labels:
             return
         record = records[labels.index(label)]
-        self._open_candidate_result(record)
+        if record['source']=='vocal':
+            self._offer_vocal_application(record)
+        else:
+            self._open_candidate_result(record)
 
     def _open_candidate_result(self, record, *, automatic=False):
         from .timeline_views import current_candidate

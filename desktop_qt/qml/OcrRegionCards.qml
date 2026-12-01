@@ -72,7 +72,7 @@ Rectangle {
                 objectName:"roiBinding_"+row.modelData.id+"_style_id"; implicitHeight:26; font.pixelSize:11
                 Layout.fillWidth:true; Layout.minimumWidth:40; Layout.preferredWidth:90
                 textRole:"name"; displayText:"样式："+currentText; Accessible.name:"归属样式"
-                model:[{name:"工程主样式",id:""}].concat(((cards.state.reviewStyles || {}).items || []).filter(v => v.id !== "default"))
+                model:[{name:"默认样式",id:""}].concat(((cards.state.reviewStyles || {}).items || []).filter(v => v.id !== "default"))
                 currentIndex:Math.max(0,model.findIndex(item => item.id===row.modelData.style))
                 onActivated:index => cards.send("style_id",row.modelData.id,model[index].id)
             }

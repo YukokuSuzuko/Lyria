@@ -7,14 +7,21 @@ Panel {
     required property var controller
     required property var state
     readonly property var project: state.project || ({})
-    readonly property int count: state.rowCount || 0
-    readonly property int confirmed: state.confirmedCount || 0
+    readonly property int count: state.exportRowCount || 0
+    readonly property int readyCount: state.exportReadyCount || 0
     readonly property var omissions: (state.export || {}).omissions || []
     readonly property string omissionSignature: JSON.stringify(omissions)
     readonly property var warnings: (state.export || {}).warnings || []
     readonly property var compatibilityWarnings: (state.export || {}).compatibilityWarnings || []
-    property string srtMode: "main"
+    readonly property string contentMode: (state.view || {}).subtitleContentMode || "main"
     property bool srtBom: true
+    property string hardsubContainer: "mp4"
+    property string hardsubCodec: "h264"
+    property string hardsubEncoder: "auto"
+    property string hardsubQuality: "balanced"
+    readonly property var hardsubState: (state.export || {}).hardsub || ({})
+    readonly property bool hasVideoInput: !!((state.inputs || {}).videoPath)
+    readonly property var taskState: state.task || ({})
     onOmissionSignatureChanged: if (omissionAcknowledged) omissionAcknowledged.checked = false
     signal returnToReview()
     function cmd(name, payload) { controller.command(name, payload || {}) }
@@ -24,14 +31,15 @@ Panel {
         contentWidth: availableWidth; contentHeight: exportContent.height; clip: true
     Item {
         id: exportContent
-        width: scroll.availableWidth; height: Math.max(page.height - 52, (page.omissions.length ? 860 : 650) + (page.warnings.length ? 60 : 0) + (compatibilityHint.visible ? compatibilityHint.implicitHeight + 18 : 0))
+        width: scroll.availableWidth; height: Math.max(page.height - 52, exportCol.implicitHeight + 24)
     ColumnLayout {
-        anchors.fill: parent; spacing: 16
-        Label { textFormat: Text.PlainText; text: "保存与导出"; font.pixelSize: 20; font.weight: Font.DemiBold; color: Theme.ink }
-        Label { textFormat: Text.PlainText; text: "导出字幕文件不会自动保存工程，请按需分别保存与导出。支持一键直出原生草稿 SRT / 正式 SRT 与双语 SRT。"; font.pixelSize: 12; color: Theme.label; Layout.fillWidth: true; wrapMode: Text.Wrap }
+        id: exportCol
+        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; spacing: 16
+        Label { textFormat: Text.PlainText; text: "导出字幕与视频压制"; font.pixelSize: 20; font.weight: Font.DemiBold; color: Theme.ink }
+        Label { textFormat: Text.PlainText; text: "支持导出 ASS / SRT / LRC 字幕，或使用内置 FFmpeg + libass 一键压制硬字幕 MP4 / MKV 成片（导出前请记得保存工程）。"; font.pixelSize: 12; color: Theme.label; Layout.fillWidth: true; wrapMode: Text.Wrap }
         Flow {
             Layout.fillWidth: true; spacing: 10
-            Badge { text: page.confirmed + " / " + page.count + " 句已确认"; foreground: page.confirmed === page.count && page.count > 0 ? Theme.green : Theme.amber; fill: page.confirmed === page.count && page.count > 0 ? Theme.greenBg : Theme.amberBg }
+            Badge { text: page.readyCount + " / " + page.count + " 句可正式导出"; foreground: page.readyCount === page.count && page.count > 0 ? Theme.green : Theme.amber; fill: page.readyCount === page.count && page.count > 0 ? Theme.greenBg : Theme.amberBg }
             Badge { text: page.project.dirty ? "有修改未保存" : page.project.path ? "工程已保存" : "工程尚未保存"; foreground: page.project.dirty ? Theme.amber : Theme.green; fill: page.project.dirty ? Theme.amberBg : Theme.greenBg }
             Badge { text: page.count === 0 ? "暂无字幕" : page.project.unexported ? "最新修改未导出" : "已导出最新字幕" }
         }
@@ -45,14 +53,15 @@ Panel {
             ColumnLayout {
                 id: srtCol
                 anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 12; spacing: 8
-                Label { textFormat: Text.PlainText; text: "原生 SRT 导出设置"; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.ink }
+                Label { textFormat: Text.PlainText; text: "字幕内容与双语设置"; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.ink }
+                Label { textFormat: Text.PlainText; text: "同时用于字幕预览、ASS、SRT、LRC 和硬字幕视频。"; font.pixelSize: 11; color: Theme.muted; wrapMode: Text.Wrap; Layout.fillWidth: true }
                 Flow {
                     Layout.fillWidth: true; spacing: 8
                     Repeater {
                         model: [
-                            {key: "main", label: "当前主轨文字"},
-                            {key: "bilingual_trans_first", label: "双语（译文在上 · 原文在下）"},
                             {key: "bilingual_source_first", label: "双语（原文在上 · 译文在下）"},
+                            {key: "bilingual_trans_first", label: "双语（译文在上 · 原文在下）"},
+                            {key: "main", label: "仅当前主轨"},
                             {key: "source_only", label: "仅原文歌词"}
                         ]
                         ActionButton {
@@ -60,15 +69,15 @@ Panel {
                             objectName: "srtMode_" + modelData.key
                             text: modelData.label
                             compact: true
-                            checked: page.srtMode === modelData.key
-                            onClicked: page.srtMode = modelData.key
+                            checked: page.contentMode === modelData.key
+                            onClicked: page.cmd("view.subtitleContentMode", {mode: modelData.key})
                         }
                     }
                 }
                 Check {
                     id: srtBomCheck
                     objectName: "srtBomCheck"
-                    text: "UTF-8 带 BOM 编码（默认，优先兼容本地播放器；取消勾选用标准无 BOM UTF-8）"
+                    text: "SRT 使用带 BOM 的 UTF-8 编码（默认，优先兼容本地播放器；取消勾选用标准无 BOM UTF-8）"
                     checked: page.srtBom
                     onToggled: page.srtBom = checked
                 }
@@ -83,8 +92,7 @@ Panel {
             Badge { text: page.warnings.length + " 条导入警告" + ((page.state.export || {}).warningsAcknowledged ? " · 已查看" : " · 待查看"); foreground: Theme.amber; fill: Theme.amberBg }
             ActionButton { text: "查看导入警告…"; compact: true; onClicked: page.cmd("project.reviewWarnings"); tip: "查看导入时的格式警告，确认无误后即可导出正式字幕" }
         }
-        Item { Layout.fillHeight: true }
-        Label { textFormat: Text.PlainText; text: page.count - page.confirmed > 0 ? "还有 " + (page.count - page.confirmed) + " 句待确认，可返回继续核对，或随时先导出草稿 ASS / 草稿 SRT。" : "全部句子已确认，可直接导出正式字幕。"; font.pixelSize: 12; color: page.count - page.confirmed > 0 ? Theme.amber : Theme.label; wrapMode: Text.Wrap; Layout.fillWidth: true }
+        Label { textFormat: Text.PlainText; text: page.count - page.readyCount > 0 ? "还有 " + (page.count - page.readyCount) + " 句待确认，可返回继续核对，或随时先导出草稿 ASS / 草稿 SRT。" : "当前字幕已满足确认条件。"; font.pixelSize: 12; color: page.count - page.readyCount > 0 ? Theme.amber : Theme.label; wrapMode: Text.Wrap; Layout.fillWidth: true }
         Check { id: skipMissing; objectName: "skipMissingTimes"; text: "导出草稿时跳过未打轴的句子"; onToggled: omissionAcknowledged.checked = false }
         Rectangle {
             objectName: "exportOmissions"
@@ -117,11 +125,133 @@ Panel {
         }
         Flow { Layout.fillWidth: true; spacing: 8
             ActionButton { text: "返回逐句核对"; glyph: "arrow-l"; onClicked: page.returnToReview() }
-            ActionButton { objectName: "exportDraftButton"; text: "导出草稿 ASS"; enabled: page.count > 0 && (page.omissions.length === 0 || skipMissing.checked && omissionAcknowledged.checked); onClicked: page.cmd("export.ass", {draft: true, skipMissingTimes: skipMissing.checked}) }
-            ActionButton { objectName: "exportDraftSrtButton"; text: "导出草稿 SRT"; enabled: page.count > 0 && (page.omissions.length === 0 || skipMissing.checked && omissionAcknowledged.checked); onClicked: page.cmd("export.ass", {draft: true, skipMissingTimes: skipMissing.checked, format: "srt", srtMode: page.srtMode, srtBom: page.srtBom, directSrt: true}); tip: "无需逐句点满确认，按上方选项立即导出原生 SRT 草稿" }
-            ActionButton { objectName: "exportFinalButton"; text: "导出 ASS 字幕"; glyph: "export"; emphasized: true; enabled: page.count > 0 && page.confirmed === page.count && page.omissions.length === 0 && (page.warnings.length === 0 || (page.state.export || {}).warningsAcknowledged === true); onClicked: page.cmd("export.ass", {draft: false}) }
-            ActionButton { objectName: "exportFinalSrtButton"; text: "导出正式 SRT"; emphasized: true; enabled: page.count > 0 && page.confirmed === page.count && page.omissions.length === 0 && (page.warnings.length === 0 || (page.state.export || {}).warningsAcknowledged === true); onClicked: page.cmd("export.ass", {draft: false, format: "srt", srtMode: page.srtMode, srtBom: page.srtBom, directSrt: true}); tip: "仅导出纯净时间轴与文字（按上方内容模式与 BOM 设置）" }
-            ActionButton { text: "导出 LRC"; enabled: page.count > 0 && page.confirmed === page.count && page.omissions.length === 0 && (page.warnings.length === 0 || (page.state.export || {}).warningsAcknowledged === true); onClicked: page.cmd("export.ass", {draft: false, format: "lrc"}); tip: "标准 LRC 仅记录每句入点，不含出点与样式" }
+            ActionButton { objectName: "exportDraftButton"; text: "导出草稿 ASS"; enabled: page.count > 0 && (page.omissions.length === 0 || skipMissing.checked && omissionAcknowledged.checked); onClicked: page.cmd("export.ass", {contentMode: page.contentMode, draft: true, skipMissingTimes: skipMissing.checked}) }
+            ActionButton { objectName: "exportDraftSrtButton"; text: "导出草稿 SRT"; enabled: page.count > 0 && (page.omissions.length === 0 || skipMissing.checked && omissionAcknowledged.checked); onClicked: page.cmd("export.ass", {contentMode: page.contentMode, draft: true, skipMissingTimes: skipMissing.checked, format: "srt", srtMode: page.contentMode, srtBom: page.srtBom, directSrt: true}); tip: "无需逐句点满确认，按上方选项立即导出原生 SRT 草稿" }
+            ActionButton { objectName: "exportFinalButton"; text: "导出 ASS 字幕"; glyph: "export"; emphasized: true; enabled: page.count > 0 && page.readyCount === page.count && page.omissions.length === 0 && (page.warnings.length === 0 || (page.state.export || {}).warningsAcknowledged === true); onClicked: page.cmd("export.ass", {contentMode: page.contentMode, draft: false}) }
+            ActionButton { objectName: "exportFinalSrtButton"; text: "导出正式 SRT"; emphasized: true; enabled: page.count > 0 && page.readyCount === page.count && page.omissions.length === 0 && (page.warnings.length === 0 || (page.state.export || {}).warningsAcknowledged === true); onClicked: page.cmd("export.ass", {contentMode: page.contentMode, draft: false, format: "srt", srtMode: page.contentMode, srtBom: page.srtBom, directSrt: true}); tip: "仅导出纯净时间轴与文字（按上方内容模式与 BOM 设置）" }
+            ActionButton { text: "导出 LRC"; enabled: page.count > 0 && page.readyCount === page.count && page.omissions.length === 0 && (page.warnings.length === 0 || (page.state.export || {}).warningsAcknowledged === true); onClicked: page.cmd("export.ass", {contentMode: page.contentMode, draft: false, format: "lrc"}); tip: "标准 LRC 仅记录每句入点，不含出点与样式" }
+        }
+        Rectangle {
+            id: hardsubCard
+            objectName: "hardsubExportCard"
+            Layout.fillWidth: true; implicitHeight: hardsubCol.implicitHeight + 28; radius: 12
+            color: Theme.paper; border.color: "#E3DAF2"; border.width: 1
+            ColumnLayout {
+                id: hardsubCol
+                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 14; spacing: 10
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 8
+                    Label { textFormat: Text.PlainText; text: "硬字幕视频压制 (FFmpeg + libass)"; font.pixelSize: 14; font.weight: Font.DemiBold; color: Theme.ink }
+                    Badge {
+                        objectName: "hardsubEncoderBadge"
+                        text: page.hardsubState.probing
+                            ? "正在检测硬件编码器…"
+                            : (page.hardsubState.error
+                                ? "检测失败 · 默认 CPU 编码"
+                                : ("推荐编码：" + (page.hardsubState.recommended || "auto")))
+                        foreground: page.hardsubState.error ? Theme.amber : "#5E3B9E"
+                        fill: page.hardsubState.error ? Theme.amberBg : "#F1EAFE"
+                    }
+                    Item { Layout.fillWidth: true }
+                    ActionButton {
+                        objectName: "hardsubProbeButton"
+                        text: page.hardsubState.probing ? "检测中…" : "重新检测编码器"
+                        compact: true; enabled: !page.hardsubState.probing
+                        onClicked: page.cmd("export.probeEncoders", {codecFamily: page.hardsubCodec, force: true})
+                    }
+                }
+                Label {
+                    textFormat: Text.PlainText
+                    text: page.hasVideoInput
+                        ? "直接将当前工程全部 ASS 特效（含双层发光、渐变、位移透视与 SVG 矢量）原汁原味烧录进成品视频；硬件编码不可用时自动平滑回退 libx264。"
+                        : "请先在「导入」页导入源视频，即可开启一键硬字幕成片压制。"
+                    font.pixelSize: 12; color: page.hasVideoInput ? Theme.label : Theme.amber; wrapMode: Text.Wrap; Layout.fillWidth: true
+                }
+                Flow {
+                    Layout.fillWidth: true; spacing: 8
+                    Label { textFormat: Text.PlainText; text: "封装与编码:"; font.pixelSize: 12; color: Theme.label; topPadding: 5 }
+                    Repeater {
+                        model: [
+                            {container: "mp4", codec: "h264", label: "H.264 MP4"},
+                            {container: "mp4", codec: "hevc", label: "HEVC MP4"},
+                            {container: "mkv", codec: "h264", label: "H.264 MKV"}
+                        ]
+                        ActionButton {
+                            required property var modelData
+                            objectName: "hardsubFormat_" + modelData.container + "_" + modelData.codec
+                            text: modelData.label; compact: true
+                            checked: page.hardsubContainer === modelData.container && page.hardsubCodec === modelData.codec
+                            onClicked: {
+                                var codecChanged = page.hardsubCodec !== modelData.codec
+                                page.hardsubContainer = modelData.container
+                                page.hardsubCodec = modelData.codec
+                                if (codecChanged) page.cmd("export.probeEncoders", {codecFamily: modelData.codec, force: false})
+                            }
+                        }
+                    }
+                }
+                Flow {
+                    Layout.fillWidth: true; spacing: 8
+                    Label { textFormat: Text.PlainText; text: "编码器:"; font.pixelSize: 12; color: Theme.label; topPadding: 5 }
+                    Repeater {
+                        model: [
+                            {key: "auto", label: "自动优选 (硬件优先)"},
+                            {key: "nvenc", label: "NVIDIA NVENC"},
+                            {key: "amf", label: "AMD AMF"},
+                            {key: "qsv", label: "Intel QSV"},
+                            {key: "cpu", label: "CPU 软件编码"}
+                        ]
+                        ActionButton {
+                            required property var modelData
+                            objectName: "hardsubEncoder_" + modelData.key
+                            text: modelData.label; compact: true
+                            checked: page.hardsubEncoder === modelData.key
+                            onClicked: page.hardsubEncoder = modelData.key
+                        }
+                    }
+                }
+                Flow {
+                    Layout.fillWidth: true; spacing: 8
+                    Label { textFormat: Text.PlainText; text: "画质预设:"; font.pixelSize: 12; color: Theme.label; topPadding: 5 }
+                    Repeater {
+                        model: [
+                            {key: "high", label: "高画质"},
+                            {key: "balanced", label: "均衡推荐"},
+                            {key: "compact", label: "小体积"}
+                        ]
+                        ActionButton {
+                            required property var modelData
+                            objectName: "hardsubQuality_" + modelData.key
+                            text: modelData.label; compact: true
+                            checked: page.hardsubQuality === modelData.key
+                            onClicked: page.hardsubQuality = modelData.key
+                        }
+                    }
+                }
+                RowLayout {
+                    visible: page.taskState.running === true
+                    Layout.fillWidth: true; spacing: 10
+                    ThemeProgressBar { objectName: "hardsubProgressBar"; Layout.fillWidth: true; from: 0; to: 1; value: page.taskState.progress || 0 }
+                    Label { textFormat: Text.PlainText; text: page.taskState.label || "正在压制…"; font.pixelSize: 11; color: "#5E3B9E" }
+                    ActionButton { objectName: "hardsubCancelBtn"; text: "取消压制"; compact: true; enabled: !page.taskState.cancelling; onClicked: page.cmd("task.cancel") }
+                }
+                Flow {
+                    Layout.fillWidth: true; spacing: 8
+                    ActionButton {
+                        objectName: "exportHardsubDraftBtn"
+                        text: "压制草稿硬字幕视频"
+                        enabled: page.hasVideoInput && page.count > 0 && !page.taskState.running && (page.omissions.length === 0 || skipMissing.checked && omissionAcknowledged.checked)
+                        onClicked: page.cmd("export.hardsub", {contentMode: page.contentMode, draft: true, skipMissingTimes: skipMissing.checked, container: page.hardsubContainer, codecFamily: page.hardsubCodec, encoder: page.hardsubEncoder, quality: page.hardsubQuality})
+                    }
+                    ActionButton {
+                        objectName: "exportHardsubFinalBtn"
+                        text: "压制正式硬字幕视频"
+                        emphasized: true
+                        enabled: page.hasVideoInput && page.count > 0 && !page.taskState.running && page.readyCount === page.count && page.omissions.length === 0 && (page.warnings.length === 0 || (page.state.export || {}).warningsAcknowledged === true)
+                        onClicked: page.cmd("export.hardsub", {contentMode: page.contentMode, draft: false, container: page.hardsubContainer, codecFamily: page.hardsubCodec, encoder: page.hardsubEncoder, quality: page.hardsubQuality})
+                    }
+                }
+            }
         }
     }
     }

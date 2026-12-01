@@ -70,6 +70,65 @@ def count_missing_glyphs(family: str, sample: str) -> int:
     return missing
 
 
+def _windows_vertical_capable_fonts() -> set[str]:
+    """Query Windows GDI via EnumFontFamiliesExW for families offering @ vertical faces."""
+    import os
+    if os.name != 'nt':
+        return set()
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class _LogFontW(ctypes.Structure):
+            _fields_ = [
+                ('lfHeight', wintypes.LONG),
+                ('lfWidth', wintypes.LONG),
+                ('lfEscapement', wintypes.LONG),
+                ('lfOrientation', wintypes.LONG),
+                ('lfWeight', wintypes.LONG),
+                ('lfItalic', wintypes.BYTE),
+                ('lfUnderline', wintypes.BYTE),
+                ('lfStrikeOut', wintypes.BYTE),
+                ('lfCharSet', wintypes.BYTE),
+                ('lfOutPrecision', wintypes.BYTE),
+                ('lfClipPrecision', wintypes.BYTE),
+                ('lfQuality', wintypes.BYTE),
+                ('lfPitchAndFamily', wintypes.BYTE),
+                ('lfFaceName', wintypes.WCHAR * 32),
+            ]
+
+        user32 = ctypes.windll.user32
+        gdi32 = ctypes.windll.gdi32
+        hdc = user32.GetDC(None)
+        if not hdc:
+            return set()
+        found: set[str] = set()
+        cb_type = ctypes.WINFUNCTYPE(
+            ctypes.c_int,
+            ctypes.POINTER(_LogFontW),
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            wintypes.LPARAM,
+        )
+
+        def _enum_cb(lf, _tm, _ftype, _lparam):
+            face = lf.contents.lfFaceName
+            if face.startswith('@') and len(face) > 1:
+                found.add(face[1:].casefold())
+            return 1
+
+        query = _LogFontW()
+        query.lfCharSet = 1  # DEFAULT_CHARSET
+        cb = cb_type(_enum_cb)
+        try:
+            gdi32.EnumFontFamiliesExW(hdc, ctypes.byref(query), cb, 0, 0)
+        finally:
+            user32.ReleaseDC(None, hdc)
+        return found
+    except Exception:
+        return set()
+
+
 def system_font_inventory():
     """Scan installed system font families with script tags (cached across opens)."""
     global _CACHED_FONT_INVENTORY
@@ -84,11 +143,22 @@ def system_font_inventory():
         families = ['Microsoft YaHei', 'SimHei', 'SimSun', 'Yu Gothic UI', 'Meiryo', 'Arial', 'Segoe UI']
         zh_set.update(['Microsoft YaHei', 'SimHei', 'SimSun'])
         ja_set.update(['Yu Gothic UI', 'Meiryo'])
+    at_bases = {f[1:].casefold() for f in families if f.startswith('@') and len(f) > 1}
+    gdi_vertical = _windows_vertical_capable_fonts()
     rows = []
     for family in families:
+        base_cf = (family[1:] if family.startswith('@') else family).casefold()
+        is_cjk = family in zh_set or family in ja_set
+        vertical_capable = (
+            family.startswith('@')
+            or base_cf in gdi_vertical
+            or base_cf in at_bases
+            or (not gdi_vertical and not at_bases and is_cjk)
+        )
         rows.append({
             'family': family,
             'vertical_alias': family.startswith('@'),
+            'vertical_capable': vertical_capable,
             'zh': family in zh_set,
             'ja': family in ja_set,
         })
@@ -136,6 +206,8 @@ class FontWaterfallModel(QAbstractListModel):
                 tags.append('中')
             if row.get('ja'):
                 tags.append('日')
+            if row.get('vertical_capable'):
+                tags.append('竖排')
             return '·'.join(tags) if tags else '西文'
         return None
 
@@ -357,7 +429,8 @@ class FontPreviewWidget(QWidget):
         self.script_combo.addItem('支持日文', 'ja')
         self.only_favs = QCheckBox('★ 仅看收藏')
         self.only_favs.setObjectName('fontPreviewOnlyFavs')
-        self.include_vertical = QCheckBox('含 @ 竖排别名')
+        self.include_vertical = QCheckBox('仅看支持竖排')
+        self.include_vertical.setObjectName('fontPreviewOnlyVertical')
         self.count_label = QLabel('')
         row_filter.addWidget(self.search_edit, 1)
         row_filter.addWidget(self.script_combo)
@@ -492,10 +565,13 @@ class FontPreviewWidget(QWidget):
         query = self.search_edit.text().strip().casefold()
         script = self.script_combo.currentData()
         only_fav = self.only_favs.isChecked()
-        show_v = self.include_vertical.isChecked()
+        only_vertical = self.include_vertical.isChecked()
+        explicit_at = query.startswith('@')
         filtered = []
         for row in self._inventory:
-            if not show_v and row['vertical_alias']:
+            if row['vertical_alias'] and not explicit_at:
+                continue
+            if only_vertical and not row.get('vertical_capable'):
                 continue
             if script == 'zh' and not row['zh']:
                 continue

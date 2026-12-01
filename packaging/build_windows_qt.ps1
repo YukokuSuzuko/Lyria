@@ -1,6 +1,6 @@
 param(
     [string]$PythonExe = 'python',
-    [string]$OutputDirectory = '..\dist\Lyria_v0.3.4_Windows_x64_test',
+    [string]$OutputDirectory = '..\dist\Lyria_v0.6.4_Windows_x64_test',
     [switch]$RunFullDesktopTests
 )
 $ErrorActionPreference = 'Stop'
@@ -80,4 +80,4 @@ if (-not (Test-Path -LiteralPath $report) -or -not ((Get-Content -LiteralPath $r
 }
 Get-FileHash -Algorithm SHA256 -LiteralPath $app | Format-List
 Write-Output ('Candidate only: '+$app)
-Write-Output 'Startup screenshot is not frame, audio, IME, OCR or smoothness acceptance. Complete docs/DEVELOPMENT.md Windows checklist before delivery.'
+Write-Output 'Startup screenshot is not frame, audio, IME, OCR or smoothness acceptance. Complete README_QT.md Windows checklist before delivery.'

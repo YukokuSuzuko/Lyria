@@ -16,18 +16,14 @@
   ],
   "required_resources": [
     "resources/ffmpeg.exe",
-    "resources/tesseract/tesseract.exe",
-    "resources/tesseract/tessdata/eng.traineddata",
-    "resources/tesseract/tessdata/chi_sim.traineddata",
-    "resources/tesseract/tessdata/jpn.traineddata",
-    "resources/tesseract/tessdata/jpn_vert.traineddata",
-    "resources/models/ch_PP-OCRv4_det_infer.onnx",
-    "resources/models/ch_PP-OCRv4_rec_infer.onnx",
-    "resources/models/ch_ppocr_mobile_v2.0_cls_infer.onnx",
-    "resources/models/japan_PP-OCRv4_rec_infer.onnx",
-    "resources/models/PP-OCRv6_det_small.onnx",
-    "resources/models/PP-OCRv6_rec_medium.onnx",
-    "resources/fonts/NotoSansCJKjp-Regular.otf"
+    "resources/fonts/NotoSansCJKjp-Regular.otf",
+    "resources/libass/libass-9.dll",
+    "resources/libass/libass-manifest.json"
+  ],
+  "optional_downloadable_resources": [
+    "ppocr-v4",
+    "ppocr-v6",
+    "tesseract-ocr-win64"
   ],
   "copied_trees": [
     "resources",
@@ -39,13 +35,13 @@
     "licenses"
   ],
   "external_files": [
-    "docs/THIRD_PARTY.md",
-    "docs/DEVELOPMENT.md",
+    "THIRD_PARTY.md",
+    "README_QT.md",
     "docs/LOCAL_DIAGNOSTICS.md",
     "docs/PORTABLE_RUNTIME_AUDIT.md",
     "docs/RUNTIME_XZ_ADVISORY_20261104.md",
     "docs/PHASE3_CANDIDATE_GUIDE.md",
-    "packaging/requirements.local-alignment.txt",
+    "requirements.local-alignment.txt",
     "docs/LOCAL_ALIGNMENT.md",
     "docs/UVR_MODEL_ATTRIBUTION.md",
     "docs/PHASE5_LOCAL_MODELS_20261112.md",
@@ -161,6 +157,18 @@
     ],
     "qt_templates": [
       "_internal/PySide6/Qt6QuickTemplates2.dll"
+    ],
+    "qt_ffmpeg_codec": [
+      "_internal/PySide6/avcodec-61.dll"
+    ],
+    "qt_ffmpeg_format": [
+      "_internal/PySide6/avformat-61.dll"
+    ],
+    "qt_ffmpeg_util": [
+      "_internal/PySide6/avutil-59.dll"
+    ],
+    "opencv_ffmpeg_videoio": [
+      "_internal/cv2/opencv_videoio_ffmpeg*_64.dll"
     ]
   },
   "qml_modules": [
@@ -180,7 +188,9 @@
   ],
   "required_package_data": [
     "_internal/rapidocr/config.yaml",
-    "_internal/rapidocr/models/ppocr_keys_v1.txt"
+    "_internal/rapidocr/models/ppocr_keys_v1.txt",
+    "_internal/reading_bundle/manifest.json",
+    "_internal/reading_bundle/sudachidict_small/resources/system.dic"
   ],
   "unverified_release_gates": [
     "Windows packaged OCR/interaction/audio/GPU/DPI acceptance",
@@ -188,10 +198,12 @@
     "Authorized external binary and model provenance"
   ],
   "required_build_files": [
-    "packaging/LyriaQt.spec",
+    "LyriaQt.spec",
     "tools/pyinstaller_hooks/hook-PySide6.QtQml.py",
     "tools/pyinstaller_hooks/hook-PySide6.QtGui.py",
-    "tools/pyinstaller_hooks/lyria_qml_policy.py"
+    "tools/pyinstaller_hooks/lyria_qml_policy.py",
+    "tools/reading_bundle_build.py",
+    "tools/shared_runtime_bundle.py"
   ],
   "excluded_qt_qml_roots": [
     "QtCharts",

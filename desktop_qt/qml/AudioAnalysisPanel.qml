@@ -128,6 +128,7 @@ Item {
         palette.windowText: Theme.label; palette.text: Theme.label
         palette.highlight: Theme.lilacSoft; palette.highlightedText: Theme.lilacDark
         background: Rectangle { radius: 8; color: Theme.paper; border.color: Theme.line }
+        onClosed: if (panel.timelineView) panel.timelineView.forceActiveFocus()
         property bool fromPlot: true
         component DisplayItem: MenuItem { implicitHeight: 28 }
         DisplayItem {
@@ -163,16 +164,16 @@ Item {
                 spacing: 3
                 Label { text: "画面亮度  " + Math.round((panel.gainDb + 12) / 24 * 100) + "%"; color: Theme.label; font.pixelSize: 11 }
                 Slider {
-                    objectName: "spectrumGainSlider"; Accessible.name: "画面亮度"
+                    objectName: "spectrumGainSlider"; Accessible.name: "画面亮度"; focusPolicy: Qt.NoFocus
                     Layout.fillWidth: true; from: -12; to: 12; stepSize: 0.6; value: panel.gainDb
                     onMoved: panel.displaySettings({spectrumGain:value})
                 }
                 ChoiceBox {
-                    objectName: "spectrumWindowSelector"; Accessible.name: "分析窗长"
+                    objectName: "spectrumWindowSelector"; Accessible.name: "分析窗长"; focusPolicy: Qt.ClickFocus
                     Layout.fillWidth: true; implicitHeight: 27; model: panel.windowOptions; textRole: "label"
                     currentIndex: model.findIndex(option => option.value === panel.windowSamples)
                     displayText: currentIndex < 0 ? "清晰度 · " + panel.windowSamples : currentText
-                    onActivated: index => panel.displaySettings({spectrumWindow:model[index].value})
+                    onActivated: index => { panel.displaySettings({spectrumWindow:model[index].value}); if (panel.timelineView) panel.timelineView.forceActiveFocus() }
                 }
             }
         }

@@ -20,7 +20,7 @@ def test_real_controller_capsule_history_roundtrip(tmp_path):
         b._entry_mode='edit'; b.selected='m1'; b.stage='review'
         b._changed()
         before=b.document.project.to_dict()
-        d=CapsulePairingDialog(b);d.show();app.processEvents()
+        d=CapsulePairingDialog(b, auto_prepair=False);d.show();app.processEvents()
         assert d.change('source',ids=['m1'])
         grouped=d._draft.to_dict()
         gid=state(d._draft)['groups'][0]['id']

@@ -159,7 +159,7 @@ class PairingWorkbench(QDialog):
         except (ValueError,RuntimeError) as exc:self.status.setText(str(exc))
 
 
-def pairing_dialog(bridge, parent=None):
+def pairing_dialog(bridge, parent=None, *, auto_prepair=None):
     """Route OCR to its source/translation desk; preserve audio/edit workspace."""
     project = bridge.document.project
     from lyricsync.capsule_pairing import sources
@@ -172,4 +172,4 @@ def pairing_dialog(bridge, parent=None):
         from .ocr_source_pairing_dialog import OcrSourcePairingDialog
         return OcrSourcePairingDialog(bridge, parent)
     from .capsule_pairing_dialog import CapsulePairingDialog
-    return CapsulePairingDialog(bridge, parent)
+    return CapsulePairingDialog(bridge, parent, auto_prepair=auto_prepair)

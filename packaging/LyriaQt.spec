@@ -5,9 +5,12 @@ import struct
 import os
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules, collect_dynamic_libs, get_package_paths
 
-root = Path(SPECPATH).resolve().parent
+root = Path(SPECPATH).parent
 sys.path.insert(0, str(root))
-from tools.audit_portable_runtime import require_source_resources, collect_distribution_data, manifest, is_excluded_copied_file
+from tools.audit_portable_runtime import (
+    require_source_resources, collect_distribution_data, manifest,
+    is_excluded_copied_file, is_optional_ocr_payload,
+)
 from lyricsync import __version__, __display_version__, __edition__
 from packaging.version import Version
 from PyInstaller.utils.win32.versioninfo import (
@@ -30,7 +33,7 @@ windows_version = VSVersionInfo(
     ])]), VarFileInfo([VarStruct('Translation', [1033, 1200])])],
 )
 
-# Reject incomplete offline resources even when PyInstaller is invoked directly.
+# Reject missing base resources; offline OCR components are packaged separately.
 require_source_resources(root)
 if sys.platform != 'win32' or struct.calcsize('P') != 8 or sys.version_info[:2] != (3, 12):
     raise RuntimeError('The Qt portable candidate requires Windows x86_64 / Python 3.12.')
@@ -51,10 +54,10 @@ for _tree in ('resources', 'desktop_qt/qml', 'desktop_qt/assets'):
 # user-selected runtime/cache, never in the editor's bundled environment.
 datas += [(str(root / name), str(Path(name).parent))
           for name in manifest()['internal_files']]
-datas += [(str(root / 'packaging' / 'requirements.local-alignment.txt'), '.')]
+datas += [(str(root / 'requirements.local-alignment.txt'), '.')]
 datas += [(str(root / 'docs' / name), 'docs') for name in (
     'LOCAL_ALIGNMENT.md', 'UVR_MODEL_ATTRIBUTION.md', 'PHASE5_LOCAL_MODELS_20261112.md')]
-# Retain the packaged dictionary/config files. Exclude only duplicate ONNX models.
+# The OCR weights are optional. Keep the RapidOCR dictionary and configuration.
 datas += collect_data_files('rapidocr', excludes=['models/*.onnx'])
 datas += [(src,dest) for src,dest in collect_distribution_data(root) if 'onnxruntime' not in dest.lower()]
 datas += [(str(root/'lyricsync'/name),'lyricsync') for name in ('split_profiles.py','split_pins.py')]
@@ -66,8 +69,17 @@ if not av_libraries.is_dir() or not list(av_libraries.glob('*.dll')):
     raise RuntimeError('Missing PyAV wheel av.libs DLLs; portable decoding cannot rely on PATH.')
 datas += [(str(p), 'av.libs') for p in av_libraries.iterdir() if p.is_file()]
 hidden = collect_submodules('rapidocr') + collect_submodules('av') + ['pytesseract', 'av', 'regex',
+    'lyricsync.ass_styles', 'lyricsync.ass_document', 'lyricsync.libass_renderer',
+    'lyricsync.mcp_protocol', 'lyricsync.mcp_server',
+    'desktop_qt.ass_overlay', 'desktop_qt.fx_studio_helper', 'desktop_qt.mcp_bridge', 'desktop_qt.mcp_client_registrar', 'desktop_qt.mcp_dialog',
     'PySide6.QtCore', 'PySide6.QtGui', 'PySide6.QtQml', 'PySide6.QtQuick',
     'PySide6.QtQuickControls2', 'PySide6.QtSvg', 'PySide6.QtMultimedia', 'PySide6.QtWidgets']
+for _opt_mod, _opt_rel in (
+    ('lyricsync.ass_fx_presets', 'lyricsync/ass_fx_presets.py'),
+    ('lyricsync.svg_to_ass', 'lyricsync/svg_to_ass.py'),
+):
+    if (root / _opt_rel).is_file():
+        hidden.append(_opt_mod)
 from tools.reading_bundle_build import collect_reading_bundle
 reading_datas, reading_binaries = collect_reading_bundle(os.environ.get('LYRIA_READING_BUNDLE'))
 datas += reading_datas
@@ -95,11 +107,12 @@ a = Analysis([str(root / 'app_qt.py')], pathex=[str(root)],
               'PySide6.QtPdf', 'PySide6.QtPdfWidgets', 'PySide6.QtTest',
               'paddle', 'torch', 'transformers', 'librosa', 'nagisa', 'soynlp', 'pykakasi',
               'openvino', 'pytest', 'matplotlib', 'IPython', 'notebook'], noarchive=False)
-_base_python_dlls = {p.name.lower() for p in Path(sys.base_prefix).rglob('*.dll')}
-_tesseract_dlls = {p.name.lower() for p in (root / 'resources' / 'tesseract').glob('*.dll')} - _base_python_dlls
+# Also guard hook-collected data. Never remove a same-named libass/Qt/PyAV DLL
+# merely because the optional Tesseract tree happens to contain a copy.
+a.datas = [d for d in a.datas if not is_optional_ocr_payload(d[0])]
 def _is_redundant_binary(entry):
     dest_name = Path(entry[0]).name.lower()
-    if dest_name in _tesseract_dlls and '\\' not in entry[0] and '/' not in entry[0]:
+    if is_optional_ocr_payload(entry[0]):
         return True
     if dest_name == 'qpdf.dll' or dest_name.startswith(('qt6pdf', 'qt6test')) or dest_name == 'qmldbg_quick3dprofiler.dll':
         return True

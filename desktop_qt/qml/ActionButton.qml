@@ -51,7 +51,7 @@ Button {
         }
         border.width: control.stateOutline || (!control.checkable && control.visualFocus) ? 2 : (control.quiet && !control.hovered && !control.checked ? 0 : 1)
         border.color: borderMotion.value
-        MotionColor { id: borderMotion; motion: control.motion; targetValue: control.stateOutline || (!control.checkable && control.visualFocus) ? Theme.lilac : control.primary ? "transparent" : control.destructive ? "#E6C2CD" : control.emphasized ? "#CBB6EB" : control.hovered ? "#C4B5E4" : "#DFD8EC" }
+        MotionColor { id: borderMotion; motion: control.motion; targetValue: control.stateOutline ? Theme.lilac : (!control.checkable && control.visualFocus) ? (control.destructive ? "#D9758A" : Theme.lilac) : control.primary ? "transparent" : control.destructive ? "#E6C2CD" : control.emphasized ? "#CBB6EB" : control.hovered ? "#C4B5E4" : "#DFD8EC" }
     }
     Rectangle {
         objectName: control.objectName + "KeyboardFocus"
@@ -69,12 +69,12 @@ Button {
             readonly property real iconSpace: control.glyph.length ? control.glyphSize + (control.text.length ? spacing : 0) : 0
             readonly property real naturalWidth: buttonLabel.implicitWidth + iconSpace
             width: Math.min(parent.width, naturalWidth)
-            x: (parent.width - width) / 2
-            y: (parent.height - height) / 2
+            x: Math.round((parent.width - width) / 2)
+            y: Math.round((parent.height - height) / 2)
             Image {
                 visible: control.glyph.length > 0
                 width: visible ? control.glyphSize : 0; height: control.glyphSize
-                y: (parent.height - height) / 2
+                y: Math.round((parent.height - height) / 2)
                 source: control.glyph ? "../assets/icons/" + control.glyph + (control.primary ? "-white" : "") + ".svg" : ""
                 sourceSize.width: 24; sourceSize.height: 24
                 opacity: 1
@@ -85,7 +85,8 @@ Button {
                 width: Math.max(0, contents.width - contents.iconSpace)
                 elide: Text.ElideRight
                 visible: text.length > 0
-                y: (parent.height - height) / 2
+                y: Math.round((parent.height - height) / 2)
+                renderType: Math.abs(control.scale - 1.0) < 0.001 ? Text.NativeRendering : Text.QtRendering
                 font.family: Theme.fontFamily
                 font.pixelSize: control.compact ? 11 : 12
                 font.weight: control.primary || control.emphasized ? Font.DemiBold : Font.Medium

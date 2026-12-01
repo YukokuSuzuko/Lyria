@@ -44,7 +44,10 @@ def test_translation_never_default_and_main_needs_explicit_confirmation(app,tmp_
  d.text_source.setCurrentIndex(d.text_source.findData('main'))
  with pytest.raises(ValueError):d._source_rows()
  d.main_source_confirm.setChecked(True)
- assert d._source_rows()[0]['text']=='我的歌'
+ with pytest.raises(ValueError,match='译文'):d._source_rows()
+ d.document.project.mappings[0].text_role='source_original'
+ d.document.project.mappings[0].text_override='歌'
+ assert d._source_rows()[0]['text']=='歌'
  assert d._raw_options()['main_source_confirmed']
 
 def test_editor_font_fits_and_buttons_stay(app,tmp_path):

@@ -146,7 +146,7 @@ def validate_options(document, options):
         raise ValueError("NextFire 当前仅支持日语演唱原词。")
     if value["model_id"] == NEXTFIRE.id:
         from .japanese_readings import invalid_reading_rows
-        issues=invalid_reading_rows(readings if readings is not None else value['rows'])
+        issues=invalid_reading_rows(readings if readings is not None else value['rows'], include_optional=False)
         if issues:
             raise ValueError('以下读音需核对（已扫描全曲）：\n'+'\n'.join(f"第 {item['index']} 句：{item['message']}" for item in issues))
     if value.get('duration_seconds') is None:
