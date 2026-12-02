@@ -61,9 +61,13 @@ OCR 组件（PP-OCRv4 / PP-OCRv6 / Tesseract）及人声分离、歌词对齐、
 - **字幕导出与硬字幕压制**：支持导出 UTF-8（含 BOM）单语或双语 `.ass`、`.srt` 与 `.lrc` 文件，或一键压制带完整 ASS 特效的 MP4 / MKV 硬字幕视频，保留原始工程与导入素材不被覆盖。
 - **本地 MCP 接口与更新检查**：支持按需开启本地 MCP 服务供外部工具协助读取与校对工程；内置官方 Release 检查（仅在用户确认后下载，不自动静默安装）。
 
-| 校对主工作区 | OCR 与译文配对台 |
+| 校对主工作区（声波舞台与双语预览） | 全宽 ASS 特效工作台与 libass 预览 |
 | :---: | :---: |
-| ![校对主工作区](docs/images/review-workspace.png) | ![OCR 与译文配对台](docs/images/ocr-pairing.png) |
+| ![校对主工作区](docs/images/review-workspace.png) | ![全宽 ASS 特效工作台](docs/images/fx-studio.png) |
+
+| OCR 与译文配对台 | 双语导出与硬字幕视频压制 |
+| :---: | :---: |
+| ![OCR 与译文配对台](docs/images/ocr-pairing.png) | ![双语导出与硬字幕视频压制](docs/images/export-hardsub.png) |
 
 | 双栏字幕样式管理器 | 字体与样式实时预览 |
 | :---: | :---: |
@@ -92,7 +96,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 python -m pytest
 ```
 
-完整 Windows 打包需预先准备不随 Git 仓库提供的本地运行时（包括 FFmpeg、libass、Noto CJK 字体等）。精确输入见 [运行时清单](tools/portable_runtime_manifest.json) 与 [构建说明](docs/DEVELOPMENT.md)。示例截图沿用较早公开版本，实际界面以程序为准。
+完整 Windows 打包需预先准备不随 Git 仓库提供的本地运行时（包括 FFmpeg、libass、Noto CJK 字体等）。精确输入见 [运行时清单](tools/portable_runtime_manifest.json) 与 [构建说明](docs/DEVELOPMENT.md)。界面截图基于 v0.6.4 测试版演示工程实机截取。
 
 ## 目录结构
 
