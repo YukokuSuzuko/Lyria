@@ -503,7 +503,8 @@ def test_optional_payload_policy_keeps_required_multimedia_runtime():
     required = set(manifest["required_resources"])
     assert {"resources/ffmpeg.exe", "resources/fonts/NotoSansCJKjp-Regular.otf",
             "resources/libass/libass-9.dll"} <= required
-    assert {"pyav_codec", "qt_ffmpeg_codec", "opencv_ffmpeg_videoio"} <= manifest["native_artifacts"].keys()
+    assert {"pyav_codec", "qt_ffmpeg_codec", "opencv_extension"} <= manifest["native_artifacts"].keys()
+    assert "opencv_ffmpeg_videoio" not in manifest["native_artifacts"]
     assert audit.is_optional_ocr_payload(r"_internal\RapidOCR\models\duplicate.onnx")
     assert not audit.is_optional_ocr_payload("_internal/rapidocr/models/ppocr_keys_v1.txt")
     assert not any(s.startswith(("resources/models/", "resources/tesseract/")) for s in required)

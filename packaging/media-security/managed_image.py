@@ -21,7 +21,7 @@ def compile_image(source_args, output, icon=None, bundle=None):
     subprocess.run([*args, "/out:" + str(output), *map(str, source_args)], cwd=output.parent, check=True)
 
 
-def restore_identity(path, profile):
+def restore_identity(path, profile, build_identity=None):
     data = bytearray(path.read_bytes())
     pe = struct.unpack_from("<I", data, 0x3c)[0]
     require(data[pe:pe + 4] == b"PE\0\0", "Missing PE header")
@@ -40,7 +40,7 @@ def restore_identity(path, profile):
         entry = (end + 4) & ~3
         if name == b"#GUID":
             require(size == 16, "Unexpected module GUID table")
-            identity = LOCK["managed_builds"][profile]
+            identity = LOCK["managed_builds"][profile] if build_identity is None else build_identity
             struct.pack_into("<I", data, pe + 8, identity["coff_timestamp"])
             current = uuid.UUID(bytes_le=bytes(data[meta + offset:meta + offset + 16]))
             expected = uuid.UUID(bytes_le=bytes.fromhex(identity["module_guid_le"]))

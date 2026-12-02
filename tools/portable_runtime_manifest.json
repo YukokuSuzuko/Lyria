@@ -166,9 +166,6 @@
     ],
     "qt_ffmpeg_util": [
       "_internal/PySide6/avutil-59.dll"
-    ],
-    "opencv_ffmpeg_videoio": [
-      "_internal/cv2/opencv_videoio_ffmpeg*_64.dll"
     ]
   },
   "qml_modules": [

@@ -1,0 +1,4318 @@
+{
+  "package_edges": [
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-aom",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-cc-libs",
+      "version": "16.2.0-6",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-aom",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libwinpthread",
+      "version": "14.0.0.r569.g34eeafb7d-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-aom",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.4.5-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-aom",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-aom",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-git",
+      "version": "2.56.0.4-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-aom",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-nasm",
+      "version": "3.02-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-aom",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-perl",
+      "version": "5.44.0-3",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-aom",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-python",
+      "version": "3.14.9-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-brotli",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.4.4-3",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-brotli",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-bzip2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2023.09.28-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-cairo",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-cc-libs",
+      "version": "16.2.0-4",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-cairo",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-freetype",
+      "version": "2.14.3-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-cairo",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-fontconfig",
+      "version": "2.18.3-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-cairo",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-gettext-runtime",
+      "version": "1.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-cairo",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-glib2",
+      "version": "2.90.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-cairo",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libpng",
+      "version": "1.6.58-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-cairo",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-lzo2",
+      "version": "2.10-3",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-cairo",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-pixman",
+      "version": "0.46.4-3",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-cairo",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-zlib",
+      "version": "1.3.2-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-cairo",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-meson",
+      "version": "1.12.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-cairo",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-cairo",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-pkgconf",
+      "version": "1~3.0.7-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-cairo",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-python",
+      "version": "3.14.7-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-cairo",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-python-fonttools",
+      "version": "4.66.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-cairo",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gettext-tools",
+      "version": "1.0-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-dav1d",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-meson",
+      "version": "1.11.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-dav1d",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-nasm",
+      "version": "3.02-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-dav1d",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-xxhash",
+      "version": "0.8.3-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-expat",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.4.5-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-expat",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-aom",
+      "version": "3.15.3-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-bzip2",
+      "version": "1.0.8-4",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-dav1d",
+      "version": "1.5.4-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-fontconfig",
+      "version": "2.18.3-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-freetype",
+      "version": "2.15.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-frei0r-plugins",
+      "version": "3.7.1-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-fribidi",
+      "version": "1.0.18-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-gmp",
+      "version": "6.3.0-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-gnutls",
+      "version": "3.8.13-3",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-gsm",
+      "version": "1.0.24-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-harfbuzz",
+      "version": "15.1.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-lame",
+      "version": "4.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libass",
+      "version": "0.17.5-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libbluray",
+      "version": "1.5.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libcaca",
+      "version": "0.99.beta20-8",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libexif",
+      "version": "0.6.26-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libgme",
+      "version": "0.6.5-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libiconv",
+      "version": "1.19.1-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libjxl",
+      "version": "0.13.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libmodplug",
+      "version": "0.8.9.0-5",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libssh",
+      "version": "0.12.2-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libplacebo",
+      "version": "7.387.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-librsvg",
+      "version": "2.63.4-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libsoxr",
+      "version": "0.1.3-6",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libtheora",
+      "version": "1.2.0-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libva",
+      "version": "2.24.1-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libvorbis",
+      "version": "1.3.7-3",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libvpx",
+      "version": "1.17.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libwebp",
+      "version": "1.6.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libxml2",
+      "version": "2.15.4-3",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libvpl",
+      "version": "2.17.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-openal",
+      "version": "1.25.2-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-opencore-amr",
+      "version": "0.1.6-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-openjpeg2",
+      "version": "2.5.4-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-opus",
+      "version": "1.6.1-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-rav1e",
+      "version": "0.8.1-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-rtmpdump",
+      "version": "2.6-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-speex",
+      "version": "1.2.1-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-srt",
+      "version": "1.5.7-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-svt-av1",
+      "version": "4.3.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-liblc3",
+      "version": "1.1.3-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-vid.stab",
+      "version": "1.1.2-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-ggml",
+      "version": "1.0.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-whisper.cpp",
+      "version": "1~1.9.5.r334.g5922450fb-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libx264",
+      "version": "0.165.r3222.b35605a-3",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-x265",
+      "version": "4.3-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-xvidcore",
+      "version": "1.3.7-5",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-zimg",
+      "version": "3.0.6-3",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-zlib",
+      "version": "1.4-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-zvbi",
+      "version": "0.2.46-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2026.08.04-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-pkgconf",
+      "version": "1~3.0.10-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-dlfcn",
+      "version": "1.4.2-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-vulkan-headers",
+      "version": "1~1.4.363.0-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-amf-headers",
+      "version": "1.5.3-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ffnvcodec-headers",
+      "version": "13.0.19.0-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-nasm",
+      "version": "3.02-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-fontconfig",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-expat",
+      "version": "2.8.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-fontconfig",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-freetype",
+      "version": "2.14.3-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-fontconfig",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-meson",
+      "version": "1.11.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-fontconfig",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gperf",
+      "version": "3.3-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-freetype",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-cc-libs",
+      "version": "16.2.0-6",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-freetype",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-brotli",
+      "version": "1.2.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-freetype",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-bzip2",
+      "version": "1.0.8-4",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-freetype",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libpng",
+      "version": "1.6.59-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-freetype",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-zlib",
+      "version": "1.3.2-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-freetype",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-harfbuzz",
+      "version": "14.6.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-freetype",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-meson",
+      "version": "1.12.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-freetype",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-freetype",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-pkgconf",
+      "version": "1~3.0.8-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-fribidi",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-meson",
+      "version": "1.12.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-fribidi",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-fribidi",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-pkgconf",
+      "version": "1~3.0.10-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gdk-pixbuf2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-gettext-runtime",
+      "version": "1.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gdk-pixbuf2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-glib2",
+      "version": "2.90.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gdk-pixbuf2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libjpeg-turbo",
+      "version": "3.2.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gdk-pixbuf2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libpng",
+      "version": "1.6.59-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gdk-pixbuf2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libtiff",
+      "version": "4.7.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gdk-pixbuf2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-meson",
+      "version": "1.12.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gdk-pixbuf2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-pkgconf",
+      "version": "1~3.0.7-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gdk-pixbuf2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gobject-introspection",
+      "version": "1.86.0-4",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gdk-pixbuf2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gettext-tools",
+      "version": "1.0-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gdk-pixbuf2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gi-docgen",
+      "version": "2026.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gdk-pixbuf2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-python-docutils",
+      "version": "0.22.4-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gettext-runtime",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libiconv",
+      "version": "1.18-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gettext-runtime",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2023.09.28-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gettext-runtime",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ncurses",
+      "version": "6.6-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gettext-runtime",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-libiconv",
+      "version": "1.18-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ggml",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-cc-libs",
+      "version": "16.2.0-7",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ggml",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-openblas",
+      "version": "0.3.34-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ggml",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-opencl-icd",
+      "version": "2026.05.29-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ggml",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-python",
+      "version": "3.14.10-2",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ggml",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-vulkan-loader",
+      "version": "1~1.4.363.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ggml",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.5.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ggml",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ggml",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-opencl-headers",
+      "version": "2~2026.05.29-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ggml",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-shaderc",
+      "version": "2026.4-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ggml",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-vulkan-headers",
+      "version": "1~1.4.363.0-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-ggml",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-spirv-headers",
+      "version": "2~1.4.363.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-glib2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-gettext-runtime",
+      "version": "1.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-glib2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libffi",
+      "version": "3.8.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-glib2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-pcre2",
+      "version": "10.49-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-glib2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-python",
+      "version": "3.14.8-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-glib2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-python-packaging",
+      "version": "26.3-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-glib2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-zlib",
+      "version": "1.3.2-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-glib2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-meson",
+      "version": "1.12.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-glib2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gettext-tools",
+      "version": "1.0-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-glib2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gobject-introspection",
+      "version": "1.86.0-4",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-glib2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-pkgconf",
+      "version": "1~3.0.7-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-glib2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-python-setuptools",
+      "version": "84.0.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-glib2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-python-docutils",
+      "version": "0.22.4-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gmp",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2023.08.12-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gnutls",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-brotli",
+      "version": "1.2.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gnutls",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-gettext-runtime",
+      "version": "1.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gnutls",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-gmp",
+      "version": "6.3.0-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gnutls",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libidn2",
+      "version": "2.3.8-4",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gnutls",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libtasn1",
+      "version": "4.21.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gnutls",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libunistring",
+      "version": "1.4.2-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gnutls",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libwinpthread",
+      "version": "14.0.0.r150.g6b5798fd4-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gnutls",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-nettle",
+      "version": "4.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gnutls",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-p11-kit",
+      "version": "0.26.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gnutls",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-zlib",
+      "version": "1.3.2-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gnutls",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-zstd",
+      "version": "1.5.7-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gnutls",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gtk-doc",
+      "version": "1.34.0-3",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gnutls",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gettext-tools",
+      "version": "1.0-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gnutls",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2023.09.28-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-graphite2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.3.3-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-graphite2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-graphite2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-python",
+      "version": "3.14.5-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-gsm",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-pkgconf",
+      "version": "1~2.5.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-harfbuzz",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-cc-libs",
+      "version": "16.2.0-6",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-harfbuzz",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-freetype",
+      "version": "2.15.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-harfbuzz",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-glib2",
+      "version": "2.90.1-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-harfbuzz",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-graphite2",
+      "version": "1.3.15-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-harfbuzz",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libpng",
+      "version": "1.6.59-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-harfbuzz",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-zlib",
+      "version": "1.3.2-3",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-harfbuzz",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gobject-introspection",
+      "version": "1.86.0-4",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-harfbuzz",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-meson",
+      "version": "1.12.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-harfbuzz",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-pkgconf",
+      "version": "1~3.0.10-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-harfbuzz",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-python",
+      "version": "3.14.10-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-harfbuzz",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ragel",
+      "version": "6.10-3",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-harfbuzz",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cairo",
+      "version": "1.18.6-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-harfbuzz",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-chafa",
+      "version": "1.18.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-harfbuzz",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gtk-doc",
+      "version": "1.37.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-harfbuzz",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-icu",
+      "version": "78.3-4",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-highway",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.3.2-4",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-highway",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-jbigkit",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-libtool",
+      "version": "2.6.2-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-lame",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libiconv",
+      "version": "1.19-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-lame",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-mpg123",
+      "version": "1.33.7-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-lame",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ncurses",
+      "version": "6.6-4",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-lame",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2026.08.04-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-lame",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-nasm",
+      "version": "3.02-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-lcms2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libjpeg-turbo",
+      "version": "3.2.1-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-lcms2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libtiff",
+      "version": "4.7.2-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-lcms2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-meson",
+      "version": "1.12.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-lcms2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-lcms2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-pkgconf",
+      "version": "1~3.0.10-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-lerc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.3.4-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-lerc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libass",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-fribidi",
+      "version": "1.0.16-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libass",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-fontconfig",
+      "version": "2.18.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libass",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-freetype",
+      "version": "2.14.3-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libass",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libunibreak",
+      "version": "7.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libass",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libiconv",
+      "version": "1.19-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libass",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-harfbuzz",
+      "version": "14.2.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libass",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-meson",
+      "version": "1.11.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libass",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libass",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-nasm",
+      "version": "3.01-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libbluray",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libxml2",
+      "version": "2.15.3-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libbluray",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-freetype",
+      "version": "2.14.3-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libbluray",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-meson",
+      "version": "1.12.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libbluray",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-pkgconf",
+      "version": "1~3.0.5-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libcaca",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-fontconfig",
+      "version": "2.17.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libcaca",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-freetype",
+      "version": "2.14.1-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libcaca",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-zlib",
+      "version": "1.3.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libcaca",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cppunit",
+      "version": "1.15.1-3",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libcaca",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2023.09.28-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libcaca",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-python",
+      "version": "3.14.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libdatrie",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libiconv",
+      "version": "1.18-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libdatrie",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2023.09.28-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libdatrie",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-doxygen",
+      "version": "1.15.0-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libdeflate",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.4.2-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libdeflate",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libdovi",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-rust",
+      "version": "1.97.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libdovi",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cargo-c",
+      "version": "0.10.24-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libffi",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2023.09.28-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgcc",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libwinpthread",
+      "version": "14.0.0.r598.ge3d18511f-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgcc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gcc",
+      "version": "16.2.0-6",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgcc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gcc-ada",
+      "version": "16.2.0-6",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgcc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2026.08.04-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgcc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-binutils",
+      "version": "2.47-4",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgcc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-crt",
+      "version": "14.0.0.r598.ge3d18511f-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgcc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-headers",
+      "version": "14.0.0.r598.ge3d18511f-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgcc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gmp",
+      "version": "6.3.0-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgcc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-isl",
+      "version": "0.28-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgcc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-libiconv",
+      "version": "1.19.1-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgcc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-mpc",
+      "version": "1.4.1-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgcc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-mpfr",
+      "version": "4.2.2-3",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgcc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-python",
+      "version": "3.14.10-2",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgcc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-texinfo",
+      "version": "7.3-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgcc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-windows-default-manifest",
+      "version": "20260815-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgcc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-winpthreads",
+      "version": "14.0.0.r598.ge3d18511f-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgcc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-zlib",
+      "version": "1.4-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgcc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-zstd",
+      "version": "1.5.7-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgme",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-zlib",
+      "version": "1.3.2-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgme",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-pkgconf",
+      "version": "1~2.5.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgme",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.3.2-3",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgme",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgomp",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libwinpthread",
+      "version": "14.0.0.r598.ge3d18511f-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgomp",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gcc",
+      "version": "16.2.0-6",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgomp",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gcc-ada",
+      "version": "16.2.0-6",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgomp",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2026.08.04-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgomp",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-binutils",
+      "version": "2.47-4",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgomp",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-crt",
+      "version": "14.0.0.r598.ge3d18511f-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgomp",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-headers",
+      "version": "14.0.0.r598.ge3d18511f-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgomp",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gmp",
+      "version": "6.3.0-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgomp",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-isl",
+      "version": "0.28-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgomp",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-libiconv",
+      "version": "1.19.1-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgomp",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-mpc",
+      "version": "1.4.1-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgomp",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-mpfr",
+      "version": "4.2.2-3",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgomp",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-python",
+      "version": "3.14.10-2",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgomp",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-texinfo",
+      "version": "7.3-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgomp",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-windows-default-manifest",
+      "version": "20260815-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgomp",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-winpthreads",
+      "version": "14.0.0.r598.ge3d18511f-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgomp",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-zlib",
+      "version": "1.4-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libgomp",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-zstd",
+      "version": "1.5.7-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libiconv",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2026.08.04-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libiconv",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gettext-tools",
+      "version": "1.0-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libiconv",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gperf",
+      "version": "3.3-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libidn2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-gettext-runtime",
+      "version": "1.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libidn2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libiconv",
+      "version": "1.19.1-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libidn2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libunistring",
+      "version": "1.4.2-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libidn2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2026.08.04-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libidn2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gettext-tools",
+      "version": "1.0-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libjpeg-turbo",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-cc-libs",
+      "version": "16.2.0-6",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libjpeg-turbo",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.4.4-4",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libjpeg-turbo",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libjpeg-turbo",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-nasm",
+      "version": "3.02-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libjxl",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-brotli",
+      "version": "1.2.1-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libjxl",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-cc-libs",
+      "version": "16.2.0-6",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libjxl",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-giflib",
+      "version": "6.1.3-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libjxl",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-highway",
+      "version": "1.4.0-3",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libjxl",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-lcms2",
+      "version": "2.20-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libjxl",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libjpeg-turbo",
+      "version": "3.2.1-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libjxl",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libpng",
+      "version": "1.6.59-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libjxl",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libwinpthread",
+      "version": "14.0.0.r598.ge3d18511f-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libjxl",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-openexr",
+      "version": "3.5.3-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libjxl",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.4.5-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libjxl",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libjxl",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-asciidoc",
+      "version": "10.2.1-5",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libjxl",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gdk-pixbuf2",
+      "version": "2.44.8-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-liblc3",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-meson",
+      "version": "1.7.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-liblc3",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.12.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-liblc3",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-pkgconf",
+      "version": "1~2.3.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libmodplug",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2023.09.28-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libogg",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.0.3-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libogg",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libplacebo",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-lcms2",
+      "version": "2.19.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libplacebo",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libdovi",
+      "version": "3.4.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libplacebo",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-shaderc",
+      "version": "2026.4-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libplacebo",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-spirv-cross",
+      "version": "1~1.4.363.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libplacebo",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-meson",
+      "version": "1.12.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libplacebo",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-pkgconf",
+      "version": "1~3.0.10-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libplacebo",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-python-glad",
+      "version": "2.0.8-3",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libplacebo",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-python-jinja",
+      "version": "3.1.6-4",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libplacebo",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-fast_float",
+      "version": "8.3.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libplacebo",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-xxhash",
+      "version": "0.8.4-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libplacebo",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-vulkan-headers",
+      "version": "1~1.4.363.0-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libpng",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-zlib",
+      "version": "1.3.2-3",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libpng",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2026.08.04-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-librsvg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-cairo",
+      "version": "1.18.6-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-librsvg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-gdk-pixbuf2",
+      "version": "2.44.8-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-librsvg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libxml2",
+      "version": "2.15.4-3",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-librsvg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-pango",
+      "version": "1.58.2-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-librsvg",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cargo-c",
+      "version": "0.10.26-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-librsvg",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gi-docgen",
+      "version": "2026.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-librsvg",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gobject-introspection",
+      "version": "1.86.0-4",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-librsvg",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-meson",
+      "version": "1.12.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-librsvg",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-librsvg",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-python-docutils",
+      "version": "0.22.4-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-librsvg",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-rust",
+      "version": "1.99.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-librsvg",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-vala",
+      "version": "0.56.19-3",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libsoxr",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-pkgconf",
+      "version": "1~3.0.7-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libsoxr",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.4.4-3",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libsoxr",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libssh",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-openssl",
+      "version": "3.6.3-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libssh",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-zlib",
+      "version": "1.3.2-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libssh",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libwinpthread",
+      "version": "14.0.0.r220.gd999af622-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libssh",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.4.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libssh",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libstdc++",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libgcc",
+      "version": "16.2.0-6",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libstdc++",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libwinpthread",
+      "version": "14.0.0.r598.ge3d18511f-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libstdc++",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-tzdata",
+      "version": "2026f-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libstdc++",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gcc",
+      "version": "16.2.0-6",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libstdc++",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gcc-ada",
+      "version": "16.2.0-6",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libstdc++",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2026.08.04-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libstdc++",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-binutils",
+      "version": "2.47-4",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libstdc++",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-crt",
+      "version": "14.0.0.r598.ge3d18511f-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libstdc++",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-headers",
+      "version": "14.0.0.r598.ge3d18511f-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libstdc++",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gmp",
+      "version": "6.3.0-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libstdc++",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-isl",
+      "version": "0.28-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libstdc++",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-libiconv",
+      "version": "1.19.1-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libstdc++",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-mpc",
+      "version": "1.4.1-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libstdc++",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-mpfr",
+      "version": "4.2.2-3",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libstdc++",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-python",
+      "version": "3.14.10-2",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libstdc++",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-texinfo",
+      "version": "7.3-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libstdc++",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-windows-default-manifest",
+      "version": "20260815-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libstdc++",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-winpthreads",
+      "version": "14.0.0.r598.ge3d18511f-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libstdc++",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-zlib",
+      "version": "1.4-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libstdc++",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-zstd",
+      "version": "1.5.7-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libtasn1",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-cc-libs",
+      "version": "16.2.0-6",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libtasn1",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2026.08.04-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libtasn1",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gtk-doc",
+      "version": "1.37.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libtasn1",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-texinfo",
+      "version": "7.3-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libthai",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libdatrie",
+      "version": "0.2.14-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libthai",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2023.09.28-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libthai",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-doxygen",
+      "version": "1.15.0-3",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libtheora",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libpng",
+      "version": "1.6.59-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libtheora",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libogg",
+      "version": "1.3.6-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libtheora",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libvorbis",
+      "version": "1.3.7-3",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libtheora",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-doxygen",
+      "version": "1.18.0-5",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libtheora",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2026.08.04-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libtiff",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-cc-libs",
+      "version": "16.2.0-6",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libtiff",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-jbigkit",
+      "version": "2.1-6",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libtiff",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-lerc",
+      "version": "4.1.1-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libtiff",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libjpeg-turbo",
+      "version": "3.2.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libtiff",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libdeflate",
+      "version": "1.26-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libtiff",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libwebp",
+      "version": "1.6.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libtiff",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-xz",
+      "version": "5.8.4-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libtiff",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-zlib",
+      "version": "1.3.2-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libtiff",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-zstd",
+      "version": "1.5.7-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libtiff",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2026.08.04-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libtiff",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-python-sphinx",
+      "version": "9.1.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libunibreak",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2023.09.28-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libunistring",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libiconv",
+      "version": "1.19-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libunistring",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2023.09.28-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libva",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-meson",
+      "version": "1.11.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libva",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libvorbis",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libogg",
+      "version": "1.3.6-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libvorbis",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2023.09.28-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libvpl",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.3.4-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libvpl",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libvpx",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libwinpthread",
+      "version": "14.0.0.r353.g6df76fa52-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libvpx",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2026.08.04-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libvpx",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-nasm",
+      "version": "3.02-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libvpx",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-winpthreads",
+      "version": "14.0.0.r353.g6df76fa52-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libwebp",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-giflib",
+      "version": "5.2.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libwebp",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libjpeg-turbo",
+      "version": "3.1.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libwebp",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libpng",
+      "version": "1.6.50-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libwebp",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libtiff",
+      "version": "4.7.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libwebp",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.0.3-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libwebp",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libwinpthread",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2026.08.04-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libwinpthread",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-crt",
+      "version": "14.0.0.r598.ge3d18511f-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libwinpthread",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-headers",
+      "version": "14.0.0.r598.ge3d18511f-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libx264",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2023.09.28-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libx264",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ffmpeg",
+      "version": "9.0-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libx264",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-l-smash",
+      "version": "2.14.5-3",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libx264",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ffms2",
+      "version": "5.0-5",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libx264",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-nasm",
+      "version": "3.02-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libxml2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libiconv",
+      "version": "1.19-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libxml2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-zlib",
+      "version": "1.3.2-3",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libxml2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2026.08.04-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libxml2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-docbook-xsl",
+      "version": "1.79.2-9",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libxml2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-doxygen",
+      "version": "1.18.0-5",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libxml2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-libxslt",
+      "version": "1.1.45-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-libxml2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-python",
+      "version": "3.14.9-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-mpg123",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2023.09.28-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-mpg123",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-openal",
+      "version": "1.25.2-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-mpg123",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-portaudio",
+      "version": "1~19.7.0-7",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-mpg123",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-SDL2",
+      "version": "2.32.10-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-nettle",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-gmp",
+      "version": "6.3.0-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-nettle",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2023.09.28-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-openal",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libmysofa",
+      "version": "1.3.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-openal",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.3.4-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-openal",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-openal",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-fluidsynth",
+      "version": "2.5.5-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-openal",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-portaudio",
+      "version": "1~19.7.0-5",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-opencore-amr",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2022.01.16-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-openjpeg2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-lcms2",
+      "version": "2.17-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-openjpeg2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libtiff",
+      "version": "4.7.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-openjpeg2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libpng",
+      "version": "1.6.50-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-openjpeg2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-zlib",
+      "version": "1.3.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-openjpeg2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.1.1-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-openjpeg2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-openssl",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2026.08.04-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-opus",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-doxygen",
+      "version": "1.18.0-4",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-opus",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-meson",
+      "version": "1.12.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-opus",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-p11-kit",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libffi",
+      "version": "3.8.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-p11-kit",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libtasn1",
+      "version": "4.21.0-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-p11-kit",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-gettext-runtime",
+      "version": "1.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-p11-kit",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gtk-doc",
+      "version": "1.37.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-p11-kit",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gettext-tools",
+      "version": "1.0-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-p11-kit",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-meson",
+      "version": "1.12.1-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-p11-kit",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-pango",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-cairo",
+      "version": "1.18.4-4",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-pango",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-freetype",
+      "version": "2.14.3-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-pango",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-fontconfig",
+      "version": "2.18.3-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-pango",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-glib2",
+      "version": "2.88.3-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-pango",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-harfbuzz",
+      "version": "14.3.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-pango",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-fribidi",
+      "version": "1.0.16-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-pango",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libthai",
+      "version": "0.1.30-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-pango",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-meson",
+      "version": "1.11.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-pango",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-pkgconf",
+      "version": "1~3.0.5-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-pango",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gobject-introspection",
+      "version": "1.86.0-4",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-pango",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gi-docgen",
+      "version": "2026.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-pango",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-python-docutils",
+      "version": "0.22.4-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-pcre2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-bzip2",
+      "version": "1.0.8-4",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-pcre2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-wineditline",
+      "version": "2.208-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-pcre2",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-zlib",
+      "version": "1.4-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-pcre2",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2026.08.04-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-pixman",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-pkgconf",
+      "version": "1~2.5.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-pixman",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-libpng",
+      "version": "1.6.58-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-pixman",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-meson",
+      "version": "1.11.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-pixman",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-rav1e",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-rust",
+      "version": "1.87.0-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-rav1e",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cargo-c",
+      "version": "0.10.13-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-rav1e",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-llvm-tools",
+      "version": "20.1.7-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-rav1e",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-nasm",
+      "version": "2.16.03-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-rtmpdump",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-gmp",
+      "version": "6.3.0-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-rtmpdump",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-gnutls",
+      "version": "3.8.13-3",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-rtmpdump",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-nettle",
+      "version": "4.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-rtmpdump",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-zlib",
+      "version": "1.3.2-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-rtmpdump",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-pkgconf",
+      "version": "1~2.5.1-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-shaderc",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-cc-libs",
+      "version": "16.2.0-4",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-shaderc",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-glslang",
+      "version": "16.3.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-shaderc",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-spirv-tools",
+      "version": "3~1.4.363.0-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-shaderc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.4.4-3",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-shaderc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-shaderc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-python",
+      "version": "3.14.8-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-shaderc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-spirv-headers",
+      "version": "2~1.4.363.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-shaderc",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-asciidoctor",
+      "version": "2.0.26-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-speex",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libogg",
+      "version": "1.3.5-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-speex",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-speexdsp",
+      "version": "1.2.1-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-speex",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2022.01.16-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-spirv-cross",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-cc-libs",
+      "version": "16.2.0-4",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-spirv-cross",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.4.3-3",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-spirv-cross",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-spirv-cross",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-glslang",
+      "version": "16.3.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-spirv-cross",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-python",
+      "version": "3.14.7-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-spirv-cross",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-spirv-headers",
+      "version": "2~1.4.363.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-spirv-cross",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-spirv-tools",
+      "version": "3~1.4.363.0-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-srt",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libwinpthread",
+      "version": "14.0.0.r302.gd7f3c5201-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-srt",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-openssl",
+      "version": "3.6.4-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-srt",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.4.2-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-srt",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-srt",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-pkgconf",
+      "version": "1~3.0.5-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-svt-av1",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.4.5-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-svt-av1",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-svt-av1",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-nasm",
+      "version": "3.02-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-vid.stab",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.4.2-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-vulkan-loader",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.4.3-3",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-vulkan-loader",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-vulkan-loader",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-python",
+      "version": "3.14.7-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-vulkan-loader",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-vulkan-headers",
+      "version": "1~1.4.363.0-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-whisper.cpp",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-cc-libs",
+      "version": "16.2.0-7",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-whisper.cpp",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-ggml",
+      "version": "1.0.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-whisper.cpp",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-llama.cpp",
+      "version": "1~1.0.0-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-whisper.cpp",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.5.0-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-whisper.cpp",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-x265",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.4.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-x265",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-x265",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-nasm",
+      "version": "3.02-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-xvidcore",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2023.09.28-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-xvidcore",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-nasm",
+      "version": "2.16.03-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-xz",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-gettext-runtime",
+      "version": "1.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-xz",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2026.08.04-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-xz",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gettext-tools",
+      "version": "1.0-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-xz",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-doxygen",
+      "version": "1.18.0-3",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-zimg",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libwinpthread",
+      "version": "14.0.0.r37.g2bfe61fba-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-zimg",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2023.09.28-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-zlib",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.4.5-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-zlib",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-zlib",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-bzip2",
+      "version": "1.0.8-4",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-zstd",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.3.2-2",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-zstd",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-zvbi",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-gettext-runtime",
+      "version": "1.0-1",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-zvbi",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libiconv",
+      "version": "1.19-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-zvbi",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libpng",
+      "version": "1.6.59-2",
+      "architecture": "any",
+      "coverage": "same-shipped-package"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-zvbi",
+      "relationship": "depend",
+      "package": "mingw-w64-ucrt-x86_64-libwinpthread",
+      "version": "14.0.0.r536.g7ce22f663-1",
+      "architecture": "any",
+      "coverage": "historical-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-zvbi",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-autotools",
+      "version": "2026.08.04-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    },
+    {
+      "consumer": "mingw-w64-ucrt-x86_64-zvbi",
+      "relationship": "makedepend",
+      "package": "mingw-w64-ucrt-x86_64-gettext-tools",
+      "version": "1.0-1",
+      "architecture": "any",
+      "coverage": "same-final-build-input"
+    }
+  ],
+  "focused_source_inputs": [
+    {
+      "file": "mingw-w64-fast_float-8.3.2-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-fast_float-8.3.2-1.src.tar.zst",
+      "bytes": 154875,
+      "sha256": "76b6ab85fdf2891c0f6f30edf294a87504b79e719dca5cbd115ea3ac960bc15e",
+      "signature": {
+        "file": "mingw-w64-fast_float-8.3.2-1.src.tar.zst.sig",
+        "bytes": 566,
+        "sha256": "5cc984fa6ea2ea7e38c6ef5760dd434e15490fa0ebdb0b791af40bffc05bd23c"
+      }
+    },
+    {
+      "file": "mingw-w64-glslang-16.3.0-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-glslang-16.3.0-1.src.tar.zst",
+      "bytes": 4159334,
+      "sha256": "948faf9909ad6ff3772077cd97546323415c4bd1164c7775e208bc8645780187",
+      "signature": {
+        "file": "mingw-w64-glslang-16.3.0-1.src.tar.zst.sig",
+        "bytes": 566,
+        "sha256": "0563dc9943b4468b2c564bb96296359fb34e58dba64e5f2fca6f21aa76be5859"
+      }
+    },
+    {
+      "file": "mingw-w64-l-smash-2.14.5-3.src.tar.gz",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-l-smash-2.14.5-3.src.tar.gz",
+      "bytes": 467002,
+      "sha256": "e863c7577113f6bc7f10dad4cf66075b871af2eba1275bae42b5bc533bfff552",
+      "signature": {
+        "file": "mingw-w64-l-smash-2.14.5-3.src.tar.gz.sig",
+        "bytes": 566,
+        "sha256": "64808edff6284b235a19ece9d18da85240c641deecdaa86e668489be837996f1"
+      }
+    },
+    {
+      "file": "mingw-w64-libogg-1.3.5-1.src.tar.gz",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-libogg-1.3.5-1.src.tar.gz",
+      "bytes": 595674,
+      "sha256": "a2ae5917e5c12a9e4aa78d1d082daa39fec07abfb070542aef46c19f75cfb216",
+      "signature": {
+        "file": "mingw-w64-libogg-1.3.5-1.src.tar.gz.sig",
+        "bytes": 566,
+        "sha256": "5ce01c30cd232f3213031799f29ab2c580768b2b89c36b10c3c4dd23d61709ea"
+      }
+    },
+    {
+      "file": "mingw-w64-opencl-headers-2~2026.05.29-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-opencl-headers-2~2026.05.29-1.src.tar.zst",
+      "bytes": 89920,
+      "sha256": "428ff54ce217a2f7c62f0ca5c0aaecf4b8e9350092612741e9f1f182037267ce",
+      "signature": {
+        "file": "mingw-w64-opencl-headers-2~2026.05.29-1.src.tar.zst.sig",
+        "bytes": 566,
+        "sha256": "cf4d44c32800108e18cdfd582d5926682e25f77d5563147d974834e208cd6c39"
+      }
+    },
+    {
+      "file": "mingw-w64-python-glad-2.0.8-3.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-python-glad-2.0.8-3.src.tar.zst",
+      "bytes": 645403,
+      "sha256": "98be4ed02dca83b0fec6e80db14441a37bdbfb0d47895f596cc841fffe7e567f",
+      "signature": {
+        "file": "mingw-w64-python-glad-2.0.8-3.src.tar.zst.sig",
+        "bytes": 565,
+        "sha256": "b623cc80491997dd632b2e7809ba032d83be8a8557f59f93136fd54ee8e6c33d"
+      }
+    },
+    {
+      "file": "mingw-w64-speexdsp-1.2.1-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-speexdsp-1.2.1-1.src.tar.zst",
+      "bytes": 894344,
+      "sha256": "531e408681405536ae21845ae3f74df21e1044b8f2e99a5d5f719eccc24879e8",
+      "signature": {
+        "file": "mingw-w64-speexdsp-1.2.1-1.src.tar.zst.sig",
+        "bytes": 566,
+        "sha256": "c2434d61efb809e24d23166b82de525f68ae4258715c074b0600ddb3433264be"
+      }
+    },
+    {
+      "file": "mingw-w64-spirv-headers-2~1.4.363.0-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-spirv-headers-2~1.4.363.0-1.src.tar.zst",
+      "bytes": 592468,
+      "sha256": "261200e7faf30b0cdfd8a6987543c3ab62710e8eb29d727313518d3e7c363f07",
+      "signature": {
+        "file": "mingw-w64-spirv-headers-2~1.4.363.0-1.src.tar.zst.sig",
+        "bytes": 566,
+        "sha256": "d681eb6513c95426f7ef3272de3bae565ea1cd1cf9758c9bdd18e26eff68fbe4"
+      }
+    },
+    {
+      "file": "mingw-w64-xxhash-0.8.3-2.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-xxhash-0.8.3-2.src.tar.zst",
+      "bytes": 1056194,
+      "sha256": "ffb2ce34d6d7229b6f0cbab9bfb1b1824c6d9b4db44561b580d55e62bec23b54",
+      "signature": {
+        "file": "mingw-w64-xxhash-0.8.3-2.src.tar.zst.sig",
+        "bytes": 566,
+        "sha256": "0d2a257cf75b31de2a822db62e8c2d99e5c9a5cf4c91f710f40f7a784130699e"
+      }
+    },
+    {
+      "file": "mingw-w64-xxhash-0.8.4-1.src.tar.zst",
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-xxhash-0.8.4-1.src.tar.zst",
+      "bytes": 1076696,
+      "sha256": "a5dee4a8182393215c25b8d8458c4592a5e69e21e774d5dfee09617a6ff1c0cc",
+      "signature": {
+        "file": "mingw-w64-xxhash-0.8.4-1.src.tar.zst.sig",
+        "bytes": 566,
+        "sha256": "af09f12d67fd53675fb19ca70f75eba9fe70221737783ad4821d5e322de1db1f"
+      }
+    }
+  ],
+  "package_source_map": [
+    {
+      "name": "mingw-w64-ucrt-x86_64-fast_float",
+      "version": "8.3.2-1",
+      "pkgbase": "mingw-w64-fast_float",
+      "source": "mingw-w64-fast_float-8.3.2-1.src.tar.zst",
+      "build_recipe_sha256": "99afc5f80f0f51f5b43196d546ed2db29a6d433f8b31947766927e22770a2927",
+      "binary": "mingw-w64-ucrt-x86_64-fast_float-8.3.2-1-any.pkg.tar.zst"
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-glslang",
+      "version": "16.3.0-1",
+      "pkgbase": "mingw-w64-glslang",
+      "source": "mingw-w64-glslang-16.3.0-1.src.tar.zst",
+      "build_recipe_sha256": "8765077c9169f3087692854aaabe501c88940931acb52997d61dff0ab7d64070",
+      "binary": "mingw-w64-ucrt-x86_64-glslang-16.3.0-1-any.pkg.tar.zst"
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-l-smash",
+      "version": "2.14.5-3",
+      "pkgbase": "mingw-w64-l-smash",
+      "source": "mingw-w64-l-smash-2.14.5-3.src.tar.gz",
+      "build_recipe_sha256": "6dc84cd646a904a02b3d6e60cc5703d97d0eabd8e10463e2e778eda0ed56c80e",
+      "binary": "mingw-w64-ucrt-x86_64-l-smash-2.14.5-3-any.pkg.tar.zst"
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libogg",
+      "version": "1.3.5-1",
+      "pkgbase": "mingw-w64-libogg",
+      "source": "mingw-w64-libogg-1.3.5-1.src.tar.gz",
+      "build_recipe_sha256": "4eaca389faa067cc81bf81100dd122f984c92e0d77f30e4eaa531160096b6325",
+      "binary": "mingw-w64-ucrt-x86_64-libogg-1.3.5-1-any.pkg.tar.zst"
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-opencl-headers",
+      "version": "2~2026.05.29-1",
+      "pkgbase": "mingw-w64-opencl-headers",
+      "source": "mingw-w64-opencl-headers-2~2026.05.29-1.src.tar.zst",
+      "build_recipe_sha256": "56b52d94bc5b3399d6d30d51e43ff9de7887667349f50de0f9621c418372749b",
+      "binary": "mingw-w64-ucrt-x86_64-opencl-headers-2~2026.05.29-1-any.pkg.tar.zst"
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-python-glad",
+      "version": "2.0.8-3",
+      "pkgbase": "mingw-w64-python-glad",
+      "source": "mingw-w64-python-glad-2.0.8-3.src.tar.zst",
+      "build_recipe_sha256": "0ec4257f45282c5b5a955155a1259526e062e50200c671d209ff79675db2ff35",
+      "binary": "mingw-w64-ucrt-x86_64-python-glad-2.0.8-3-any.pkg.tar.zst"
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-speexdsp",
+      "version": "1.2.1-1",
+      "pkgbase": "mingw-w64-speexdsp",
+      "source": "mingw-w64-speexdsp-1.2.1-1.src.tar.zst",
+      "build_recipe_sha256": "9a0a982cafa86a5db33409b3f387b8239f45f93ee57e02e531938c6d88b49e3b",
+      "binary": "mingw-w64-ucrt-x86_64-speexdsp-1.2.1-1-any.pkg.tar.zst"
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-spirv-headers",
+      "version": "2~1.4.363.0-1",
+      "pkgbase": "mingw-w64-spirv-headers",
+      "source": "mingw-w64-spirv-headers-2~1.4.363.0-1.src.tar.zst",
+      "build_recipe_sha256": "862b3692cef481ccb047c2d6ea34ce52c6889c54b93578448492d3606944c2bf",
+      "binary": "mingw-w64-ucrt-x86_64-spirv-headers-2~1.4.363.0-1-any.pkg.tar.zst"
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-xxhash",
+      "version": "0.8.4-1",
+      "pkgbase": "mingw-w64-xxhash",
+      "source": "mingw-w64-xxhash-0.8.4-1.src.tar.zst",
+      "build_recipe_sha256": "1bd645d6e77b822351daea3c0bf24b19b71835559f6e9539ef7f1dba748abb4c",
+      "binary": "mingw-w64-ucrt-x86_64-xxhash-0.8.4-1-any.pkg.tar.zst"
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-xxhash",
+      "version": "0.8.3-2",
+      "pkgbase": "mingw-w64-xxhash",
+      "source": "mingw-w64-xxhash-0.8.3-2.src.tar.zst",
+      "build_recipe_sha256": "07b16616eee140339e68df567190cdec4ab01aba5606c92db3ffc40a780167de",
+      "binary": "mingw-w64-ucrt-x86_64-xxhash-0.8.3-2-any.pkg.tar.zst"
+    }
+  ]
+}

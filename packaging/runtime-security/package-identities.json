@@ -1,0 +1,14 @@
+{
+  "manifest": "d81d9890bdaa755f27fe4af6030638e49c88ccefdba90c2f839b525fd1632633",
+  "file_count": 28534,
+  "artifacts": {
+    "Lyria-v0.6.4-Portable-Windows-x64.zip": {
+      "bytes": 640981553,
+      "sha256": "7ec41e39dc314a1978241ee5a548a08ad604e0a52d6d4d60ec2cf980880ad64b"
+    },
+    "Lyria-v0.6.4-Beta-Setup-x64.exe": {
+      "bytes": 641047153,
+      "sha256": "a9a0989fb13ee12b6cc8bb073cb70913e0b5ce2a888eb8ffa926eb08e20021b5"
+    }
+  }
+}

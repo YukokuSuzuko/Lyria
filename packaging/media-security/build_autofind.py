@@ -41,8 +41,9 @@ def record(kind, key, value):
     return "\t".join((kind, key, str(value[0]), value[1]))
 
 
-def build_bundle(payload, baselines, public, output):
-    lock = LOCK["target"]
+def build_bundle(payload, baselines, public, output, settings=None):
+    settings = LOCK if settings is None else settings
+    lock = settings["target"]
     with zipfile.ZipFile(payload) as archive:
         target, raw = manifest(archive, "0.6.4", lock["manifest"])
         require(target[APPLICATION][1] == LOCK["baseline"]["application"], "Target application")
@@ -72,7 +73,7 @@ def build_bundle(payload, baselines, public, output):
                 rows.append(record("P", normalized(key, "0.3.4"), (len(data), digest(data))))
         rows.extend("Z\t" + h for h in sorted(needed))
         by_hash = {h: key for key, (_, h) in target.items()}
-        stamps = LOCK["zip_writer"]["autofind_timestamps"]
+        stamps = settings["zip_writer"]["autofind_timestamps"]
         def stamp(index):
             return next(value for start, value in reversed(stamps) if index >= start)
         with zipfile.ZipFile(output, "x") as packed:
@@ -80,7 +81,8 @@ def build_bundle(payload, baselines, public, output):
             for index, h in enumerate(sorted(needed), 1):
                 data = check_bytes(archive.read(by_hash[h]), h, by_hash[h])
                 write_member(packed, "data/" + h, data, stamp(index), 9)
-    check_file(output, lock["bundle"])
+    if "bundle" in lock:
+        check_file(output, lock["bundle"])
 
 
 def main():

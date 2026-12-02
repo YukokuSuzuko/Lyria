@@ -1,0 +1,1 @@
+FFmpeg 9.0.2-4, Windows x64, MSYS2 UCRT64. The FFmpeg executable and its shared libraries are distributed with their respective licenses. See licenses/media-runtime. Source package and recipe: https://repo.msys2.org/mingw/sources/mingw-w64-ffmpeg-9.0.2-4.src.tar.zst

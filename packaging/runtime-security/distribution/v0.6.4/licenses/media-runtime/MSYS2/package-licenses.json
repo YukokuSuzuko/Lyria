@@ -1,0 +1,275 @@
+{
+  "mingw-w64-ucrt-x86_64-aom": [
+    "spdx:BSD-2-Clause"
+  ],
+  "mingw-w64-ucrt-x86_64-brotli": [
+    "spdx:MIT"
+  ],
+  "mingw-w64-ucrt-x86_64-bzip2": [
+    "custom"
+  ],
+  "mingw-w64-ucrt-x86_64-cairo": [
+    "spdx:LGPL-2.1-or-later OR MPL-1.1"
+  ],
+  "mingw-w64-ucrt-x86_64-dav1d": [
+    "spdx:BSD-2-Clause"
+  ],
+  "mingw-w64-ucrt-x86_64-expat": [
+    "spdx:MIT"
+  ],
+  "mingw-w64-ucrt-x86_64-ffmpeg": [
+    "spdx:GPL-3.0-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-fontconfig": [
+    "custom"
+  ],
+  "mingw-w64-ucrt-x86_64-freetype": [
+    "spdx:GPL-2.0-or-later OR FTL"
+  ],
+  "mingw-w64-ucrt-x86_64-fribidi": [
+    "spdx:LGPL-2.1-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-gdk-pixbuf2": [
+    "spdx:LGPL-2.1-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-gettext-runtime": [
+    "spdx:GPL-3.0-or-later AND LGPL-2.1-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-ggml": [
+    "spdx:MIT"
+  ],
+  "mingw-w64-ucrt-x86_64-glib2": [
+    "spdx:LGPL-2.1-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-gmp": [
+    "LGPL3",
+    "GPL"
+  ],
+  "mingw-w64-ucrt-x86_64-gnutls": [
+    "spdx:GPL-3.0-or-later",
+    "spdx:LGPL-2.1-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-graphite2": [
+    "spdx:LGPL-2.1-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-gsm": [
+    "custom"
+  ],
+  "mingw-w64-ucrt-x86_64-harfbuzz": [
+    "spdx:MIT"
+  ],
+  "mingw-w64-ucrt-x86_64-highway": [
+    "spdx:Apache-2.0"
+  ],
+  "mingw-w64-ucrt-x86_64-jbigkit": [
+    "spdx:GPL-2.0"
+  ],
+  "mingw-w64-ucrt-x86_64-lame": [
+    "LGPL"
+  ],
+  "mingw-w64-ucrt-x86_64-lcms2": [
+    "spdx:MIT AND GPL-3.0-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-lerc": [
+    "spdx:Apache-2.0"
+  ],
+  "mingw-w64-ucrt-x86_64-libass": [
+    "spdx:ISC"
+  ],
+  "mingw-w64-ucrt-x86_64-libbluray": [
+    "spdx:LGPL-2.1-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-libcaca": [
+    "LGPL"
+  ],
+  "mingw-w64-ucrt-x86_64-libdatrie": [
+    "LGPL"
+  ],
+  "mingw-w64-ucrt-x86_64-libdeflate": [
+    "spdx:MIT"
+  ],
+  "mingw-w64-ucrt-x86_64-libdovi": [
+    "spdx:MIT"
+  ],
+  "mingw-w64-ucrt-x86_64-libffi": [
+    "spdx:MIT"
+  ],
+  "mingw-w64-ucrt-x86_64-libgcc": [
+    "spdx:GPL-3.0-or-later WITH GCC-exception-3.1 AND GFDL-1.3-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-libgme": [
+    "LGPL"
+  ],
+  "mingw-w64-ucrt-x86_64-libgomp": [
+    "spdx:GPL-3.0-or-later WITH GCC-exception-3.1 AND GFDL-1.3-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-libiconv": [
+    "spdx:LGPL-2.1-or-later",
+    "documentation:spdx:GPL-3.0-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-libidn2": [
+    "spdx:GPL-2.0-or-later",
+    "spdx:LGPL-3.0-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-libjpeg-turbo": [
+    "custom:BSD-like"
+  ],
+  "mingw-w64-ucrt-x86_64-libjxl": [
+    "spdx:BSD-3-Clause"
+  ],
+  "mingw-w64-ucrt-x86_64-liblc3": [
+    "spdx:Apache-2.0"
+  ],
+  "mingw-w64-ucrt-x86_64-libmodplug": [
+    "PublicDomain"
+  ],
+  "mingw-w64-ucrt-x86_64-libogg": [
+    "spdx:BSD-3-Clause"
+  ],
+  "mingw-w64-ucrt-x86_64-libplacebo": [
+    "LGPL2.1"
+  ],
+  "mingw-w64-ucrt-x86_64-libpng": [
+    "custom"
+  ],
+  "mingw-w64-ucrt-x86_64-librsvg": [
+    "spdx:LGPL-2.1-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-libsoxr": [
+    "spdx:LGPL-2.1-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-libssh": [
+    "spdx:LGPL-2.1-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-libstdc++": [
+    "spdx:GPL-3.0-or-later WITH GCC-exception-3.1 AND GFDL-1.3-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-libtasn1": [
+    "spdx:GPL-3.0-or-later AND LGPL-2.1-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-libthai": [
+    "spdx:LGPL-2.1-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-libtheora": [
+    "spdx:BSD-3-Clause"
+  ],
+  "mingw-w64-ucrt-x86_64-libtiff": [
+    "spdx:MIT"
+  ],
+  "mingw-w64-ucrt-x86_64-libunibreak": [
+    "spdx:Zlib"
+  ],
+  "mingw-w64-ucrt-x86_64-libunistring": [
+    "spdx:LGPL-3.0-or-later OR GPL-3.0-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-libva": [
+    "spdx:MIT"
+  ],
+  "mingw-w64-ucrt-x86_64-libvorbis": [
+    "custom"
+  ],
+  "mingw-w64-ucrt-x86_64-libvpl": [
+    "spdx:MIT"
+  ],
+  "mingw-w64-ucrt-x86_64-libvpx": [
+    "spdx:BSD-3-Clause"
+  ],
+  "mingw-w64-ucrt-x86_64-libwebp": [
+    "spdx:BSD-3-Clause"
+  ],
+  "mingw-w64-ucrt-x86_64-libwinpthread": [
+    "spdx:MIT AND BSD-3-Clause"
+  ],
+  "mingw-w64-ucrt-x86_64-libx264": [
+    "custom"
+  ],
+  "mingw-w64-ucrt-x86_64-libxml2": [
+    "spdx:MIT"
+  ],
+  "mingw-w64-ucrt-x86_64-mpg123": [
+    "spdx:LGPL-2.1-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-nettle": [
+    "spdx:GPL-2.0-or-later",
+    "spdx:LGPL-3.0-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-openal": [
+    "spdx:GPL-2.0-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-opencore-amr": [
+    "Apache"
+  ],
+  "mingw-w64-ucrt-x86_64-openjpeg2": [
+    "spdx:BSD-2-Clause"
+  ],
+  "mingw-w64-ucrt-x86_64-openssl": [
+    "spdx:Apache-2.0"
+  ],
+  "mingw-w64-ucrt-x86_64-opus": [
+    "spdx:BSD-3-Clause"
+  ],
+  "mingw-w64-ucrt-x86_64-p11-kit": [
+    "spdx:BSD-3-Clause"
+  ],
+  "mingw-w64-ucrt-x86_64-pango": [
+    "spdx:LGPL-2.1"
+  ],
+  "mingw-w64-ucrt-x86_64-pcre2": [
+    "spdx:BSD-3-Clause"
+  ],
+  "mingw-w64-ucrt-x86_64-pixman": [
+    "spdx:MIT"
+  ],
+  "mingw-w64-ucrt-x86_64-rav1e": [
+    "spdx:BSD-2-Clause"
+  ],
+  "mingw-w64-ucrt-x86_64-rtmpdump": [
+    "spdx:GPL-2.0-or-later",
+    "spdx:LGPL-2.1-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-shaderc": [
+    "spdx:Apache-2.0"
+  ],
+  "mingw-w64-ucrt-x86_64-speex": [
+    "BSD"
+  ],
+  "mingw-w64-ucrt-x86_64-spirv-cross": [
+    "spdx:Apache-2.0"
+  ],
+  "mingw-w64-ucrt-x86_64-srt": [
+    "spdx:MPL-2.0"
+  ],
+  "mingw-w64-ucrt-x86_64-svt-av1": [
+    "spdx:BSD-3-Clause-Clear"
+  ],
+  "mingw-w64-ucrt-x86_64-vid.stab": [
+    "spdx:GPL-2.0-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-vulkan-loader": [
+    "spdx:Apache-2.0"
+  ],
+  "mingw-w64-ucrt-x86_64-whisper.cpp": [
+    "spdx:MIT"
+  ],
+  "mingw-w64-ucrt-x86_64-x265": [
+    "GPL"
+  ],
+  "mingw-w64-ucrt-x86_64-xvidcore": [
+    "GPL"
+  ],
+  "mingw-w64-ucrt-x86_64-xz": [
+    "spdx:0BSD AND LGPL-2.1-or-later AND GPL-2.0-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-zimg": [
+    "spdx:WTFPL"
+  ],
+  "mingw-w64-ucrt-x86_64-zlib": [
+    "spdx:Zlib"
+  ],
+  "mingw-w64-ucrt-x86_64-zstd": [
+    "spdx:BSD-3-Clause OR GPL-2.0-or-later"
+  ],
+  "mingw-w64-ucrt-x86_64-zvbi": [
+    "spdx:GPL-2.0-or-later AND BSD-2-Clause AND LGPL-2.1-or-later AND MIT"
+  ]
+}

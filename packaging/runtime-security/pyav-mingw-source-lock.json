@@ -1,0 +1,194 @@
+{
+  "provenance": "Windows x86_64 PyAV-Org official workflow and delvewheel 1.13.0. The expected name digest includes dependency digests and the entire stripped MSYS2 library. The five recorded 128-bit digests identify all distributed toolchain DLLs.",
+  "packages": {
+    "mingw-w64-x86_64-libwinpthread-14.0.0.r92.g818fa6510-1-any.pkg.tar.zst": {
+      "package_file": "mingw-w64-x86_64-libwinpthread-14.0.0.r92.g818fa6510-1-any.pkg.tar.zst",
+      "package_url": "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libwinpthread-14.0.0.r92.g818fa6510-1-any.pkg.tar.zst",
+      "package_sha256": "c426ba9ef8870b4342d5c0843efa7a9b360361994c7556f3d18f23fd30734194",
+      "source": {
+        "file": "mingw-w64-winpthreads-14.0.0.r92.g818fa6510-1.src.tar.zst",
+        "bytes": 51672584,
+        "url": "https://repo.msys2.org/mingw/sources/mingw-w64-winpthreads-14.0.0.r92.g818fa6510-1.src.tar.zst",
+        "sha256": "735596688e3a141240488a0146fa10ce93c7c60469c583efebc18329921c42fe",
+        "signature": {
+          "file": "mingw-w64-winpthreads-14.0.0.r92.g818fa6510-1.src.tar.zst.sig",
+          "sha256": "b1e629d44f0c4089825b120d9ae820992527b9805cff7e4b6c42d8735115f5bb",
+          "bytes": 566
+        }
+      },
+      "recipe_sha256": "4e4ca85729312e5731f27ce73a06c1406a1308eefe29653a6589b59138a7438b",
+      "binary_signature_sha256": "d84c17eb94c75e0a25042c3dc0ed7cee09124cb28cadc3626ea20c7f72eea70c"
+    },
+    "mingw-w64-x86_64-gcc-libs-16.1.0-5-any.pkg.tar.zst": {
+      "package_file": "mingw-w64-x86_64-gcc-libs-16.1.0-5-any.pkg.tar.zst",
+      "package_url": "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-gcc-libs-16.1.0-5-any.pkg.tar.zst",
+      "package_sha256": "aa560f5438c35b71c3e7b24fd5becbca028f70c5b4d1f1697a86ff80fec947da",
+      "source": {
+        "file": "mingw-w64-gcc-16.1.0-5.src.tar.zst",
+        "bytes": 102479270,
+        "url": "https://repo.msys2.org/mingw/sources/mingw-w64-gcc-16.1.0-5.src.tar.zst",
+        "sha256": "947166ed372d28ab8ffa25a66bc5e37a60a42e96a686424ce58cad304fcaea15",
+        "signature": {
+          "file": "mingw-w64-gcc-16.1.0-5.src.tar.zst.sig",
+          "sha256": "389d1a3acad9368d7f4fd87beca3ec27b0e53498c9174712ac7eab91c5f6293a",
+          "bytes": 566
+        }
+      },
+      "recipe_sha256": "40f248fa589babd9315cc589a76a0c00939355bd68c92287a2dcb7d1acb58f96",
+      "binary_signature_sha256": "fae43f60afef002357186855925332c0aa9268a0f4f5cfe526e14ea9578cff75"
+    },
+    "mingw-w64-x86_64-libiconv-1.19-1-any.pkg.tar.zst": {
+      "package_file": "mingw-w64-x86_64-libiconv-1.19-1-any.pkg.tar.zst",
+      "package_url": "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libiconv-1.19-1-any.pkg.tar.zst",
+      "package_sha256": "21e334d0911f25de75d3e18e0697648bcecfa9658256d600cad0827d719c2f35",
+      "source": {
+        "file": "mingw-w64-libiconv-1.19-1.src.tar.zst",
+        "bytes": 5131029,
+        "url": "https://repo.msys2.org/mingw/sources/mingw-w64-libiconv-1.19-1.src.tar.zst",
+        "sha256": "74428280c17094da5b702c29b2e1a0abae59556ea5dfdd65705cc8ccc1e000fb",
+        "signature": {
+          "file": "mingw-w64-libiconv-1.19-1.src.tar.zst.sig",
+          "sha256": "d99f265bd4e51d7e86267258d3d0101a72d901d8c2b8c4f2f59cf845656dbe62",
+          "bytes": 566
+        }
+      },
+      "recipe_sha256": "9b3212d06910560fb59e017e0b73a29d392a5082d3a47a613e61509bd7dcd475",
+      "binary_signature_sha256": "89de5b11d92ed20d7a960d5658cfd98b670f323802ea805c229fdc5f14efc5eb"
+    },
+    "mingw-w64-x86_64-zlib-1.3.2-2-any.pkg.tar.zst": {
+      "package_file": "mingw-w64-x86_64-zlib-1.3.2-2-any.pkg.tar.zst",
+      "package_url": "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-zlib-1.3.2-2-any.pkg.tar.zst",
+      "package_sha256": "9e75842a070ba648e986e12424e1c92c9d7d77200e85f6a34eeb600819f2e694",
+      "source": {
+        "file": "mingw-w64-zlib-1.3.2-2.src.tar.zst",
+        "bytes": 1326375,
+        "url": "https://repo.msys2.org/mingw/sources/mingw-w64-zlib-1.3.2-2.src.tar.zst",
+        "sha256": "eef69dea52357e01b272d6fd6dc4d7c0773f71260cb7bcde6047c8c383518db3",
+        "signature": {
+          "file": "mingw-w64-zlib-1.3.2-2.src.tar.zst.sig",
+          "sha256": "4f6f43e9c860a7de50ca8fd92b931dff152581dad6da92581f35f0a35b891af1",
+          "bytes": 566
+        }
+      },
+      "recipe_sha256": "8a4a54a964eab7efa313e2faa8267052bc237ef61f8adf82a55cc93f4028db8a",
+      "binary_signature_sha256": "c11e9e3e495eefb0d0d1ef53303f28430ef47967c4fe484b3742d59c012f60f8"
+    }
+  },
+  "dlls": {
+    "libwinpthread-1.dll": {
+      "dll": "libwinpthread-1.dll",
+      "same_sections": [
+        ".data",
+        ".pdata",
+        ".rdata",
+        ".rsrc",
+        ".text",
+        ".tls",
+        ".xdata"
+      ],
+      "timestamp_matches": false,
+      "original_sha256": "4869aa8ab2e7e19ee43109b8832749aa1cd9c6e5302475439eae42d0b60b969f",
+      "wheel_sha256": "02332fab016bf884a2a7a7b2ece22ffe1dea58d56609f913026c22697dd950bc",
+      "pkgbase": "mingw-w64-winpthreads",
+      "version": "14.0.0.r92.g818fa6510-1",
+      "recipe": "4e4ca85729312e5731f27ce73a06c1406a1308eefe29653a6589b59138a7438b",
+      "package": "mingw-w64-x86_64-libwinpthread-14.0.0.r92.g818fa6510-1-any.pkg.tar.zst",
+      "package_sha256": "c426ba9ef8870b4342d5c0843efa7a9b360361994c7556f3d18f23fd30734194",
+      "mangle_dependencies": [],
+      "matching_delvewheel_digest": "02332fab016bf884a2a7a7b2ece22ffe",
+      "stripped_sha256": "02332fab016bf884a2a7a7b2ece22ffe1dea58d56609f913026c22697dd950bc"
+    },
+    "libgcc_s_seh-1.dll": {
+      "dll": "libgcc_s_seh-1.dll",
+      "same_sections": [
+        ".pdata",
+        ".rdata",
+        ".text",
+        ".tls",
+        ".xdata"
+      ],
+      "timestamp_matches": false,
+      "original_sha256": "278f1101f2371c58b6b412a3206718e22343940a5164aceb4fb75f2bf3b38ed4",
+      "wheel_sha256": "99a25df00a49a5e1ff131533416faa8d4686dd09a9a800633bc56ce93f69b5a6",
+      "pkgbase": "mingw-w64-gcc",
+      "version": "16.1.0-5",
+      "recipe": "40f248fa589babd9315cc589a76a0c00939355bd68c92287a2dcb7d1acb58f96",
+      "package": "mingw-w64-x86_64-gcc-libs-16.1.0-5-any.pkg.tar.zst",
+      "package_sha256": "aa560f5438c35b71c3e7b24fd5becbca028f70c5b4d1f1697a86ff80fec947da",
+      "mangle_dependencies": [
+        "libwinpthread-1.dll"
+      ],
+      "matching_delvewheel_digest": "4c0a762e4178b574f72d1ef1f8bb5fc9",
+      "stripped_sha256": "2f6e3136d34324fae04e8697b6ac0336f101446cd4117180cad90a20e54ac41d"
+    },
+    "libstdc++-6.dll": {
+      "dll": "libstdc++-6.dll",
+      "same_sections": [
+        ".pdata",
+        ".rdata",
+        ".text",
+        ".tls",
+        ".xdata"
+      ],
+      "timestamp_matches": false,
+      "original_sha256": "3529d11c422b2aaf0bbad7221bf62ba7b5a39f854e89a015bb58b6b55a677da1",
+      "wheel_sha256": "80c66b5220c554aa61b72cce0e9322547d111f81179792dde4d9a645255d0e5a",
+      "pkgbase": "mingw-w64-gcc",
+      "version": "16.1.0-5",
+      "recipe": "40f248fa589babd9315cc589a76a0c00939355bd68c92287a2dcb7d1acb58f96",
+      "package": "mingw-w64-x86_64-gcc-libs-16.1.0-5-any.pkg.tar.zst",
+      "package_sha256": "aa560f5438c35b71c3e7b24fd5becbca028f70c5b4d1f1697a86ff80fec947da",
+      "mangle_dependencies": [
+        "libgcc_s_seh-1.dll",
+        "libwinpthread-1.dll"
+      ],
+      "matching_delvewheel_digest": "2d5c346d47ad531ef9f5185db0e8cef3",
+      "stripped_sha256": "2259e5f48761f5154728ed38a549f7dd56b30b74ee7e51b4f52b0b73027a0d8d"
+    },
+    "libiconv-2.dll": {
+      "dll": "libiconv-2.dll",
+      "same_sections": [
+        ".data",
+        ".pdata",
+        ".rdata",
+        ".rsrc",
+        ".text",
+        ".tls",
+        ".xdata"
+      ],
+      "timestamp_matches": false,
+      "original_sha256": "7a282a854e01be726c6cccfe46f548c716aa45b3014818468253aaa4efbcd067",
+      "wheel_sha256": "6ce5f4ff92ada49d6f23a8e4134555028a60cbf22ac4bb5ac78b12a2727676ec",
+      "pkgbase": "mingw-w64-libiconv",
+      "version": "1.19-1",
+      "recipe": "9b3212d06910560fb59e017e0b73a29d392a5082d3a47a613e61509bd7dcd475",
+      "package": "mingw-w64-x86_64-libiconv-1.19-1-any.pkg.tar.zst",
+      "package_sha256": "21e334d0911f25de75d3e18e0697648bcecfa9658256d600cad0827d719c2f35",
+      "mangle_dependencies": [],
+      "matching_delvewheel_digest": "6ce5f4ff92ada49d6f23a8e413455502",
+      "stripped_sha256": "6ce5f4ff92ada49d6f23a8e4134555028a60cbf22ac4bb5ac78b12a2727676ec"
+    },
+    "zlib1.dll": {
+      "dll": "zlib1.dll",
+      "same_sections": [
+        ".data",
+        ".pdata",
+        ".rdata",
+        ".text",
+        ".tls",
+        ".xdata"
+      ],
+      "timestamp_matches": false,
+      "original_sha256": "93e9243a44c29200eeacaf9658efe2558581770e4b11ca4b500e18e424a6e3b5",
+      "wheel_sha256": "79e0c4f9db71cb511398c504b832d395ba0fdee530f98efd1f861dd96de2ceb2",
+      "pkgbase": "mingw-w64-zlib",
+      "version": "1.3.2-2",
+      "recipe": "8a4a54a964eab7efa313e2faa8267052bc237ef61f8adf82a55cc93f4028db8a",
+      "package": "mingw-w64-x86_64-zlib-1.3.2-2-any.pkg.tar.zst",
+      "package_sha256": "9e75842a070ba648e986e12424e1c92c9d7d77200e85f6a34eeb600819f2e694",
+      "mangle_dependencies": [],
+      "matching_delvewheel_digest": "79e0c4f9db71cb511398c504b832d395",
+      "stripped_sha256": "79e0c4f9db71cb511398c504b832d395ba0fdee530f98efd1f861dd96de2ceb2"
+    }
+  }
+}

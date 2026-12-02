@@ -109,12 +109,15 @@ a = Analysis([str(root / 'app_qt.py')], pathex=[str(root)],
               'openvino', 'pytest', 'matplotlib', 'IPython', 'notebook'], noarchive=False)
 # Also guard hook-collected data. Never remove a same-named libass/Qt/PyAV DLL
 # merely because the optional Tesseract tree happens to contain a copy.
-a.datas = [d for d in a.datas if not is_optional_ocr_payload(d[0])]
+# The application decodes video with PyAV. OpenCV supplies the image-processing functions.
+unused_video_plugin = "opencv_videoio_ffmpeg500_64.dll"
+a.datas = [d for d in a.datas if not is_optional_ocr_payload(d[0])
+           and Path(d[0]).name.lower() != unused_video_plugin]
 def _is_redundant_binary(entry):
     dest_name = Path(entry[0]).name.lower()
     if is_optional_ocr_payload(entry[0]):
         return True
-    if dest_name == 'qpdf.dll' or dest_name.startswith(('qt6pdf', 'qt6test')) or dest_name == 'qmldbg_quick3dprofiler.dll':
+    if dest_name in ('qpdf.dll', unused_video_plugin) or dest_name.startswith(('qt6pdf', 'qt6test')) or dest_name == 'qmldbg_quick3dprofiler.dll':
         return True
     return False
 a.binaries = [b for b in a.binaries if not _is_redundant_binary(b)]
