@@ -6,7 +6,7 @@
 
 ## 下载与安装
 
-本仓库当前源码为 **v0.6.4 测试版**。Windows 10 / 11（x64）安装包请前往 [Releases 页面](https://github.com/YukokuSuzuko/Lyria/releases)，以页面已经公开的版本为准。
+本仓库当前源码为 **v0.6.4 测试版**。v0.6.4 的 Windows 10 / 11（x64）安装包、便携版和增量更新包仍在验收，尚未公开。[Releases 页面](https://github.com/YukokuSuzuko/Lyria/releases) 上现有的 v0.3.4 是历史版本，不是这次更新。
 
 OCR 组件及人声分离、歌词对齐、语音听写等可选模型可在软件的「模型下载与加速」窗口按需下载或从本地导入。本源码仓库不包含模型权重、Windows 安装包或增量更新器。
 

@@ -1,0 +1,419 @@
+{
+  "git_base": "f5add411da84ba6425cd8976bd181026f81caa22",
+  "baseline": {
+    "portable": "1e274f65d2ed719846020691149426b68a5115dc516300f1d3fc8ae09f8b996e",
+    "setup": "1b71807914a1753d039f89e034bee967f586e68b51106df3cc77d8e7ee7ac9da",
+    "manifest": "7ab78096122a2b9b5e874998c5a84978387ccc0e9aab485ed2c836e586a8430b",
+    "application": "cb73cb0f5f448613d03c2fa2c52af43eecde676c7069bbd8c395706e7d87347e",
+    "setup_stub": "b359fa78e7962608b2a4e75b0fb128590023a4a59a309a4ef0a8e0977d8ac1b4"
+  },
+  "target": {
+    "artifacts": {
+      "Lyria-v0.6.4-Portable-Windows-x64.zip": {
+        "bytes": 679896101,
+        "sha256": "60000a3bb37e3e2d9fa3e27f7519aed0d2182d54b053227ce047ac8e5da6c133"
+      },
+      "Lyria-v0.6.4-Beta-Setup-x64.exe": {
+        "bytes": 679961701,
+        "sha256": "e9c1a10e65d8977e9cd4f412d616949039b30e7b7caeb038f991425e00e6faa6"
+      },
+      "Lyria-v0.6.4-Universal-Delta-AutoFind-Windows-x64.exe": {
+        "bytes": 25908784,
+        "sha256": "9a61f6bad6f94f7bbf7a8d05fe3b7733f6c3c04ea3a5984dad16c30da1bada74"
+      }
+    },
+    "manifest": "806dca6ec893ccd7640572b1b26b7249b9887d1db6ad2a1b35f1ca832858b242",
+    "file_count": 28285,
+    "bundle": "627109985f3c44f3f0c9a1a4393d733e141aa44e1f45e9feb49575ed19643590"
+  },
+  "zip_writer": {
+    "implementation": "CPython 3.14.8 Windows",
+    "zlib": "1.3.1.zlib-ng",
+    "portable_changed_members": [
+      2026,
+      12,
+      2,
+      10,
+      33,
+      28
+    ],
+    "autofind_timestamps": [
+      [
+        0,
+        [
+          2026,
+          12,
+          2,
+          10,
+          48,
+          52
+        ]
+      ],
+      [
+        29,
+        [
+          2026,
+          12,
+          2,
+          10,
+          48,
+          54
+        ]
+      ]
+    ]
+  },
+  "qt": {
+    "plugin": {
+      "package": "PySide6-Addons",
+      "version": "6.8.3",
+      "url": "https://files.pythonhosted.org/packages/77/e8/bbe84519355814166bbb7e867dfc8c7ea0044827d64b6b11c29a7b1a7424/PySide6_Addons-6.8.3-cp39-abi3-win_amd64.whl",
+      "file": "PySide6_Addons-6.8.3-cp39-abi3-win_amd64.whl",
+      "sha256": "67548f6db11f4e1b7e4b6efd9c3fc2e8d275188a7b2feac388961128572a6955",
+      "matched": {
+        "PySide6/Qt6Multimedia.dll": "78a38beff7f15ea07d75d7cc67c9ee996a28da423711c2ae2da32070f6c2e1d6",
+        "PySide6/plugins/multimedia/ffmpegmediaplugin.dll": "2fe822d25b06c69a9a920893e04bb0a33cd71ec1bc9c08d7b7ec4c09612dc749"
+      }
+    },
+    "wheel": {
+      "file": "pyside6_addons-6.11.2-cp310-abi3-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/fb/c1/08bf6594101b42fc88834009f1dac59a983c5b6805c62c5081f077d09b4a/pyside6_addons-6.11.2-cp310-abi3-win_amd64.whl",
+      "sha256": "f449ea4431da20e7b86752cca8d166f93434516fe417f981c27e5f8e1b554407"
+    },
+    "files": {
+      "avcodec-61.dll": {
+        "member": "PySide6/avcodec-61.dll",
+        "sha256": "3823070d38dc7dce277ccec165f99bbc02ad96bacc9afde1a00818e9d8350eb6",
+        "abi": "61.19.101"
+      },
+      "avformat-61.dll": {
+        "member": "PySide6/avformat-61.dll",
+        "sha256": "87ea82ab0620ea817c6bab0a4ff0f91a16080842f9b3208c49238458b99754d1",
+        "abi": "61.7.103"
+      },
+      "avutil-59.dll": {
+        "member": "PySide6/avutil-59.dll",
+        "sha256": "9d744dc6d44189a690d30b491b53aec1a9822a59aeb7b6f79253d219c0f0862d",
+        "abi": "59.39.100"
+      },
+      "swresample-5.dll": {
+        "member": "PySide6/swresample-5.dll",
+        "sha256": "2f709b4d0ca771b22f2fa61ce26355c85f49a61203de041e30acb499cc2ad11a",
+        "abi": "5.3.100"
+      },
+      "swscale-8.dll": {
+        "member": "PySide6/swscale-8.dll",
+        "sha256": "91fec4aa86bcac65778f8974ceea58fa1bf8696ad693fc4b478a7e2d43ade6bb",
+        "abi": "8.3.100"
+      }
+    },
+    "source_signature_primary_fingerprint": "FCF986EA15E6E293A5644F10B4322F04D67658D8"
+  },
+  "pyav": {
+    "package": "av",
+    "version": "16.0.1",
+    "url": "https://files.pythonhosted.org/packages/15/37/c7811eca0f318d5fd3212f7e8c3d8335f75a54907c97a89213dc580b8056/av-16.0.1-cp312-cp312-win_amd64.whl",
+    "file": "av-16.0.1-cp312-cp312-win_amd64.whl",
+    "sha256": "0c669b6b6668c8ae74451c15ec6d6d8a36e4c3803dc5d9910f607a174dd18f17",
+    "matched": {
+      "av.libs/avcodec-62-0e5d10f45b1f7779d52f41b1cb11c018.dll": "273eb25aa4f81c9b60be7bab35cb83341c3acb2eb57e4c7973e3ed80a6039181",
+      "av.libs/avdevice-62-6a083fbc7c2774f0ed607443d44f35ba.dll": "f6b1d2272d5e63dc98ac36047ecb07d2d333180a3c3968a6d74bd3bd23491e19",
+      "av.libs/avfilter-11-3c27319333c80da03690c986db8adec1.dll": "445bd671c5a8c82cec89f30c3ca2649117ac7c202940e3a7023837465ed96d91",
+      "av.libs/avformat-62-407dba287210475ea61d13af276e616a.dll": "bf9a63889b89903576a3e03aab0d5f4a529269ef8b22510e4f8e1635546cd744",
+      "av.libs/avutil-60-4a46c55818495f36528dd037c395c733.dll": "b45db5bc7efd21840fc60023dfda7faf025beb0d0d566201b33b83d5e16a9d2b",
+      "av.libs/libaom-ff6891b94cecc5968480531b3dccc8d5.dll": "093d2e8f61db0785a5082d6acb081be01690f3f914101b9b2134c3c961c5ee51",
+      "av.libs/libdav1d-51b9f1556841dcb5a57beacf6dcd1595.dll": "51b9f1556841dcb5a57beacf6dcd1595a383a442f977adea603aa32a2d18cc78",
+      "av.libs/libgcc_s_seh-1-2a627f0e950d831468ca56f6918ee6b2.dll": "e0132d4e8ed12ba651a92312c0d54413c80dffa4477950a4b18b9023dbd8d34f",
+      "av.libs/libgmp-10-131edc8db6e092035cfdddafefe84ca7.dll": "131edc8db6e092035cfdddafefe84ca7d7ce63db31d1d5e60f2ebee98e3c43b6",
+      "av.libs/libiconv-2-60c678f49f8bf5c96e4522845408d795.dll": "60c678f49f8bf5c96e4522845408d795eff4fc79b30c3fb2e03c433cbed20405",
+      "av.libs/libmp3lame-0-7b58a586180b0da69d581418c03934ab.dll": "7b58a586180b0da69d581418c03934ab7801d64feb40311ad57cdedbdc54efee",
+      "av.libs/libogg-0-fe7e666b50bb2ca359edd022765d4d82.dll": "fe7e666b50bb2ca359edd022765d4d828afd2ab8fde89f029701b063f017561c",
+      "av.libs/libopencore-amrnb-0-affa633fc615dfc51dcdbda6f66c9f7f.dll": "affa633fc615dfc51dcdbda6f66c9f7fb47b80dcd3fc3c1d3934ff40be6e6782",
+      "av.libs/libopencore-amrwb-0-45aabdc5d64384f6953da9b5e43a5203.dll": "45aabdc5d64384f6953da9b5e43a5203ee3952bdcdb7a4a23b22ddf55957ef64",
+      "av.libs/libopenh264-7-a28855b065d509c784905ccac2f8795e.dll": "26df4ec6fbbcc54d1376c368818c91283446cfbcdef08c712175c4e81930e232",
+      "av.libs/libopus-0-7b214f1ef05bbddd97a06d50c4c475c4.dll": "7b214f1ef05bbddd97a06d50c4c475c44fe5130e8164567a07a97705bfc03816",
+      "av.libs/libsharpyuv-617cdf58d1e7a3f6166b0522905c9c91.dll": "617cdf58d1e7a3f6166b0522905c9c913c3f8a14dd55121e6fe44e4ef28b2ac5",
+      "av.libs/libspeex-1-eb1452e6457b86d368a396e6a22e97e0.dll": "eb1452e6457b86d368a396e6a22e97e0995ebed757e308f0cdcfe618bb71064c",
+      "av.libs/libstdc++-6-327705944359b51c39090f5437337383.dll": "b45b49167bbb81b741828d9e5fd94172571eced40ee08a5ac152003b07dfad92",
+      "av.libs/libSvtAv1Enc-b3321ebbb409cdba6f80e04879fa02ce.dll": "b3321ebbb409cdba6f80e04879fa02ce0575f59905470c0b1ddefc75e1f83d8d",
+      "av.libs/libtwolame-0-94e54544e90421ca877542fdde20071a.dll": "94e54544e90421ca877542fdde20071a35745f150192237098a7fbf28431547c",
+      "av.libs/libvorbis-0-9f8e53f2007c797f8da9c211955cfc71.dll": "b7f2de614dff4ea45283fdebda724827decb38e28ecf98459707666d40991d10",
+      "av.libs/libvorbisenc-2-ffa4b4c659a31d546be381656f040a78.dll": "dc7be007279c0e3f776d64b36ae751b9549cf51f5ac9fd2b716321a3aacff9e4",
+      "av.libs/libvpx-1-da6fca51fbce21159980b1dadcd86dfb.dll": "3d2473345f35e84949f5bf2116de75f9e5b04fb44c9055fbb57be39293be2fbb",
+      "av.libs/libwebp-ef9945e008bb2b4713ea1e50d9500b42.dll": "d6da56f880ff7014ad3065c90c30a6c38a3aa97b1862abc729212fec503ae780",
+      "av.libs/libwebpmux-af63085d15621f8a1d30c7060cdde1ce.dll": "7102411c45d6049812abdbb143da9517c00c778394680c8f26646ca7697801c4",
+      "av.libs/libwinpthread-1-7f19735fedb461389ef94ff4057cef96.dll": "7f19735fedb461389ef94ff4057cef96ee838638feeab2bf330e1bd09d935b87",
+      "av.libs/libx264-165-11ed6a233462fe268a51e595a3873920.dll": "11ed6a233462fe268a51e595a3873920dc5251796374d58795e8e5d1510a4c64",
+      "av.libs/libx265-eee5149aa3046c760a0c36ff7d4dbca9.dll": "9e88cffd16e7ee556486bb6526b648edffed3540c50e931c6ad1dc6f24d60486",
+      "av.libs/swresample-6-95685c119c5e1fde7518042944eb4285.dll": "37345974c27965667d25b860d98746658247013bfd06a174f6453fb6ee19a14e",
+      "av.libs/swscale-9-76399095ca2629e278fc77396bd50d84.dll": "6c3eea9d3e2a82be43522de48310ebabb4ef80c430c2fcb781344a3068be062e",
+      "av.libs/zlib1-93beefd91b990aa9e40396de359419b6.dll": "93beefd91b990aa9e40396de359419b66f0038c47b0a846edc4dd5226e5ead55"
+    }
+  },
+  "opencv": {
+    "package": "opencv-python",
+    "version": "5.0.0.93",
+    "url": "https://files.pythonhosted.org/packages/21/f0/9fa6e85cb10c8eb36a0222d27e50fe381b86ce49a55446bf39f491727564/opencv_python-5.0.0.93-cp37-abi3-win_amd64.whl",
+    "file": "opencv_python-5.0.0.93-cp37-abi3-win_amd64.whl",
+    "sha256": "f90ba04b8f73bc5c3814037699739f0156f597338a98f05956c684e7c3ca10d2",
+    "matched": {
+      "cv2/cv2.pyd": "f1e76ab01cf4d33af780adf8ada1a26c5eaeecc55d2cbe8a5e288195e8f9b0dd",
+      "cv2/opencv_videoio_ffmpeg500_64.dll": "7aabff029d1fa47cf56ede4dbbe05dc62da3208f07cd16471d4c966a33f9aa31"
+    },
+    "ffmpeg_binary_commit": "06dc20cad65dc7fcf784f70c95d46750520889a7",
+    "ffmpeg_source_commit": "664c0098dcb47b361f20c1d6a518653c23f5f2b5"
+  },
+  "standalone": {
+    "package": "Gyan FFmpeg Windows full build",
+    "version": "9.0.2",
+    "url": "https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-full_build.7z",
+    "release_url": "https://github.com/GyanD/codexffmpeg/releases/tag/9.0.2",
+    "file": "ffmpeg-9.0.2-full_build.7z",
+    "sha256": "f0e46253c70dfe902bac915dfb4224f0cf1b7c6eeab9da2ccc9a5581f9a71b13",
+    "member": "ffmpeg-9.0.2-full_build/bin/ffmpeg.exe",
+    "matched_sha256": "589e50b766d251afdf181dd664d40bd94407e200b019989fd7468c7d118a28d0",
+    "ffmpeg_source_commit": "946fcce07b6dcd0331c8cc609192aeff5e1924f8",
+    "full_static_dependency_source_closure": "unverified"
+  },
+  "autofind": {
+    "baselines": {
+      "0.33": {
+        "setup": "e1f7b5ec18f1cd23ed6550b9ba1030ae9f4683710502bdb0f6893c2ba846d29c",
+        "manifest": "ec8a7a12d4d46ae37e26228df79c86a3706ce67dd9ee2404bb3a52f9820fb5a1",
+        "application": "2798fcc481a8b334288b97c10019375c559dd0db8cd8eb520edd6600c177c43b"
+      },
+      "0.3.4": {
+        "setup": "09a3d3d08f19ba106fe69f6114c42777b74d4c31b9c346ad409d204c128c6c8f",
+        "manifest": "b61d0f28490f3a43a1e520c6e14b65dcd85cca2b7ce63c54469199d2ac29fd81",
+        "application": "bbf25aae6af139d0758ac80cf4173f5fb2fa93be2088581f23f582304d8b185d"
+      },
+      "0.6.1": {
+        "setup": "113aa6c9f0f4f001f54a7ee4aee240eb6726d1115c88b22fb26e4bcda5ed0e67",
+        "manifest": "3b05ff8772ea5c694808564cab81d74821798fdc062676eea82d958a37be0419",
+        "application": "31a565f282008239c543960d82e96bea4bea06ff0144f61de3cf5f04b068d69c"
+      }
+    },
+    "public_034_setup": "34080d31df1cca4b784d92b65acda435c9fab49ef7445083ae357a456f839584"
+  },
+  "notice_files": {
+    "FFmpeg/COPYING.GPLv2": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+    "FFmpeg/COPYING.GPLv3": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+    "FFmpeg/COPYING.LGPLv2.1": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30",
+    "FFmpeg/COPYING.LGPLv3": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768",
+    "FFmpeg/LICENSE.md": "cb48bf09a11f5fb576cddb0431c8f5ed0a60157a9ec942adffc13907cbe083f2",
+    "FFmpeg-CLI-9.0.2/BUILD_CONFIGURATION.txt": "ee4128ce0e31ee8f64f2f0a72762e9d39efff4faa099575c2b0745bb335af7d4",
+    "PyAV-16.0.1-and-av.libs/AVLIBS_BUILD_CONFIG.txt": "b4414be8e7a8ab899440165433a601d7d71b1018c332ce28fe2439493bd00cc7",
+    "PyAV-16.0.1-and-av.libs/GPL-2.0.txt": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+    "PyAV-16.0.1-and-av.libs/GPL-3.0.txt": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "PyAV-16.0.1-and-av.libs/pyav-ffmpeg-8.0-2-build-ffmpeg.py": "ff4331e77f841b84b2f0369a6cd4dd8112b4b076b1ab8675027641e98605548a",
+    "PyAV-16.0.1-and-av.libs/pyav-ffmpeg-8.0-2-ffmpeg.patch": "9bfb4d74143f49e6beac8b49f4f0125cdd79498b4d8a34dbf77aff8e10cbd732",
+    "PyAV-16.0.1-and-av.libs/pyav-ffmpeg-8.0-2-README.rst": "30a0d3b4805e74fe0a7d81e062051b229ab4756f1a66afb119b75db8d6ca0d73",
+    "Qt-FFmpeg.json": "77d6fbd628608cf54ef5b983459dd3a5adefa0a181244d7f6ce4dd763ac313ba",
+    "Qt-PySide6-6.8.3/GPL-3.0.txt": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "Qt-PySide6-6.8.3/LGPL-2.1.txt": "20c17d8b8c48a600800dfd14f95d5cb9ff47066a9641ddeab48dc54aec96e331",
+    "Qt-PySide6-6.8.3/LGPL-3.0.txt": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118",
+    "README.zh-CN.md": "1b6e87a5cfd61fe7cd52fab90a586bb04708869a8ca9dd184462ccda4255477d",
+    "zlib-1.3.1/LICENSE": "845efc77857d485d91fb3e0b884aaa929368c717ae8186b66fe1ed2495753243"
+  },
+  "upstream_source_inputs": {
+    "OpenCV/ffmpeg_version.cmake": {
+      "url": "https://raw.githubusercontent.com/opencv/opencv_3rdparty/06dc20cad65dc7fcf784f70c95d46750520889a7/ffmpeg/ffmpeg_version.cmake",
+      "sha256": "8e8cfc1f90cf947458cc4c4f4d4ee538667feae3807f6966d81aa6d02bac8fae",
+      "bytes": 286
+    },
+    "OpenCV/opencv-5.0.0-ffmpeg.cmake": {
+      "url": "https://raw.githubusercontent.com/opencv/opencv/5.0.0/3rdparty/ffmpeg/ffmpeg.cmake",
+      "sha256": "a840adefc933803e7a34108aadf67e4da8a3c4c5db071b2fd9d0dcc5bb4e966e",
+      "bytes": 1724
+    },
+    "OpenCV/opencv-windows-ffmpeg-source.tar.gz": {
+      "url": "https://codeload.github.com/opencv/opencv_3rdparty/tar.gz/refs/heads/ffmpeg/5.x_20260602_src",
+      "sha256": "33992857f2a20847535b9044fa513c42ec1ffbc7f9d0274ad914e2126e327ee4",
+      "bytes": 45372892
+    },
+    "OpenCV/opencv_python-5.0.0.93.tar.gz": {
+      "url": "https://files.pythonhosted.org/packages/79/4c/a438d23e09ce2033c09f7b784ad2fbdb0adf529e434101ed28f142226f98/opencv_python-5.0.0.93.tar.gz",
+      "sha256": "66aac3e5b5faa48d4025816592f3af19e4bfc2c68dec067bae2dbb4ca10aa9e2",
+      "bytes": 81802749
+    },
+    "PyAV/PyAV-v16.0.1.tar.gz": {
+      "url": "https://github.com/PyAV-Org/PyAV/archive/refs/tags/v16.0.1.tar.gz",
+      "sha256": "a4451b8328d492f17ceb4881db606ffa2c0fceba4508597cfb14ca823a9f66b0",
+      "bytes": 205720
+    },
+    "PyAV/codec-inputs/aom--libaom-3.11.0.tar.gz": {
+      "url": "https://storage.googleapis.com/aom-releases/libaom-3.11.0.tar.gz",
+      "sha256": "cf7d103d2798e512aca9c6e7353d7ebf8967ee96fffe9946e015bb9947903e3e",
+      "bytes": 5478757
+    },
+    "PyAV/codec-inputs/dav1d--dav1d-1.5.1.tar.bz2": {
+      "url": "https://code.videolan.org/videolan/dav1d/-/archive/1.5.1/dav1d-1.5.1.tar.bz2",
+      "sha256": "4eddffd108f098e307b93c9da57b6125224dc5877b1b3d157b31be6ae8f1f093",
+      "bytes": 1214503
+    },
+    "PyAV/codec-inputs/ffmpeg--ffmpeg-8.0.tar.xz": {
+      "url": "https://ffmpeg.org/releases/ffmpeg-8.0.tar.xz",
+      "sha256": "b2751fccb6cc4c77708113cd78b561059b6fa904b24162fa0be2d60273d27b8e",
+      "bytes": 11384428
+    },
+    "PyAV/codec-inputs/gmp--gmp-6.3.0.tar.xz": {
+      "url": "https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz",
+      "sha256": "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898",
+      "bytes": 2094196
+    },
+    "PyAV/codec-inputs/lame--lame_3.100.orig.tar.gz": {
+      "url": "https://deb.debian.org/debian/pool/main/l/lame/lame_3.100.orig.tar.gz",
+      "sha256": "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e",
+      "bytes": 1524133
+    },
+    "PyAV/codec-inputs/libsvtav1--SVT-AV1-v3.1.0.tar.bz2": {
+      "url": "https://gitlab.com/AOMediaCodec/SVT-AV1/-/archive/v3.1.0/SVT-AV1-v3.1.0.tar.bz2",
+      "sha256": "8231b63ea6c50bae46a019908786ebfa2696e5743487270538f3c25fddfa215a",
+      "bytes": 10203101
+    },
+    "PyAV/codec-inputs/nv-codec-headers--n13.0.19.0.tar.gz": {
+      "url": "https://github.com/FFmpeg/nv-codec-headers/archive/refs/tags/n13.0.19.0.tar.gz",
+      "sha256": "86d15d1a7c0ac73a0eafdfc57bebfeba7da8264595bf531cf4d8db1c22940116",
+      "bytes": 83385
+    },
+    "PyAV/codec-inputs/ogg--libogg-1.3.5.tar.gz": {
+      "url": "https://downloads.xiph.org/releases/ogg/libogg-1.3.5.tar.gz",
+      "sha256": "0eb4b4b9420a0f51db142ba3f9c64b333f826532dc0f48c6410ae51f4799b664",
+      "bytes": 593071
+    },
+    "PyAV/codec-inputs/opencore-amr--opencore-amr_0.1.5.orig.tar.gz": {
+      "url": "https://deb.debian.org/debian/pool/main/o/opencore-amr/opencore-amr_0.1.5.orig.tar.gz",
+      "sha256": "2c006cb9d5f651bfb5e60156dbff6af3c9d35c7bbcc9015308c0aff1e14cd341",
+      "bytes": 929581
+    },
+    "PyAV/codec-inputs/openh264--v2.6.0.tar.gz": {
+      "url": "https://github.com/cisco/openh264/archive/refs/tags/v2.6.0.tar.gz",
+      "sha256": "558544ad358283a7ab2930d69a9ceddf913f4a51ee9bf1bfb9e377322af81a69",
+      "bytes": 60302243
+    },
+    "PyAV/codec-inputs/opus--opus-1.5.2.tar.gz": {
+      "url": "https://github.com/xiph/opus/releases/download/v1.5.2/opus-1.5.2.tar.gz",
+      "sha256": "65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1",
+      "bytes": 7839412
+    },
+    "PyAV/codec-inputs/png--libpng-1.6.47.tar.gz": {
+      "url": "https://download.sourceforge.net/libpng/libpng-1.6.47.tar.gz",
+      "sha256": "084115c62fe023e3d88cd78764a4d8e89763985ee4b4a085825f7a00d85eafbb",
+      "bytes": 1561106
+    },
+    "PyAV/codec-inputs/speex--speex-1.2.1.tar.gz": {
+      "url": "https://downloads.xiph.org/releases/speex/speex-1.2.1.tar.gz",
+      "sha256": "4b44d4f2b38a370a2d98a78329fefc56a0cf93d1c1be70029217baae6628feea",
+      "bytes": 1043278
+    },
+    "PyAV/codec-inputs/twolame--twolame_0.4.0.orig.tar.gz": {
+      "url": "https://deb.debian.org/debian/pool/main/t/twolame/twolame_0.4.0.orig.tar.gz",
+      "sha256": "cc35424f6019a88c6f52570b63e1baf50f62963a3eac52a03a800bb070d7c87d",
+      "bytes": 890908
+    },
+    "PyAV/codec-inputs/vorbis--libvorbis-1.3.7.tar.xz": {
+      "url": "https://ftp.osuosl.org/pub/xiph/releases/vorbis/libvorbis-1.3.7.tar.xz",
+      "sha256": "b33cc4934322bcbf6efcbacf49e3ca01aadbea4114ec9589d1b1e9d20f72954b",
+      "bytes": 1203792
+    },
+    "PyAV/codec-inputs/vpx--v1.15.1.tar.gz": {
+      "url": "https://github.com/webmproject/libvpx/archive/v1.15.1.tar.gz",
+      "sha256": "6cba661b22a552bad729bd2b52df5f0d57d14b9789219d46d38f73c821d3a990",
+      "bytes": 5630041
+    },
+    "PyAV/codec-inputs/webp--v1.5.0.tar.gz": {
+      "url": "https://github.com/webmproject/libwebp/archive/refs/tags/v1.5.0.tar.gz",
+      "sha256": "668c9aba45565e24c27e17f7aaf7060a399f7f31dba6c97a044e1feacb930f37",
+      "bytes": 3821241
+    },
+    "PyAV/codec-inputs/x264--x264-32c3b801191522961102d4bea292cdb61068d0dd.tar.bz2": {
+      "url": "https://code.videolan.org/videolan/x264/-/archive/32c3b801191522961102d4bea292cdb61068d0dd/x264-32c3b801191522961102d4bea292cdb61068d0dd.tar.bz2",
+      "sha256": "d7748f350127cea138ad97479c385c9a35a6f8527bc6ef7a52236777cf30b839",
+      "bytes": 845986
+    },
+    "PyAV/codec-inputs/x265--x265_4.1.tar.gz": {
+      "url": "https://bitbucket.org/multicoreware/x265_git/downloads/x265_4.1.tar.gz",
+      "sha256": "a31699c6a89806b74b0151e5e6a7df65de4b49050482fe5ebf8a4379d7af8f29",
+      "bytes": 1725279
+    },
+    "PyAV/pyav-ffmpeg-8.0-2.tar.gz": {
+      "url": "https://github.com/PyAV-Org/pyav-ffmpeg/archive/refs/tags/8.0-2.tar.gz",
+      "sha256": "8a1a3e45112bb29ced5466aa92a19c6e5500cab303eef9387332a11a7bb16d41",
+      "bytes": 15865
+    },
+    "Qt-FFmpeg/ffmpeg-7.1.5.tar.xz": {
+      "url": "https://ffmpeg.org/releases/ffmpeg-7.1.5.tar.xz",
+      "sha256": "de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f",
+      "bytes": 11050340
+    },
+    "Qt-FFmpeg/ffmpeg-7.1.5.tar.xz.asc": {
+      "url": "https://ffmpeg.org/releases/ffmpeg-7.1.5.tar.xz.asc",
+      "sha256": "7ce4b9d56e3ef0cd4c3a9c0b2c8a034ac91e6c4c011c1f10b05a8aa7292fca35",
+      "bytes": 520
+    },
+    "Qt-FFmpeg/ffmpeg-devel.asc": {
+      "url": "https://ffmpeg.org/ffmpeg-devel.asc",
+      "sha256": "397b3becedcd5a98769967ff1ff8501ddc89f8368b8f766e4701377d7dbaabe5",
+      "bytes": 1709
+    },
+    "Qt-FFmpeg/zlib-1.3.1.tar.gz": {
+      "url": "https://zlib.net/fossils/zlib-1.3.1.tar.gz",
+      "sha256": "9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23",
+      "bytes": 1512791
+    },
+    "Qt/pyside-setup-everywhere-src-6.8.3.tar.xz": {
+      "url": "https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.8.3-src/pyside-setup-everywhere-src-6.8.3.tar.xz",
+      "sha256": "d2c896f7f1a6a7ea4c9f98cfe317272fd139703ddf612b86999f09e48aeef0e6",
+      "bytes": 16611768
+    },
+    "Qt/qtbase-everywhere-src-6.8.3.tar.xz": {
+      "url": "https://download.qt.io/archive/qt/6.8/6.8.3/submodules/qtbase-everywhere-src-6.8.3.tar.xz",
+      "sha256": "56001b905601bb9023d399f3ba780d7fa940f3e4861e496a7c490331f49e0b80",
+      "bytes": 48426536
+    },
+    "Qt/qtdeclarative-everywhere-src-6.8.3.tar.xz": {
+      "url": "https://download.qt.io/archive/qt/6.8/6.8.3/submodules/qtdeclarative-everywhere-src-6.8.3.tar.xz",
+      "sha256": "1f03a2b8f5588b4face7da87926e9b2c1372b3a32157c52df07a75067a9db1af",
+      "bytes": 36503988
+    },
+    "Qt/qtimageformats-everywhere-src-6.8.3.tar.xz": {
+      "url": "https://download.qt.io/archive/qt/6.8/6.8.3/submodules/qtimageformats-everywhere-src-6.8.3.tar.xz",
+      "sha256": "049bfb99845e4801672aca07c3c4fc4c140f932a3a33faa899419579e33ef1c8",
+      "bytes": 2035140
+    },
+    "Qt/qtmultimedia-everywhere-src-6.8.3.tar.xz": {
+      "url": "https://download.qt.io/archive/qt/6.8/6.8.3/submodules/qtmultimedia-everywhere-src-6.8.3.tar.xz",
+      "sha256": "32e82307d783172a3b984cc3c47c5e4e8b819cee3cbfc702c7012c47f15f6b01",
+      "bytes": 9705340
+    },
+    "Qt/qtshadertools-everywhere-src-6.8.3.tar.xz": {
+      "url": "https://download.qt.io/archive/qt/6.8/6.8.3/submodules/qtshadertools-everywhere-src-6.8.3.tar.xz",
+      "sha256": "f6ec88bf42deba84d8f6b5d0914636ceed4749ccb51d1945b2f79b322b7ecf47",
+      "bytes": 1140608
+    },
+    "Qt/qtsvg-everywhere-src-6.8.3.tar.xz": {
+      "url": "https://download.qt.io/archive/qt/6.8/6.8.3/submodules/qtsvg-everywhere-src-6.8.3.tar.xz",
+      "sha256": "35eb516460f00f264eb504baa253432384351cf23fb9980a5857190e8deef438",
+      "bytes": 2009072
+    },
+    "Qt/qttranslations-everywhere-src-6.8.3.tar.xz": {
+      "url": "https://download.qt.io/archive/qt/6.8/6.8.3/submodules/qttranslations-everywhere-src-6.8.3.tar.xz",
+      "sha256": "c3c61d79c3d8fe316a20b3617c64673ce5b5519b2e45535f49bee313152fa531",
+      "bytes": 1577680
+    },
+    "Standalone-FFmpeg/FFmpeg-946fcce07b.tar.gz": {
+      "url": "https://github.com/FFmpeg/FFmpeg/archive/946fcce07b.tar.gz",
+      "sha256": "0aa2b1de2a5698b20a23e93d539a9a8e82ca0117496c5bdf05d198805f42bb3b",
+      "bytes": 17333895
+    }
+  },
+  "managed_builds": {
+    "setup": {
+      "coff_timestamp": 1796066669,
+      "module_guid_le": "22888c009a15aa45854d53eec75f400c"
+    },
+    "autofind": {
+      "coff_timestamp": 1796179735,
+      "module_guid_le": "a2c2fab5c6c712479b66e3e086de798a"
+    }
+  }
+}

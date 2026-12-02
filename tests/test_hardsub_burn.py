@@ -186,9 +186,10 @@ def test_same_file_overwrite_and_existing_part_refused(tmp_path, monkeypatch):
 
 @pytest.fixture(scope="module")
 def real_ffmpeg():
-    if not burn._LEGACY_FFMPEG.is_file():
-        pytest.skip("指定的内置 FFmpeg 测试副本不可用")
-    return burn._LEGACY_FFMPEG.resolve()
+    try:
+        return burn.find_ffmpeg_executable()
+    except FileNotFoundError:
+        pytest.skip("FFmpeg unavailable; set LYRIA_FFMPEG_PATH to run the encoding tests")
 
 
 @pytest.mark.parametrize(("family", "priority"), [

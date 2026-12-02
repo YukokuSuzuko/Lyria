@@ -1,0 +1,3 @@
+notices/** -text
+third-party-notices/** -text
+*.sh text eol=lf

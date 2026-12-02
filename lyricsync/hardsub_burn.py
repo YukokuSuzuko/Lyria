@@ -29,7 +29,6 @@ HW_ENCODER_PRIORITY_H264 = ("h264_nvenc", "h264_amf", "h264_qsv", "libx264")
 HW_ENCODER_PRIORITY_HEVC = ("hevc_nvenc", "hevc_amf", "hevc_qsv", "libx265")
 QUALITY_PRESETS = ("high", "balanced", "compact")
 _FAMILIES = {"h264": HW_ENCODER_PRIORITY_H264, "hevc": HW_ENCODER_PRIORITY_HEVC}
-_LEGACY_FFMPEG = Path("F:/Lyria-0.5.2-ASS-FX-20261129/package/v0.5.2-r2/_internal/resources/ffmpeg.exe")
 _PROBE_CACHE: dict[tuple[str, str], dict[str, Any]] = {}
 _CACHE_LOCK = threading.Lock()
 
@@ -44,7 +43,6 @@ def find_ffmpeg_executable(explicit_path: str | Path | None = None) -> Path:
     candidates = [explicit_path, os.environ.get("LYRIA_FFMPEG_PATH")]
     if app:
         candidates += [app / "_internal/resources/ffmpeg.exe", app / "resources/ffmpeg.exe"]
-    candidates.append(_LEGACY_FFMPEG)
     for root in (here, here.parent):
         candidates += [root / "_internal/resources/ffmpeg.exe", root / "resources/ffmpeg.exe"]
         package = root / "package"
