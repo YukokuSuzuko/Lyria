@@ -1,6 +1,7 @@
 """Real Tk/PyAV integration checks; windows remain withdrawn."""
 from pathlib import Path
 import tempfile
+import time
 import tkinter as tk
 import unittest
 from unittest.mock import patch
@@ -14,7 +15,12 @@ from lyricsync.tk_lifecycle import destroy_root
 class PlaybackTests(unittest.TestCase):
     def setUp(self):
         self.folder=tempfile.TemporaryDirectory()
-        self.root=tk.Tk();self.root.withdraw()
+        try:
+            self.root=tk.Tk()
+        except tk.TclError:
+            time.sleep(0.05)
+            self.root=tk.Tk()
+        self.root.withdraw()
         self.root.update_idletasks()
         self.app=Application(self.root,self.folder.name)
         self.app.preview_video=Video(Path(__file__).resolve().parents[1]/'examples/synthetic_mv.mp4')

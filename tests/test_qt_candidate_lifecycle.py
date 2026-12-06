@@ -185,7 +185,7 @@ def test_real_merge_request_qml_entry_close_toggle_apply_undo(application,bridge
         assert {r['id'] for r in calls[0]['mappings'] if r['editable']}=={'m1','m2'}
         assert b.state['alignmentPreview']['active'] and b.document.alignment_candidate
         assert b.document.project.to_dict()['mappings']==before['mappings']
-        assert b.media['subtitleText']=='甲乙丙丁可靠译文2'
+        assert b.media['subtitleText']=='actual QA original\n甲乙丙丁可靠译文2'
         assert len(b.timeline_model.items)==2 and len(b.model.items)==2
         assert [r['id'] for r in b.model.items]==[r['id'] for r in b.timeline_model.items]
         assert [r['number'] for r in b.timeline_model.items]==[1,2]
@@ -244,7 +244,7 @@ def test_reopen_candidate_after_actual_video_decode(application,bridges,tmp_path
     wait_for(application,lambda:fresh.media_controller.snapshot()['displayedFrame']==3)
     original=fresh.document.project.to_dict();transport=fresh.media_controller.snapshot()
     assert fresh.command('alignment.preview',{'enabled':True})
-    assert fresh.media['subtitleText']=='丙丁'
+    assert fresh.media['subtitleText']=='actual QA original\n丙丁'
     assert fresh.media_controller.snapshot()==transport and fresh.document.project.to_dict()==original
 
 

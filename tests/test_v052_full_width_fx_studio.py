@@ -73,7 +73,9 @@ def _find_all(root: QObject, type_name: str | None = None) -> list[QObject]:
 
 
 def test_v052_version_and_default_profile_fontsize_80_inheritance():
-    assert lyricsync.__version__ == "v0.6.3"
+    assert (ROOT / "README_QT.md").read_text(encoding="utf-8").splitlines()[0] == (
+        f"# Lyria STUDIO {lyricsync.__display_version__}"
+    )
 
     p = Project(
         video={"path": "", "duration": 10.0, "width": 1920, "height": 1080, "fps": 30.0},
@@ -164,8 +166,8 @@ def test_preview_drag_keeps_libass_visible_and_main_header_and_four_pane_intact(
         assert _find_child(full_panel, "fullSharedRowMenu") is not None
         full_overlay = _find_child(full_panel, "fullPreviewOverlay")
         assert full_overlay is not None
-        # Stage preview renders natively at DPI-scaled stage size (< 1920), avoiding full 1080p buffer copies
-        assert 320 <= int(full_overlay.property("renderWidth")) < 1920
+        # Stage preview enforces v0.7.0 1080p+ HD minimum libass raster resolution (<= 3840)
+        assert 1920 <= int(full_overlay.property("renderWidth")) <= 3840
         assert len(bridge.fxPresets) >= 10
         assert len(bridge.svgPresets) >= 6
         assert "fxPresets" not in bridge.state["fullReview"]

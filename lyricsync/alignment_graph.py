@@ -102,6 +102,9 @@ class AlignmentGraph:
         else:
             old_state=self._edge_state(identity)
             if field=='reasons':value=ProjectionReasons(value,self,identity)
+            if field=='karaoke_units':
+                from .karaoke import validate_karaoke_units
+                validate_karaoke_units(value)
             self.cue_specs[identity][field] = value
             if field in ('confidence', 'reasons'):
                 for table in (self.visual_source_edges, self.source_translation_edges):
@@ -123,6 +126,9 @@ class AlignmentGraph:
         rows = list(rows)
         if any(not isinstance(row, Mapping) for row in rows): raise ValueError('Timeline requires Mapping projections')
         values = [deepcopy(asdict(row)) for row in rows]
+        from .karaoke import validate_karaoke_units
+        for row in values:
+            validate_karaoke_units(row['karaoke_units'])
         identities = [row['id'] for row in values]
         if any(not isinstance(i, str) or not i for i in identities) or len(set(identities)) != len(identities):
             raise ValueError('Duplicate or invalid cue identity')
@@ -225,6 +231,7 @@ class AlignmentGraph:
         for spec in value.get('cue_specs',[]):
             if isinstance(spec, dict):
                 spec.setdefault('alignment_tokens', [])
+                spec.setdefault('karaoke_units', [])
                 spec.setdefault('speaker_name', '')
         order = value.get('cue_order')
         if not isinstance(order, list) or any(not isinstance(i,str) or not i for i in order) or len(set(order)) != len(order): raise ValueError('Invalid graph cue order')

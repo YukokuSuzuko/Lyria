@@ -16,7 +16,7 @@ import unicodedata
 import wave
 
 from .candidate_tracks import capture_source, candidate_from_project
-from .editing import mapping_text
+from .editing import mapping_text, vocal_reference_lyrics
 from .local_models import CATALOG, QWEN, UVR, NEXTFIRE, ALIGNMENT_MODELS, separation_spec, ModelManager, check_cancel
 from .local_alignment_runtime import run_worker, _stop, validate_runtime_path
 from .model import Project
@@ -55,7 +55,9 @@ def discover_media_duration(path):
 def request_rows(document, sentence_ids=None, text_source="main", *, main_source_confirmed=False):
     project = document.project
     if text_source == "reference":
-        rows = [{"id": "reference-" + row.id, "text": row.text, "lyric_ids": [row.id], "reading":getattr(row,"reading",""), "reading_segments":deepcopy(getattr(row,"reading_segments",[]))} for row in project.lyrics if row.text.strip()]
+        rows = [{"id": "reference-" + row.id, "text": row.text, "lyric_ids": [row.id],
+                 "reading": row.reading, "reading_segments": deepcopy(row.reading_segments)}
+                for row in vocal_reference_lyrics(project)]
         return _validate_source_rows(rows)
     known = {row.id for row in project.mappings}
     ids = list(sentence_ids or [row.id for row in project.mappings])
@@ -212,7 +214,7 @@ def qwen_acoustic_rows(rows):
 
 
 def candidate_from_alignment(snapshot, rows, response, *, offset_seconds=0.0,
-                             min_timestamp_score=.01, audio_evidence=None):
+                             min_timestamp_score=.01, audio_evidence=None, language=None):
     """Strict ordered coverage, never text search or positional ID reassignment.
 
     Unit tests inject explicit worker results here; production only calls this
@@ -230,6 +232,11 @@ def candidate_from_alignment(snapshot, rows, response, *, offset_seconds=0.0,
     if len(row_ids) != len(set(row_ids)) or any(i not in snapshot["base_rows"] for i in row_ids):
         raise ValueError('对齐返回结果与请求的歌词行不匹配，请重试。')
     from .japanese_readings import pure_symbol_row
+    from .karaoke import (karaoke_from_qwen, prepare_karaoke_tokenizer,
+                          clip_karaoke_units, normalize_karaoke_units)
+    original_texts = {row['id']: row['text'] for row in rows}
+    tokenizer = None
+    prepared_tokenizer = False
     symbolic_ids = {row['id'] for row in rows if pure_symbol_row(row)}
     acoustic = qwen_acoustic_rows(rows)
     supplied = {row["id"]: row["text"] for row in acoustic}
@@ -260,7 +267,7 @@ def candidate_from_alignment(snapshot, rows, response, *, offset_seconds=0.0,
             reason = reason or '对时置信度过低，已留空待手动打轴'
         if word.get('boundary_pending'):
             reason=reason or '片段边界句未完整确认，保留未定位；已尝试带余量重试'
-        spans.append((cursor, cursor + length, start, end, score, reason))
+        spans.append((cursor, cursor + length, start, end, score, reason, word))
         cursor += length
     cursor = 0
     evidence = "local-model:" + QWEN.repo + "@" + QWEN.revision
@@ -268,6 +275,7 @@ def candidate_from_alignment(snapshot, rows, response, *, offset_seconds=0.0,
     if audio_evidence:
         source_note = "audio-sha256:" + audio_evidence["sha256"] + "；源文件：" + audio_evidence["path"]
     for row in project.mappings:
+        row.karaoke_units = []
         if row.id in symbolic_ids:
             row.start = row.end = None
             row.confidence = 0.0
@@ -300,6 +308,15 @@ def candidate_from_alignment(snapshot, rows, response, *, offset_seconds=0.0,
         else:
             row.start = float(overlapping[0][2]) + offset_seconds
             row.end = float(overlapping[-1][3]) + offset_seconds
+            if not prepared_tokenizer:
+                tokenizer = prepare_karaoke_tokenizer(
+                    [*original_texts.values(), *(span[6]['text'] for span in spans if not span[5])],
+                    language=language)
+                prepared_tokenizer = True
+            units = karaoke_from_qwen(
+                original_texts[row.id], [span[6] for span in overlapping],
+                offset_seconds=offset_seconds, language=language, tokenizer=tokenizer)
+            row.karaoke_units = clip_karaoke_units(normalize_karaoke_units(units), row.start, row.end)
             row.reasons.append('当前为打轴预览结果，确认应用后才会写入主时间轴')
         # Keep exact original display text and IDs even if alignment used source lyrics.
         if any(w.get('estimated_window') for w in words if isinstance(w,dict) and w.get('source_row_id')==row.id):
@@ -371,6 +388,12 @@ def rebind_source_candidate(snapshot, record, source_rows):
         if not ordered:target.reasons.append('多原词关联存在缺失或时间次序冲突，未聚合时间')
         target.method=group[0].method
         if hasattr(target,'alignment_tokens'):target.alignment_tokens=[deepcopy(t) for r in group for t in r.alignment_tokens]
+        target.karaoke_units = []
+        if ordered and any(row.karaoke_units for row in group):
+            from .karaoke import merge_cue_karaoke
+            target.karaoke_units = merge_cue_karaoke(
+                [(row.karaoke_units, (row.text_override or '') + (' ' if index < len(group) - 1 else ''))
+                 for index, row in enumerate(group)], start=target.start, end=target.end)
         positions[id(target)]=min(positions[id(row)] for row in group)
         rebound.append(target)
     original.replace_timeline(sorted(rebound+unbound,key=lambda row:positions[id(row)]))
@@ -504,9 +527,13 @@ def constrain_candidate_to_media(record, policy):
         row['reasons'].append(f'原模型时间：{start:.9f}–{stop:.9f} 秒；视频尾：{end:.9f} 秒')
         if policy['strategy']=='same_source_codec_tail' and stop-end<=policy['tolerance'] and start<end:
             row['end']=end
+            if row.get('karaoke_units'):
+                from .karaoke import clip_karaoke_units
+                row['karaoke_units'] = clip_karaoke_units(row['karaoke_units'], start, end)
             row['reasons'].append('同源编码小幅尾差：只将候选终点限制在真实视频尾；完整音轨已参与推理')
         else:
             row['start']=row['end']=None;row['status']='missing'
+            row.pop('karaoke_units', None)
             row['reasons'].append('候选完全位于视频尾外或越界过大，保留未定位，不伪造一帧')
     return record
 
@@ -890,7 +917,10 @@ def generate_vocal_candidate(document, frame_index=None, *, options, cancel=lamb
             # proof that its Lyric records exist in this project's evidence table.
             detached.project.mappings=[Mapping(row["id"],[],lyric_ids=[identity for identity in row.get("lyric_ids",[]) if identity in known_lyrics],text_override=row["text"],text_role="source_import") for row in settings["rows"]]
             candidate_snapshot=capture_source(detached,"vocal",frame_index,auxiliary_paths=auxiliary_paths,cancel=verification_cancel)
-        result=converter(candidate_snapshot,settings["rows"],response,offset_seconds=settings["offset_seconds"],min_timestamp_score=settings["min_timestamp_score"],audio_evidence=audio_evidence)
+        karaoke_language = {'language': settings['language']} if settings['model_id'] == QWEN.id else {}
+        result=converter(candidate_snapshot,settings["rows"],response,offset_seconds=settings["offset_seconds"],
+                         min_timestamp_score=settings["min_timestamp_score"],audio_evidence=audio_evidence,
+                         **karaoke_language)
         if candidate_snapshot is not snapshot:
             result = rebind_source_candidate(snapshot, result, settings['rows'])
         result=constrain_candidate_to_media(result,policy)

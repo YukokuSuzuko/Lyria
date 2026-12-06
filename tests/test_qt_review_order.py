@@ -9,7 +9,7 @@ def ids(model):
     return [r['id'] for r in model.items]
 
 
-def test_review_order_changes_only_after_committed_time_and_survives_history(bridge, tmp_path):
+def test_display_order_changes_only_after_committed_time_and_survives_history(bridge, tmp_path):
     p = bridge.document.project
     p.translations = [Translation('a', '原始甲'), Translation('b', '原始乙'), Translation('c', '原始丙')]
     p.mappings = [Mapping('a', ['a'], start=.4, end=1.4),
@@ -18,26 +18,33 @@ def test_review_order_changes_only_after_committed_time_and_survives_history(bri
     bridge.selected = 'c'; bridge._changed()
     original = deepcopy(p.to_dict())
     assert ids(bridge.model) == ['b', 'c', 'a']
-    assert ids(bridge.timeline_model) == ['a', 'b', 'c']
+    assert ids(bridge.timeline_model) == ['b', 'c', 'a']
     assert [r['number'] for r in bridge.model.items] == [1, 2, 3]
+    assert [m.id for m in bridge.document.main_timeline] == ['a', 'b', 'c']
+    assert bridge.timeline_model.items[bridge.uiState['selectedTimelineIndex']]['id'] == 'c'
     assert p.to_dict() == original
     assert bridge.command('row.setBoundary', {'id': 'c', 'edge': 'first', 'frame': 1})
     assert ids(bridge.model) == ['c', 'b', 'a'] and bridge.selected == 'c'
     assert bridge.uiState['selectedVisibleIndex'] == 0
-    assert bridge.uiState['selectedTimelineIndex'] == 2
-    assert ids(bridge.timeline_model) == ['a', 'b', 'c']
+    assert bridge.uiState['selectedTimelineIndex'] == 0
+    assert ids(bridge.timeline_model) == ['c', 'b', 'a']
     assert [(m.id, m.translation_ids) for m in p.mappings] == [('a', ['a']), ('b', ['b']), ('c', ['c'])]
     assert [t.text for t in p.translations] == ['原始甲', '原始乙', '原始丙']
     assert bridge.command('history.undo', {})
-    assert ids(bridge.model) == ['b', 'c', 'a'] and bridge.selected == 'c'
+    assert ids(bridge.model) == ids(bridge.timeline_model) == ['b', 'c', 'a']
+    assert bridge.selected == 'c' and bridge.uiState['selectedTimelineIndex'] == 1
+    assert [m.id for m in bridge.document.main_timeline] == ['a', 'b', 'c']
     assert bridge.command('history.redo', {})
-    assert ids(bridge.model) == ['c', 'b', 'a'] and bridge.selected == 'c'
+    assert ids(bridge.model) == ids(bridge.timeline_model) == ['c', 'b', 'a']
+    assert bridge.selected == 'c' and bridge.uiState['selectedTimelineIndex'] == 0
+    assert [m.id for m in bridge.document.main_timeline] == ['a', 'b', 'c']
     path = tmp_path/'order.lyria'
     write_document(bridge.document.snapshot(), path)
     bridge.document = load_document(path)
     bridge._refresh()
     assert ids(bridge.model) == ['c', 'b', 'a']
-    assert ids(bridge.timeline_model) == ['a', 'b', 'c']
+    assert ids(bridge.timeline_model) == ['c', 'b', 'a']
+    assert [m.id for m in bridge.document.main_timeline] == ['a', 'b', 'c']
 
 
 def test_same_start_frame_preserves_source_order_and_filter_mapping(bridge):

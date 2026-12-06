@@ -441,6 +441,7 @@ def test_indexed_fingerprint_preserves_legacy_table_order():
     legacy_row = asdict(row)  # Public legacy Mapping fields, not graph adapter binding.
     legacy_row.pop('speaker_name')  # Version 1 stored only the optional speaker ID.
     legacy_row.pop('alignment_tokens')  # Optional v0.22 evidence absent in legacy fingerprints.
+    legacy_row.pop('karaoke_units')  # v0.6.x snapshots did not store this optional field.
     legacy_row.pop('text_role')  # Field did not exist in saved version-1 baselines.
     legacy_row.pop('style_id');legacy_row.pop('style_overrides')
     def legacy_record(item):

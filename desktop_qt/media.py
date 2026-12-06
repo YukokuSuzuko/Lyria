@@ -48,6 +48,7 @@ class Request:
     sequence: int
     frame: int
     requested_at: float
+    scrubbing: bool = False
 
 
 class _DecodeWorker:
@@ -261,10 +262,13 @@ class _DecodeWorker:
                             if self.stale(current_epoch):
                                 iterator=None;cursor=None
                                 break
-                            # A newer *paused* seek is allowed to cancel this decode early.
+                            # A newer *paused* or scrubbing seek cancels stale GOP decode immediately.
                             with self.condition:
                                 newer = self.request
-                            if newer and (newer.transport != request.transport):
+                            if newer and (
+                                newer.transport != request.transport
+                                or ((request.scrubbing or newer.scrubbing) and newer.sequence != request.sequence)
+                            ):
                                 # for/next already consumed this frame. Reusing the
                                 # prior cursor would skip a new target equal to it.
                                 iterator=None;cursor=None
@@ -505,7 +509,7 @@ class MediaController(QObject):
             self._state.update(displayedFrame=frame,positionSeconds=stamp,status='已定位')
             self.presented.emit(frame,stamp)
         else:
-            self.worker.seek(Request(self.epoch,self.transport,self.sequence,frame,time.monotonic()))
+            self.worker.seek(Request(self.epoch,self.transport,self.sequence,frame,time.monotonic(),scrubbing=bool(self._state.get('scrubbing',False))))
 
     def step(self,delta):
         if type(delta) is not int or delta not in (-5,-1,1,5):

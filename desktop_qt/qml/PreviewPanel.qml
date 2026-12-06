@@ -15,7 +15,7 @@ Panel {
     property real controlsResizePreview: NaN
     readonly property real requestedControlsHeight: isNaN(controlsResizePreview) ? controlsExtraHeight : controlsResizePreview
     readonly property real compression: Math.min(1, Math.max(0, -requestedControlsHeight / 52))
-    readonly property int playerButtonHeight: Math.round(31 - 7 * compression)
+    readonly property real playerButtonHeight: 31 - 7 * compression
     readonly property bool compactControls: true // Reflow depends on available width, never a drag-height threshold.
     readonly property real effectiveControlsExtraHeight: Math.max(-52, Math.min(0, requestedControlsHeight))
     signal controlsHeightEdited(real value)
@@ -45,6 +45,7 @@ Panel {
     property bool subtitleSnapX: false
     property bool subtitleSnapY: false
     property string singleDragCueId: ""
+    property string singleDragLabel: ""
     property real singleDragAnchorX: 0
     property real singleDragAnchorY: 0
     property real singleDragBoxX: 0
@@ -53,8 +54,11 @@ Panel {
     property real singleDragBoxH: 0
     property real singleDragDx: 0
     property real singleDragDy: 0
+    property string dragScopeMode: "global" // "global" | "single" | "auto"
     readonly property var interactiveBoxes: media.interactiveCueBoxes || []
-    readonly property bool useIndependentCueDrag: interactiveBoxes.length > 1 || (interactiveBoxes.length === 1 && (!!interactiveBoxes[0].isSvg || !!interactiveBoxes[0].hasFx))
+    readonly property bool useIndependentCueDrag: dragScopeMode === "single"
+        ? (interactiveBoxes.length > 0)
+        : (dragScopeMode === "global" ? false : (interactiveBoxes.length > 1 || (interactiveBoxes.length === 1 && (!!interactiveBoxes[0].isSvg || !!interactiveBoxes[0].hasFx))))
     property string subtitleSignature: ""
     property string subtitleCueSignature: ""
     property string dismissedLayoutWarning: ""
@@ -173,7 +177,10 @@ Panel {
         if (!keepPreviewLayout) subtitlePreservePreviewLayout = false
         subtitleDragging = false; subtitleCommitPending = false
         subtitleDragX = 0; subtitleDragY = 0; subtitleSnapX = false; subtitleSnapY = false
-        singleDragCueId = ""; singleDragDx = 0; singleDragDy = 0
+        singleDragCueId = ""; singleDragLabel = ""; singleDragDx = 0; singleDragDy = 0
+        if (typeof assSubtitleOverlay !== "undefined" && assSubtitleOverlay && assSubtitleOverlay.clearInteractiveDrag) {
+            assSubtitleOverlay.clearInteractiveDrag()
+        }
     }
     function scheduleSubtitlePreviewLayout() { Qt.callLater(layoutSubtitlePreview) }
     function layoutSubtitlePreview() {
@@ -276,12 +283,14 @@ Panel {
         // sending onCanceled. Never carry its uncommitted offset to a new cue.
         if (signature !== subtitleSignature) { cancelSubtitleDrag(committedLayout); subtitleSignature = signature; stableSubtitleRows = values }
         scheduleSubtitlePreviewLayout()
+        if (typeof fallbackCaption !== "undefined" && fallbackCaption) fallbackCaption.update()
+        if (typeof stage !== "undefined" && stage) stage.update()
     }
     onStateChanged: syncMarkers()
     onMediaChanged: syncSubtitles()
     Component.onCompleted: { syncMarkers(); syncSubtitles() }
     implicitHeight: 430
-    readonly property real minimumPanelHeight: previewHeader.implicitHeight + (roiSetupHint.visible ? roiSetupHint.implicitHeight + 3 : 0) + (review ? 24 : Math.min(150, videoViewport.Layout.preferredHeight)) + controlContent.implicitHeight + 35
+    readonly property real minimumPanelHeight: 28 + (roiSetupHint.visible ? roiSetupHint.implicitHeight + 3 : 0) + (review ? 24 : Math.min(150, videoViewport.Layout.preferredHeight)) + controlContent.implicitHeight + 35
     ColumnLayout {
         id: previewContents
         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 8; anchors.topMargin: 4; spacing: 3
@@ -290,6 +299,7 @@ Panel {
         RowLayout {
             id: previewHeader; objectName: "previewHeader"
             Layout.fillWidth: true
+            Layout.minimumHeight: 28; Layout.preferredHeight: 28; Layout.maximumHeight: 28
             Label { objectName: "previewHeading"; textFormat: Text.PlainText; text: (panel.nonVideo ? "播放与定位" : "画面预览") + (panel.media.subtitleTextRoleLabel ? " · " + panel.media.subtitleTextRoleLabel : ""); font.pixelSize: 14; font.weight: Font.DemiBold; color: Theme.ink; Layout.minimumWidth: implicitWidth; Layout.fillWidth: !hiddenCueHint.visible }
             // Reuse the existing title line: a transient hint must neither
             // reserve empty control space nor resize the painted video.
@@ -302,6 +312,33 @@ Panel {
                 elide: Text.ElideRight; maximumLineCount: 1
                 ToolTip.visible: hintHover.hovered && hiddenCueHint.visible; ToolTip.text: text
                 HoverHandler { id: hintHover }
+            }
+            Md3SegmentedPill {
+                id: previewDragScopePill
+                objectName: "previewDragScopePill"
+                compact: true
+                readonly property bool scopeAvailable: panel.hasSubtitleStage && panel.settings.subtitlePreview !== false && !panel.roiSelecting
+                opacity: scopeAvailable ? 1.0 : 0.0
+                visible: opacity > 0.01
+                enabled: scopeAvailable
+                Behavior on opacity {
+                    enabled: Theme.motionEnabled
+                    NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                }
+                currentId: panel.dragScopeMode === "single" ? "single" : "global"
+                model: [
+                    {id: "global", label: "全曲位置", tip: "在画面上拖动可调整全曲默认字幕位置（按住 Alt 拖动可临时单句微调）"},
+                    {id: "single", label: "单句位置", tip: "在画面上拖动仅移动当前句 \\pos(x,y) 独立坐标（按住 Alt 可临时移动全曲）"}
+                ]
+                onSelected: value => { panel.dragScopeMode = value }
+            }
+            ActionButton {
+                objectName: "quickResetCuePosBtn"
+                visible: !!panel.selected.hasPositionOverride && !panel.state.candidateReadOnly
+                text: "恢复跟随全曲"
+                compact: true; implicitHeight: 24; focusPolicy: Qt.NoFocus
+                tip: "清除本句独立 \\pos 坐标，回到全曲默认字幕位置"
+                onClicked: panel.cmd("subtitle.resetCuePosition", {cueId: panel.selected.cueId})
             }
             ThemeDialog {
                 id: regionSetup; objectName: "regionSetupDialog"; parent: Overlay.overlay; anchors.centerIn: parent; width: Math.min(380, parent.width - 24); modal: true; title: "设置字幕识别选区"
@@ -500,10 +537,15 @@ Panel {
                 x: panel.stagePictureRect.x + panel.subtitleDragX; y: panel.stagePictureRect.y + panel.subtitleDragY
                 width: panel.stagePictureRect.width; height: panel.stagePictureRect.height
                 readonly property string activeAssScript: panel.controller ? (panel.controller.previewAssText || "") : (panel.media.previewAssText || "")
-                visible: panel.visible && panel.hasSubtitleStage && panel.settings.subtitlePreview !== false && panel.settings.libassPreview !== false && available && !!activeAssScript && !(subtitleRepeater.count > 0 && panel.hiddenRepeaterLabels >= subtitleRepeater.count)
+                readonly property int srcRenderWidth: Math.max(1, panel.media.width || Math.round(width))
+                readonly property int srcRenderHeight: Math.max(1, panel.media.height || Math.round(height))
+                readonly property real hdRenderScale: Math.min(3840.0 / srcRenderWidth, Math.max(1.0, 1080.0 / srcRenderHeight))
+                readonly property bool scrubFast: !!panel.media.scrubbing
+                readonly property real scrubScale: Math.min(1.0, Math.min(960.0 / srcRenderWidth, 540.0 / srcRenderHeight))
+                visible: panel.visible && panel.hasSubtitleStage && panel.settings.subtitlePreview !== false && panel.settings.libassPreview !== false && !panel.media.subtitleLayoutError && available && !!activeAssScript && !(subtitleRepeater.count > 0 && panel.hiddenRepeaterLabels >= subtitleRepeater.count)
                 enabled: visible
-                renderWidth: Math.max(1, panel.media.width || Math.round(width))
-                renderHeight: Math.max(1, panel.media.height || Math.round(height))
+                renderWidth: Math.max(1, Math.round(srcRenderWidth * (scrubFast ? scrubScale : hdRenderScale)))
+                renderHeight: Math.max(1, Math.round(srcRenderHeight * (scrubFast ? scrubScale : hdRenderScale)))
                 scriptText: activeAssScript
                 timestampMs: Math.max(0, Math.round((panel.media.positionSeconds || 0) * 1000))
             }
@@ -564,9 +606,45 @@ Panel {
                 // Retain accepted subtitle gestures inside the outer workspace Flickable.
                 preventStealing: true
                 anchors.fill: parent
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
                 enabled: panel.hasSubtitleStage && panel.settings.subtitlePreview !== false && !panel.roiSelecting && !panel.subtitleCommitPending && !panel.state.candidateReadOnly && !(panel.state.alignmentPreview || {}).active && panel.stagePictureRect.width > 0 && panel.stagePictureRect.height > 0
                 hoverEnabled: true
                 cursorShape: pressed || !!panel.singleDragCueId || hitInteractiveBox(mouseX, mouseY) !== null || hitRow(mouseX, mouseY) >= 0 ? Qt.SizeAllCursor : Qt.ArrowCursor
+                property string contextCueId: ""
+                MotionMenu {
+                    id: subtitleContextMenu
+                    objectName: "subtitleContextMenu"
+                    ownerActive: panel.visible
+                    MenuItem {
+                        objectName: "dragScopeAutoAction"
+                        text: "智能拖拽（默认）"
+                        checkable: true; checked: panel.dragScopeMode === "auto"
+                        onTriggered: panel.dragScopeMode = "auto"
+                    }
+                    MenuItem {
+                        objectName: "dragScopeGlobalAction"
+                        text: "始终拖动全曲统一位置"
+                        checkable: true; checked: panel.dragScopeMode === "global"
+                        onTriggered: panel.dragScopeMode = "global"
+                    }
+                    MenuItem {
+                        objectName: "dragScopeSingleAction"
+                        text: "始终仅拖动当前单句"
+                        checkable: true; checked: panel.dragScopeMode === "single"
+                        onTriggered: panel.dragScopeMode = "single"
+                    }
+                    MenuSeparator { }
+                    MenuItem {
+                        objectName: "resetCuePositionMenuAction"
+                        text: "恢复本句跟随全曲位置"
+                        enabled: !!(subtitleDragArea.contextCueId || panel.selected.cueId)
+                        onTriggered: panel.cmd("subtitle.resetCuePosition", {cueId: subtitleDragArea.contextCueId || panel.selected.cueId})
+                    }
+                    MenuItem {
+                        text: "字幕位置与排版…"
+                        onTriggered: panel.cmd("settings.subtitleStyle")
+                    }
+                }
                 function hitInteractiveBox(x, y) {
                     var list = panel.interactiveBoxes || []
                     var area = panel.stagePictureRect
@@ -602,13 +680,22 @@ Panel {
                 property real startBottom: 0
                 property int lockedAxis: 0
                 onPressed: mouse => {
-                    var useSingle = !(mouse.modifiers & Qt.AltModifier) && panel.useIndependentCueDrag
+                    if (mouse.button === Qt.RightButton) {
+                        var rbox = hitInteractiveBox(mouse.x, mouse.y)
+                        if (!rbox && hitRow(mouse.x, mouse.y) < 0) { mouse.accepted = false; return }
+                        contextCueId = rbox ? String(rbox.cueId || "") : String(panel.selected.cueId || "")
+                        subtitleContextMenu.popup(mouse.x, mouse.y)
+                        return
+                    }
+                    var baseSingle = panel.useIndependentCueDrag
+                    var useSingle = (mouse.modifiers & Qt.AltModifier) ? !baseSingle : baseSingle
                     var hitBox = useSingle ? hitInteractiveBox(mouse.x, mouse.y) : null
                     if (hitBox) {
                         panel.cancelSubtitleDrag()
                         startPoint = Qt.point(mouse.x, mouse.y)
                         var area = panel.stagePictureRect
                         panel.singleDragCueId = String(hitBox.cueId || "")
+                        panel.singleDragLabel = String(hitBox.label || "")
                         panel.singleDragAnchorX = Number(hitBox.anchorX || 960)
                         panel.singleDragAnchorY = Number(hitBox.anchorY || 920)
                         panel.singleDragBoxX = area.x + hitBox.xNormalized * area.width
@@ -636,6 +723,13 @@ Panel {
                     if (pressed && panel.singleDragCueId) {
                         panel.singleDragDx = mouse.x - startPoint.x
                         panel.singleDragDy = mouse.y - startPoint.y
+                        if (assSubtitleOverlay.visible && assSubtitleOverlay.setInteractiveDrag) {
+                            var vw = Math.max(1, panel.media.width || 1920)
+                            var vh = Math.max(1, panel.media.height || 1080)
+                            var dxScript = (panel.singleDragDx / Math.max(1, panel.stagePictureRect.width)) * vw
+                            var dyScript = (panel.singleDragDy / Math.max(1, panel.stagePictureRect.height)) * vh
+                            assSubtitleOverlay.setInteractiveDrag(panel.singleDragAnchorX, panel.singleDragAnchorY, dxScript, dyScript, false, panel.singleDragLabel)
+                        }
                         return
                     }
                     if (!pressed || !panel.subtitleDragging) return
@@ -716,6 +810,28 @@ Panel {
                 x: panel.stagePictureRect.x; y: panel.stagePictureRect.y + panel.stagePictureRect.height / 2 - height / 2
                 width: panel.stagePictureRect.width; height: 1; color: "#B5DECFFE"
             }
+            Rectangle {
+                objectName: "previewDragModeBadge"
+                visible: panel.subtitleDragging || !!panel.singleDragCueId
+                x: panel.stagePictureRect.x + 8
+                y: panel.stagePictureRect.y + 8
+                height: 22; radius: 6
+                width: previewDragBadgeText.implicitWidth + 16
+                color: "#CC241C35"
+                border.width: 1; border.color: "#88C1A7F2"
+                Label {
+                    id: previewDragBadgeText
+                    anchors.centerIn: parent
+                    textFormat: Text.PlainText
+                    font.pixelSize: 11; color: "#F2EBFF"
+                    text: panel.singleDragCueId
+                        ? ("正在调整：仅当前句独立位置 \\pos("
+                            + Math.round(panel.singleDragAnchorX + (panel.singleDragDx / Math.max(1, panel.stagePictureRect.width)) * (panel.media.width || 1920))
+                            + ", "
+                            + Math.round(panel.singleDragAnchorY + (panel.singleDragDy / Math.max(1, panel.stagePictureRect.height)) * (panel.media.height || 1080)) + ")")
+                        : "正在调整：全曲默认字幕位置（已单句定位的句子除外）"
+                }
+            }
             Badge { objectName: "subtitleLayoutPendingBadge"; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 8; visible: panel.hasSubtitleStage && !!panel.media.subtitleLayoutPending && panel.settings.subtitlePreview !== false; text: "更新字幕预览…" }
             Row {
                 anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 8; spacing: 3
@@ -770,7 +886,7 @@ Panel {
             id: transportSummary
             objectName: "transportSummary"
             Layout.fillWidth: true
-            Layout.preferredHeight: (frameSummary.height + (panel.compactControls ? 2 : 6)) + transportButtons.implicitHeight + (stacked ? Math.max(leftPlayerTools.implicitHeight, rightPlayerTools.implicitHeight) + 3 : 0)
+            Layout.preferredHeight: (frameSummary.height + (2 - 1.5 * panel.compression)) + transportButtons.implicitHeight + (stacked ? Math.max(leftPlayerTools.implicitHeight, rightPlayerTools.implicitHeight) + 3 : 0)
             // Side tools never participate in the central transport's anchoring.
             // On narrow panes they use the next line instead of displacing it.
             readonly property bool stacked: width < transportButtons.width + leftPlayerTools.width + rightPlayerTools.width + 8
@@ -807,7 +923,7 @@ Panel {
                 id: transportButtons; objectName: "transportButtons"
                 readonly property real buttonWidth: Math.min(32 - 8 * panel.compression, Math.max(24, (parent.width - 8 * spacing) / 9))
                 x: transportSummary.stacked ? (parent.width - width) / 2 : Math.max(leftPlayerTools.width + 4, Math.min((parent.width - width) / 2, parent.width - rightPlayerTools.width - width - 4))
-                y: frameSummary.height + 2; spacing: Math.round(4 - 2 * panel.compression)
+                y: frameSummary.height + 2; spacing: 4 - 2 * panel.compression
             TransportButton { implicitHeight: panel.playerButtonHeight; implicitWidth: transportButtons.buttonWidth; objectName: "transportPreviousCue"; glyph: "previous-cue"; tip: "上一句句首"; enabled: panel.ready && !!panel.previousCue.cueId && panel.previousCue.firstFrame > 0; windowActive: panel.windowActive; onClicked: panel.cmd("row.select", {id: panel.previousCue.cueId}) }
             TransportButton { implicitHeight: panel.playerButtonHeight; objectName: "transportCueFirst"; implicitWidth: transportButtons.buttonWidth; glyph: "prev"; tip: "跳到本句入点" + (panel.selected.firstFrame > 0 ? "（F" + panel.selected.firstFrame + "）" : ""); enabled: panel.ready && panel.selected.firstFrame > 0; windowActive: panel.windowActive; onClicked: panel.cmd("media.cueFirst") }
             TransportButton { implicitHeight: panel.playerButtonHeight; implicitWidth: transportButtons.buttonWidth; glyph: "back-five"; tip: "后退 5 帧（长按连续）"; delta: -5; enabled: panel.ready; windowActive: panel.windowActive; onStep: delta => panel.cmd("media.step", {delta: delta}) }
@@ -849,12 +965,14 @@ Panel {
                 readonly property bool foldTools: panel.compression > .6 && transportSummary.width < 600
                 TransportButton {
                     visible: true; implicitWidth: 25; height: panel.playerButtonHeight
-                    objectName: "morePlaybackTools"; glyph: "more"; tip: "更多播放工具"; onClicked: compactTools.open()
-                    Menu {
+                    objectName: "morePlaybackTools"; glyph: "more"; tip: "更多播放工具"; onClicked: compactTools.showMenu()
+                    MotionMenu {
                         id: compactTools
+                        ownerActive: panel.visible
                         MenuItem { objectName: "clearMarkersButton"; text: "清空标记点…"; enabled: (panel.state.markers || []).length > 0; onTriggered: clearMarkersDialog.open() }
                         MenuItem { text: "字幕预览"; checkable: true; checked: panel.settings.subtitlePreview !== false; onTriggered: panel.cmd("settings.set", {key:"subtitlePreview", value:checked}) }
                         MenuItem { objectName: "libassPreviewMenuItem"; text: "libass 特效实时渲染"; checkable: true; checked: panel.settings.libassPreview !== false; onTriggered: panel.cmd("settings.set", {key:"libassPreview", value:checked}) }
+                        MenuItem { objectName: "toggleDragScopeMenuItem"; text: panel.dragScopeMode === "single" ? "拖拽位置：当前仅单句（切换）" : (panel.dragScopeMode === "global" ? "拖拽位置：当前全曲统一（切换）" : "拖拽位置：智能自适应（切换）"); onTriggered: panel.dragScopeMode = panel.dragScopeMode === "auto" ? "single" : (panel.dragScopeMode === "single" ? "global" : "auto") }
                         MenuItem { text: "字幕位置与排版"; enabled: !(panel.state.alignmentPreview || {}).active; onTriggered: panel.cmd("settings.subtitleStyle") }
                         MenuItem { visible: panel.showRoiTools; height: visible ? implicitHeight : 0; text: panel.roiSelecting ? "取消框选" : "设置选区"; enabled: panel.ready && !panel.nonVideo && !(panel.state.candidateTask || {}).running; onTriggered: { if (panel.roiSelecting) panel.roiSelecting = false; else panel.beginRoiSetup() } }
                         MenuItem { visible: panel.showRoiTools; height: visible ? implicitHeight : 0; text: "显示 OCR 选区"; enabled: !panel.nonVideo; checkable: true; checked: panel.cropVisible; onTriggered: panel.cropVisible = checked }

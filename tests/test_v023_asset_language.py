@@ -7,9 +7,11 @@ from test_qt_entry_initialization_dev5 import bridge
 from lyricsync.model import Mapping, Translation
 
 
-def test_language_options_only_deployed_models(tmp_path):
+def test_language_options_only_deployed_models(tmp_path, monkeypatch):
     from desktop_qt.ocr_languages import language_options
     root=tmp_path/'models';root.mkdir()
+    # A real optional component in the test runner must not populate this empty install.
+    monkeypatch.setenv('LYRIA_OCR_MODELS_DIR', str(root))
     assert language_options('rapidocr','ppocrv4',tmp_path)==[]
     for name in ('ch_PP-OCRv4_det_infer.onnx','ch_ppocr_mobile_v2.0_cls_infer.onnx','japan_PP-OCRv4_rec_infer.onnx'):
         (root/name).touch()
@@ -126,7 +128,11 @@ def test_asset_clear_dialog_defaults_cancel(monkeypatch):
 def test_model_switch_refreshes_language_choices(bridge,monkeypatch):
     from desktop_qt import dialogs,ocr_languages
     from PySide6.QtWidgets import QDialog,QComboBox
-    monkeypatch.setattr(ocr_languages,'language_options',lambda engine,model,root:[('日语','jpn')] if model=='ppocrv4' else [('日语与英语','jpn+eng')])
+    from desktop_qt.local_alignment_settings import effective_cache_root
+    def deployed_languages(engine, model, root, *, cache_root):
+        assert engine == 'rapidocr' and cache_root == effective_cache_root(bridge.storage_dir)
+        return [('日语','jpn')] if model == 'ppocrv4' else [('日语与英语','jpn+eng')]
+    monkeypatch.setattr(ocr_languages, 'language_options', deployed_languages)
     def inspect(dialog):
         model=dialog.findChild(QComboBox,'ocrRecognitionModel');language=dialog.findChild(QComboBox,'ocrLanguage')
         assert language.currentData()=='jpn+eng'
@@ -236,9 +242,9 @@ def test_real_layout_worker_recovers_after_text_clear(bridge,monkeypatch):
     from test_qt_entry_initialization_dev5 import wait
     b=bridge;gate=threading.Event();started=threading.Event()
     original=export.project_layout_rows
-    def delayed(project):
+    def delayed(project, *, content_mode):
         started.set();assert gate.wait(3)
-        return original(project)
+        return original(project, content_mode=content_mode)
     monkeypatch.setattr(export,'project_layout_rows',delayed)
     b.document.project.inputs['ktv']='fixture.txt'
     b._begin_layout();wait(started.is_set)

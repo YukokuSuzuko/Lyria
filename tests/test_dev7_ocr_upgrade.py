@@ -70,13 +70,13 @@ def test_provider_raw_mode_bypasses_preprocessing():
     assert call.call_count == 1 and call.call_args.args[0] is image
 
 
-def test_provider_recovery_is_bounded_to_two_calls():
+def test_provider_empty_featureless_roi_does_not_rescan_another_full_frame():
     provider = vision.RapidOCRProvider.__new__(vision.RapidOCRProvider)
     provider.preprocess = 'subtitle'
     image = np.zeros((10, 20, 3), np.uint8)
-    with patch.object(provider, '_recognize_input', side_effect=[[], [detection()]]) as call:
+    with patch.object(provider, '_recognize_input', return_value=[]) as call:
         result = provider.recognize(image)
-    assert call.call_count == 2 and result[0].confidence <= .7
+    assert result == [] and call.call_count == 1 and call.call_args.args[0] is image
 
 
 def test_offline_model_missing_and_corrupt_fail_closed(tmp_path):

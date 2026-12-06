@@ -352,7 +352,7 @@ def test_entry_selection_is_not_inference_and_edit_uses_one_editor(chrome_ui,tmp
     project.settings["frame_markers"]=[3]
     project.mappings=[Mapping("manual",[],text_override="human edit",start=.2,end=1.,confirmed=True,human_edited=True)]
     bridge.media_controller.index=FrameIndex([n*.1 for n in range(40)],4.)
-    bridge._changed();QTest.qWait(80)
+    bridge._changed();bridge.autosave_timer.stop();QTest.qWait(80)
     before=deepcopy(project.to_dict());snapshot=bridge.document.snapshot();identity=bridge.document.id
     history=deepcopy(bridge.history.undo_stack)
     def forbidden(*args,**kwargs):pytest.fail("entry selection must not start inference")

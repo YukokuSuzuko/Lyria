@@ -18,7 +18,15 @@ class CachedOCR:
         from .vision import RapidOCRProvider,TesseractOCR,ocr_similarity,normalized,box_overlap
         from .ocr_preprocess import subtitle_image,needs_raw_recovery,recover_from_raw,text_key
         from .ocr_spatial import spatial_lines, tagged, deduplicate, same_slot, duplicate_region, _split_multiline_box, channels, component, vertical_overlap
-        implementation=hashlib.sha256(marshal.dumps(tuple(f.__code__ for f in (RapidOCRProvider.__init__,RapidOCRProvider.recognize,RapidOCRProvider._recognize_input,RapidOCRProvider._recognize_spatial_line,subtitle_image,needs_raw_recovery,recover_from_raw,text_key,TesseractOCR.__init__,TesseractOCR.recognize,ocr_similarity,normalized,box_overlap,spatial_lines,tagged,deduplicate,same_slot,duplicate_region,_split_multiline_box,channels,component,vertical_overlap)))).hexdigest()
+        from .ocr_preprocess import (adaptive_detections, retry_color_box, chromatic_band_box,
+                                    local_lab_distance, _visible_halo, _color_projection, _pixel_window, _runs, _readable)
+        from .ocr_spatial import split_colored_line
+        from .vision import edge_mask
+        color_impl=(adaptive_detections, retry_color_box, chromatic_band_box, local_lab_distance,
+                    _visible_halo, _color_projection, _pixel_window, _runs, _readable, split_colored_line, edge_mask,
+                    RapidOCRProvider._recognize, RapidOCRProvider._read_subtitle_crop, RapidOCRProvider._recognize_line_pixels,
+                    TesseractOCR._recognize_input, TesseractOCR._recognize_line_pixels)
+        implementation=hashlib.sha256(marshal.dumps(tuple(f.__code__ for f in (*color_impl,RapidOCRProvider.__init__,RapidOCRProvider.recognize,RapidOCRProvider._recognize_input,RapidOCRProvider._recognize_spatial_line,subtitle_image,needs_raw_recovery,recover_from_raw,text_key,TesseractOCR.__init__,TesseractOCR.recognize,ocr_similarity,normalized,box_overlap,spatial_lines,tagged,deduplicate,same_slot,duplicate_region,_split_multiline_box,channels,component,vertical_overlap)))).hexdigest()
         from importlib.metadata import version,PackageNotFoundError
         libraries={}
         for name in ('rapidocr','onnxruntime','onnxruntime-directml','pillow'):
@@ -41,12 +49,41 @@ class CachedOCR:
         import math
         def number(n):return type(n) in (int,float) and math.isfinite(n)
         def box(v):return isinstance(v,list) and len(v)==4 and all(number(n) for n in v)
-        def source(v):return isinstance(v,list) and len(v)<=8 and all(x in ('raw','minimum','tesseract') for x in v)
+        def source(v):return isinstance(v,list) and len(v)<=8 and all(x in ('raw','minimum','tesseract','lab_projection') for x in v)
+        def bounded_text(x): return isinstance(x,str) and len(x)<=4096
+        def score(x): return number(x) and 0<=x<=1
+        def pixels(v):
+            return (isinstance(v,list) and len(v)==4 and all(type(n) is int and 0<=n<=1000000 for n in v)
+                    and v[0]<v[2] and v[1]<v[3])
+        def color_fields(v):
+            if 'chromatic_band_recovery' in v and (v['chromatic_band_recovery'] is not True
+                                                   or v.get('eligible_for_alignment') is not False):
+                return False
+            if 'local_color_retry' in v:
+                q=v['local_color_retry']
+                if not (isinstance(q,dict) and set(q)=={'box','window','raw_text','raw_confidence','reason','selected','attempts'}
+                        and pixels(q['box']) and pixels(q['window']) and bounded_text(q['raw_text']) and score(q['raw_confidence'])
+                        and q['reason'] in ('low_confidence','color_halo') and q['selected'] in ('raw','minimum','lab_projection')
+                        and isinstance(q['attempts'],list) and len(q['attempts'])==2):
+                    return False
+                for a,method in zip(q['attempts'],('minimum','lab_projection')):
+                    if not (isinstance(a,dict) and set(a)=={'method','text','confidence'} and a['method']==method
+                            and bounded_text(a['text']) and score(a['confidence'])):
+                        return False
+            if 'color_split_from' in v:
+                q=v['color_split_from']
+                if not (isinstance(q,dict) and set(q)=={'box','text','confidence','valley','delta_e','part'}
+                        and pixels(q['box']) and bounded_text(q['text']) and score(q['confidence'])
+                        and type(q['part']) is int and q['part'] in (0,1) and number(q['delta_e']) and 28<q['delta_e']<=400
+                        and isinstance(q['valley'],list) and len(q['valley'])==2 and all(type(n) is int for n in q['valley'])
+                        and q['box'][0]<q['valley'][0]<q['valley'][1]<q['box'][2]):
+                    return False
+            return True
         def component(v, depth=0):
             required={'text','box','confidence','source_channels'}
-            optional={'spatial_split','line_index','observation_status','eligible_for_alignment','provenance'}
+            optional={'spatial_split','line_index','observation_status','eligible_for_alignment','provenance','local_color_retry','color_split_from','chromatic_band_recovery'}
             if not (isinstance(v,dict) and required<=set(v)<=required|optional
-                    and isinstance(v['text'],str) and len(v['text'])<=100000 and box(v['box'])
+                    and color_fields(v) and isinstance(v['text'],str) and len(v['text'])<=100000 and box(v['box'])
                     and number(v['confidence']) and 0<=v['confidence']<=1 and source(v['source_channels'])):return False
             if 'line_index' in v and not (type(v['line_index']) is int and 0<=v['line_index']<=512):return False
             if 'eligible_for_alignment' in v and type(v['eligible_for_alignment']) is not bool:return False
@@ -59,8 +96,8 @@ class CachedOCR:
             if not isinstance(v,dict):return False
             allowed={'source_channels','alternatives','observation_status','eligible_for_alignment',
                      'spatial_split','block_original','line_index','line_slot','spatial_version',
-                     'components','assembly','component_text'}
-            if not set(v)<=allowed:return False
+                     'components','assembly','component_text','local_color_retry','color_split_from','chromatic_band_recovery'}
+            if not set(v)<=allowed or not color_fields(v):return False
             for key,item in v.items():
                 if key=='source_channels' and not source(item):return False
                 if key in ('alternatives','components') and not (isinstance(item,list) and len(item)<=512 and all(component(c) for c in item)):return False

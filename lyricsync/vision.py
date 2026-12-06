@@ -109,7 +109,8 @@ def box_overlap(a, b):
 class TesseractOCR:
     name = "tesseract"
 
-    def __init__(self, language="jpn+eng", cache_root=None, **_):
+    def __init__(self, language="jpn+eng", cache_root=None, preprocess="subtitle", **_):
+        self.preprocess = preprocess
         from .local_models import TESSERACT, _OCR_HINT, _tesseract_location, verified_ocr_component
         root, binary, managed = _tesseract_location(cache_root, resources_dir=resources())
         if managed:
@@ -135,18 +136,33 @@ class TesseractOCR:
         missing = set(language.split("+")) - set(installed)
         if missing:
             raise ValueError("缺少 OCR 语言模型：" + ", ".join(sorted(missing)) + "。" + _OCR_HINT)
+        from .ocr_preprocess import PREPROCESS_VERSION
         self.signature = {"name": self.name, "version": str(pytesseract.get_tesseract_version()),
+                          "preprocess_version": PREPROCESS_VERSION, "preprocess": preprocess,
                           "lang": language,
                           "models": {n: file_hash(data / (n + ".traineddata")) for n in language.split("+")}}
 
     def recognize(self, image):
+        from .ocr_preprocess import adaptive_detections
+        from .ocr_spatial import spatial_lines, tagged
+        if self.preprocess == 'raw':
+            found = tagged(self._recognize_input(image), 'tesseract')
+        else:
+            found = adaptive_detections(image, self._recognize_input, self._recognize_line_pixels,
+                                        channel='tesseract')
+        return spatial_lines(found, image, lambda box: self._recognize_line_pixels(patch(image, box)))
+
+    def _recognize_line_pixels(self, image):
+        found = self._recognize_input(image, psm=7)
+        return (found[0].text, found[0].confidence) if len(found) == 1 else None
+
+    def _recognize_input(self, image, psm=11):
         import cv2
         import pytesseract
-        original_image = image
         scale = min(2.0, max(1.0, 1100 / image.shape[1]))
         image = cv2.resize(image, None, fx=scale, fy=scale)
         data = pytesseract.image_to_data(cv2.cvtColor(image, cv2.COLOR_BGR2RGB), lang=self.language,
-                                         config=self.config + " --psm 11", output_type=pytesseract.Output.DICT,
+                                         config=self.config + f" --psm {psm}", output_type=pytesseract.Output.DICT,
                                          timeout=25)
         groups = {}
         for i, text in enumerate(data["text"]):
@@ -163,8 +179,7 @@ class TesseractOCR:
                    max(data["top"][i]+data["height"][i] for i in indexes)]
             result.append(Detection(text, [round(v / scale) for v in box],
                                     sum(float(data["conf"][i]) for i in indexes)/len(indexes)/100))
-        from .ocr_spatial import tagged, spatial_lines
-        return spatial_lines(tagged(result, 'tesseract'), original_image)
+        return result
 
 
 class RapidOCRProvider:
@@ -283,51 +298,26 @@ class RapidOCRProvider:
             return self._recognize(image)
 
     def _recognize(self, image):
+        if self.preprocess != "raw":
+            return self._read_subtitle_crop(image)
         from .ocr_spatial import tagged, spatial_lines
-        if self.preprocess == "raw":
-            found = tagged(self._recognize_input(image), 'raw')
-        else:
-            from .ocr_preprocess import recover_clipped_subtitle, recover_empty_wide_subtitle
-            lines = self._read_subtitle_crop(image)
-            if not lines:
-                return recover_empty_wide_subtitle(image, self._read_subtitle_crop)
-            from dataclasses import replace
-            height,width = image.shape[:2]
-            for i,d in enumerate(lines):
-                x1,y1,x2,y2 = d.box
-                if (width < 6*height or d.confidence >= .85 or x2-x1 >= .4*width
-                        or not (.35*width <= (x1+x2)/2 <= .65*width)
-                        or not 2 <= len(normalized(d.text)) <= 8):
-                    continue
-                pad = round(.6*(y2-y1))
-                left,right = max(0,x1-pad), min(width,x2+pad)
-                retry = self._read_subtitle_crop(image[:,left:right])
-                if len(retry) == 1:
-                    alt = retry[0]
-                    box = [alt.box[0]+left,alt.box[1],alt.box[2]+left,alt.box[3]]
-                    if (alt.confidence >= max(.88,d.confidence+.08) and box_overlap(box,d.box) > .8
-                            and ocr_similarity(alt.text,d.text) >= .65):
-                        lines[i] = replace(d,text=alt.text,confidence=alt.confidence,
-                            evidence=dict(d.evidence,tight_crop_reading=alt.text,tight_crop_prior=d.text))
-            return recover_clipped_subtitle(image, lines, self._read_subtitle_crop)
+        found = tagged(self._recognize_input(image), 'raw')
         return spatial_lines(found, image, lambda box: self._recognize_spatial_line(image, box))
 
     def _read_subtitle_crop(self, image):
-        from .ocr_spatial import tagged, spatial_lines
-        from .ocr_preprocess import subtitle_image, needs_raw_recovery, recover_from_raw
-        enhanced = tagged(self._recognize_input(subtitle_image(image)), 'minimum')
-        found = (recover_from_raw(enhanced, tagged(self._recognize_input(image), 'raw'))
-                 if needs_raw_recovery(enhanced) else enhanced)
+        from .ocr_preprocess import adaptive_detections
+        from .ocr_spatial import spatial_lines
+        found = adaptive_detections(image, self._recognize_input, self._recognize_line_pixels)
         return spatial_lines(found, image, lambda box: self._recognize_spatial_line(image, box))
 
     def _recognize_spatial_line(self, image, box):
-        """Read the actual union crop once; never replace it from reference lyrics."""
-        from rapidocr.ch_ppocr_rec.typings import TextRecInput
-        x1,y1,x2,y2 = box
-        crop = image[max(0,y1-2):min(image.shape[0],y2+2),
-                     max(0,x1-2):min(image.shape[1],x2+2)]
+        """Read the observed region, without a detector's new coordinates or reference lyrics."""
+        return self._recognize_line_pixels(patch(image, box))
+
+    def _recognize_line_pixels(self, crop):
         if not crop.size or not getattr(self, 'engines', None):
             return None
+        from rapidocr.ch_ppocr_rec.typings import TextRecInput
         candidates=[]
         for engine in self.engines:
             result=engine.text_rec(TextRecInput(img=crop))
@@ -391,19 +381,35 @@ def make_ocr(settings, references=()):
 
 
 def edge_mask(image):
+    """Canny on the strongest 2-D luma or opponent-color gradient at each pixel."""
     import cv2
     import numpy as np
     if image is None or image.size == 0:
         return np.zeros((1, 1), np.uint8)
-    # Contrast-normalized gradient responds to shape rather than RGB highlight.
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     low, high = np.percentile(gray, (10, 99.8))
     if high-low < 7:
         high = float(gray.max())
-    if high-low < 7:
-        return np.zeros(gray.shape, np.uint8)
-    gray = np.clip((gray.astype(np.float32)-low)*255/max(16, high-low), 0, 255).astype(np.uint8)
-    return cv2.Canny(gray, 55, 145)
+    # Preserve low-contrast luma text without amplifying a flat/noisy background.
+    if high-low >= 7:
+        luma = np.clip((gray.astype(np.float32)-low)*255/max(32, high-low), 0, 255).astype(np.uint8)
+        dx = cv2.Sobel(luma, cv2.CV_16S, 1, 0)
+        dy = cv2.Sobel(luma, cv2.CV_16S, 0, 1)
+    else:
+        dx, dy = np.zeros_like(gray, dtype=np.int16), np.zeros_like(gray, dtype=np.int16)
+    best = dx.astype(np.int32)**2 + dy.astype(np.int32)**2
+    lab = cv2.cvtColor(image, cv2.COLOR_BGR2LAB)
+    for chroma in cv2.split(lab)[1:]:
+        smooth = cv2.GaussianBlur(chroma, (3, 3), .70)
+        cx = np.rint(.85*cv2.Sobel(smooth, cv2.CV_16S, 1, 0)).astype(np.int16)
+        cy = np.rint(.85*cv2.Sobel(smooth, cv2.CV_16S, 0, 1)).astype(np.int16)
+        magnitude = cx.astype(np.int32)**2 + cy.astype(np.int32)**2
+        select = magnitude > best
+        np.copyto(dx, cx, where=select)
+        np.copyto(dy, cy, where=select)
+        np.maximum(best, magnitude, out=best)
+    # Non-maximum suppression and hysteresis retain thin strokes for tracking.
+    return cv2.Canny(dx, dy, 28, 64, L2gradient=True)
 
 
 def patch(image, box, pad=2):
@@ -672,16 +678,20 @@ def refine_track(video, track, interval, threshold, cancel, text_probe=None):
         left, right = max(0, coarse-interval*1.6), min(video.info["duration"], coarse+interval*1.6)
         # Do not refine into another occurrence of identical text across an
         # already observed disappearance. Duration is not a split heuristic.
-        if boundary == "start" and track.prior_absent is not None:
-            left = max(left, max(0.0, track.prior_absent - frame_step))
+        start_floor = track.prior_absent if boundary == 'start' else None
+        if start_floor is not None:
+            left = max(left, start_floor)
         if boundary == "end" and track.next_absent is not None:
             right = min(right, track.next_absent + frame_step)
+        # Seeking tolerates tiny timestamp differences, but an earlier decoded
+        # frame must never become evidence for this occurrence's starting edge.
         observations = [(t, visibility_score(track.template, frame, track.box))
-                        for t, frame in video.frames(left, right, cancel)]
+                        for t, frame in video.frames(left, right, cancel)
+                        if start_floor is None or t >= start_floor]
         visible = [i for i, (_, score) in enumerate(observations) if score >= threshold]
         if not visible:
             notes.append(f'{boundary} 进出点精查未检出清晰文字，暂保留粗扫时间')
-            brackets.append([max(0, coarse-interval), min(video.info["duration"], coarse+interval)])
+            brackets.append([max(left, coarse-interval), min(right, coarse+interval)])
             if boundary == 'end':
                 last = next_pts(track.last_ocr, observations)
             continue
@@ -771,11 +781,13 @@ def scan(video_path, settings, cache, references=(), progress=lambda p,m: None,
     tick=time.monotonic();provider = provider or make_ocr(settings,references)
     metrics['model_seconds']=time.monotonic()-tick
     video.info['ocr_runtime']=provider.signature
-    signature = {"algorithm": "visual-v3.4-verified-short-boundaries", "video":digest,"ocr":provider.signature,
+    signature = {"algorithm": "visual-v3.5-color-edge-tracking", "video":digest,"ocr":provider.signature,
                  "references":list(references),
                  "roi":roi,"fps":fps,"visibility":threshold,"max_gap":settings.get("max_gap",.45),
                  "range":[left,right],"rescan_token":settings.get('rescan_token')}
-    completed_key = cache.key("scan",signature)
+    # Invalidate refined PTS and final tracks, not the unchanged per-frame OCR.
+    boundary_signature = dict(signature, boundary_algorithm="prior-absence-pts-v1")
+    completed_key = cache.key("scan",boundary_signature)
     completed = cache.get(completed_key)
     if completed is not None:
         metrics.update(complete_cache_hit=True,total_seconds=time.monotonic()-scan_started)
@@ -884,7 +896,7 @@ def scan(video_path, settings, cache, references=(), progress=lambda p,m: None,
         if tr.shape_hits > len(tr.texts)*2:
             notes.append('文字中途较模糊，主要按轮廓推算持续时间，请核对')
         owner = tr.observations[0]['evidence'].get('roi_owner') if tr.observations else None
-        refine_key = cache.key("boundary",{"scan":signature,"first":tr.first,"last":tr.last,"box":tr.box,"text":name,"seed":tr.seed_time})
+        refine_key = cache.key("boundary",{"scan":boundary_signature,"first":tr.first,"last":tr.last,"box":tr.box,"text":name,"seed":tr.seed_time})
         refined = cached_get(refine_key)
         if refined is None:
             tick=time.monotonic()
@@ -918,6 +930,8 @@ def scan(video_path, settings, cache, references=(), progress=lambda p,m: None,
                               {"coarse_first":tr.first,"coarse_last":tr.last,"seed_time":tr.seed_time,
                                "shape_hits":tr.shape_hits,"samples":tr.samples,"visibility_threshold":threshold,
                                "line_slot":[tr.box[1],tr.box[3]],
+                               **({"chromatic_band_recovery": True} if any(
+                                   obs["evidence"].get("chromatic_band_recovery") for obs in tr.observations) else {}),
                                "recognition_confidence":sum(tr.confidences)/len(tr.confidences),
                                "components":tr.observations,
                                "source_channels":list(dict.fromkeys(c for obs in tr.observations

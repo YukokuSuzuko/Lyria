@@ -228,21 +228,21 @@ def test_qml_components_and_main_window_v061(qt_app, tmp_path):
         win = engine.rootObjects()[0]
         delay(80)
 
-        # Header controls: dual-segment pill without emojis + F4 + renamed export button without glyph
-        mode_switch = _find(win.contentItem(), "topReviewModeSwitch")
+        # Header controls: streamlined mode entry in panel header + renamed export button without glyph
+        assert _find(win.contentItem(), "topReviewModeSwitch") is None
+        mode_btn = _find(win.contentItem(), "reviewToggleFullWidthBtn")
         export_btn = _find(win.contentItem(), "exportStageButton")
-        assert mode_switch is not None and export_btn is not None
+        assert mode_btn is not None and export_btn is not None
         assert export_btn.property("text") == "导出 / 压制"
         assert export_btn.property("glyph") == ""
 
-        # Four-pane ASS bar & Show Code check
+        # Four-pane ASS bar default-collapsed behind [FX] toggle & display options menu
         assert _find(win.contentItem(), "fourPaneAssBar") is not None
-        assert _find(win.contentItem(), "reviewShowAssCodeCheck") is not None
+        assert _find(win.contentItem(), "toggleFourPaneAssBarBtn") is not None
+        assert _find(win.contentItem(), "reviewDisplayOptionsBtn") is not None
 
-        # Switch to FullWidthReview via top pill button
-        full_btn = _find(win.contentItem(), "topModeFullWidthBtn")
-        assert full_btn is not None
-        QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, full_btn.mapToScene(QPointF(full_btn.width() / 2, full_btn.height() / 2)).toPoint())
+        # Switch to FullWidthReview via panel header button
+        QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, mode_btn.mapToScene(QPointF(mode_btn.width() / 2, mode_btn.height() / 2)).toPoint())
         delay(60)
         assert win.property("fullWidthReview") is True
 
@@ -253,8 +253,9 @@ def test_qml_components_and_main_window_v061(qt_app, tmp_path):
         del_btn = _find(win.contentItem(), "fullDeleteBtn")
         assert del_btn is not None and int(del_btn.property("focusPolicy")) == int(Qt.NoFocus)
 
-        fx_mode_btn = _find(win.contentItem(), "fullModeFxBtn")
-        assert fx_mode_btn is not None and "✨" not in str(fx_mode_btn.property("text"))
+        fx_tab_bar = _find(win.contentItem(), "fullFxTabBar")
+        assert fx_tab_bar is not None
+        assert mode_btn.property("text") == "返回四窗"
 
         zoom25_btn = _find(win.contentItem(), "fullStageZoom25xBtn")
         stage = _find(win.contentItem(), "fullPreviewStage")

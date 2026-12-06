@@ -20,6 +20,125 @@ def mapping_text(project, mapping, lookup=None):
     return '\n'.join(lookup.get(s['id'],'')[s['start']:s['end']] for s in segments(project,mapping,lookup))
 
 
+SOURCE_EDIT_REPLACES = 'cue_source_replaces'
+
+
+def _edited_lyric(lyric):
+    return lyric.subtitle_metadata.get('cue_source_edit') is True
+
+
+def _event_index(lyrics):
+    result = {}
+    for lyric in lyrics.values():
+        if not _edited_lyric(lyric) and lyric.event_ids:
+            result.setdefault(tuple(lyric.event_ids), []).append(lyric.id)
+    return result
+
+
+def _source_origin_ids(lyric, lyrics, events):
+    """None denotes a legacy edit with no provable source occurrence."""
+    if not _edited_lyric(lyric):
+        return [lyric.id]
+    metadata = lyric.subtitle_metadata
+    if SOURCE_EDIT_REPLACES in metadata:
+        ids = metadata[SOURCE_EDIT_REPLACES]
+        if (isinstance(ids, list) and all(isinstance(i, str) and i in lyrics and
+                not _edited_lyric(lyrics[i]) for i in ids) and len(set(ids)) == len(ids)):
+            return list(ids)
+        return None
+    # A v0.6.4 one-to-one edit copied the immutable imported event IDs.
+    matches = events.get(tuple(lyric.event_ids), []) if lyric.event_ids else []
+    return list(matches) if len(matches) == 1 else None
+
+
+def record_source_edit_origins(previous, updated):
+    """Attach origin IDs to newly adopted source edits without modifying imports.
+
+    The existing controller creates a copy of a source lyric. At adoption we
+    have both revisions of the same cue and can identify exactly what it
+    replaced, even for untimed identical chorus lines with no event IDs.
+    """
+    prior_lyrics = {lyric.id: lyric for lyric in previous.lyrics}
+    lyrics = {lyric.id: lyric for lyric in updated.lyrics}
+    events = _event_index(prior_lyrics)
+    before = {row.id: row for row in previous.mappings}
+    for row in updated.mappings:
+        old = before.get(row.id)
+        if old is None or len(row.lyric_ids) != 1:
+            continue
+        edited = lyrics.get(row.lyric_ids[0])
+        if edited is None or not _edited_lyric(edited):
+            continue
+        prev_text = prior_lyrics.get(edited.id)
+        if prev_text is not None and prev_text.text == edited.text:
+            continue
+        if prev_text is None and SOURCE_EDIT_REPLACES not in edited.subtitle_metadata:
+            claimed = []
+            for identity in old.lyric_ids:
+                if identity not in prior_lyrics:
+                    break
+                owners = _source_origin_ids(prior_lyrics[identity], prior_lyrics, events)
+                if owners is None or any(owner not in lyrics for owner in owners):
+                    break
+                claimed.extend(owners)
+            else:
+                edited.subtitle_metadata[SOURCE_EDIT_REPLACES] = list(dict.fromkeys(claimed))
+        if row.karaoke_units and row.karaoke_units == old.karaoke_units:
+            from .karaoke import unknown_karaoke_source
+            row.karaoke_units = unknown_karaoke_source(row.karaoke_units)
+
+
+def vocal_reference_lyrics(project):
+    """One reference per source occurrence; superseded edits stay archival."""
+    all_lyrics = {lyric.id: lyric for lyric in project.lyrics}
+    originals = [lyric for lyric in project.lyrics if not _edited_lyric(lyric) and lyric.text.strip()]
+    positions = {lyric.id: pos for pos, lyric in enumerate(originals)}
+    events = _event_index(all_lyrics)
+    active = list(dict.fromkeys(identity for row in project.mappings for identity in row.lyric_ids))
+    extras, proposals, claims = [], {}, {}
+    for identity in active:
+        lyric = all_lyrics.get(identity)
+        if lyric is None or not _edited_lyric(lyric) or not lyric.text.strip():
+            continue
+        owners = _source_origin_ids(lyric, all_lyrics, events)
+        if owners == [] or (owners is None and not originals):
+            # No imported occurrence was replaced; retain this independently
+            # authored row once. Legacy ambiguous aliases otherwise stay out.
+            extras.append(lyric)
+        if not owners or any(i not in positions for i in owners):
+            continue
+        slots = [positions[i] for i in owners]
+        if slots != list(range(slots[0], slots[0] + len(slots))):
+            continue  # Cannot put a multi-line edit in one exact acoustic position.
+        proposals[identity] = (lyric, owners)
+        for i in owners:
+            claims[i] = claims.get(i, 0) + 1
+    inserted, replaced = {}, set()
+    for lyric, owners in proposals.values():
+        if all(claims[i] == 1 for i in owners):
+            inserted[owners[0]] = lyric
+            replaced.update(owners[1:])
+    return [inserted.get(lyric.id, lyric) for lyric in originals if lyric.id not in replaced] + extras
+
+
+def retime_karaoke_units(units, start, end, new_start, new_end):
+    """Preserve an explicit whole-cue move, otherwise clip absolute evidence."""
+    if not units or not valid_time(new_start, new_end):
+        return []
+    from .karaoke import clip_karaoke_units
+    if valid_time(start, end) and math.isclose(new_start - start, new_end - end, abs_tol=1e-9):
+        delta = new_start - start
+        shifted = deepcopy(units)
+        if any(unit['start'] + delta < -1e-9 for unit in shifted):
+            return clip_karaoke_units(units, new_start, new_end)
+        for unit in shifted:
+            for span in [unit, *unit['morae']]:
+                span['start'] = max(0.0, span['start'] + delta)
+                span['end'] += delta
+        units = shifted
+    return clip_karaoke_units(units, new_start, new_end)
+
+
 def pending_text_links(project):
     """Persistent directed edges between existing cues awaiting text allocation.
 
@@ -214,6 +333,11 @@ def split_mapping(project,mapping_id,character,cut=None):
     a.end=b.start=cut
     from .alignment_token_editing import split_tokens
     a.alignment_tokens,b.alignment_tokens,ambiguous=split_tokens(m.alignment_tokens,cut)
+    if m.karaoke_units:
+        from .karaoke import split_cue_karaoke
+        source = text if m.text_role != 'translation' else None
+        a.karaoke_units, b.karaoke_units = split_cue_karaoke(
+            m.karaoke_units, cut, character if source is not None else None, source_text=source)
     if ambiguous:
         a.reasons.append('跨拆分点逐字证据保留原始区间，字符归属待复核')
     index=project.mappings.index(m);project.mappings[index:index+1]=[a,b]
@@ -249,6 +373,11 @@ def merge_mappings(project,ids, *, order=None):
         combined.reasons=list(dict.fromkeys(target.reasons+source.reasons))
         from .alignment_token_editing import merged_tokens
         combined.alignment_tokens=merged_tokens([source,target])
+        if source.karaoke_units or target.karaoke_units:
+            from .karaoke import merge_cue_karaoke
+            combined.karaoke_units = merge_cue_karaoke(
+                [(row.karaoke_units, mapping_text(project, row) if row.text_role != 'translation' else None)
+                 for row in (source, target)], start=combined.start, end=combined.end)
         combined.confirmed=False;combined.locked=True;combined.human_edited=True;combined.method='human_pair'
         project.mappings=[combined if m.id==target.id else m for m in project.mappings if m.id!=source.id]
         _replace_pending(project,{source.id,target.id},target.id,target.id)
@@ -287,6 +416,11 @@ def merge_mappings(project,ids, *, order=None):
     if len(timed)!=len(rows):combined.reasons.append('合并项中包含未打轴的句子，已沿用现有起止时间，请核对进出点')
     from .alignment_token_editing import merged_tokens
     combined.alignment_tokens=merged_tokens(rows)
+    if any(row.karaoke_units for row in rows):
+        from .karaoke import merge_cue_karaoke
+        combined.karaoke_units = merge_cue_karaoke(
+            [(row.karaoke_units, mapping_text(project, row) if row.text_role != 'translation' else None)
+             for row in rows], start=combined.start, end=combined.end)
     combined.confirmed=False;combined.locked=True;combined.human_edited=True;combined.method='human_merge'
     index=min(project.mappings.index(m) for m in rows)
     candidate=copy(project);candidate.settings=deepcopy(project.settings)
@@ -315,7 +449,9 @@ class Editor:
         start=boundaries.get('start',row.start);end=boundaries.get('end',row.end)
         validate_boundaries(start,end,duration=self.project.video.get('duration') or None)
         if (start,end)==(row.start,row.end):return False
+        units = retime_karaoke_units(row.karaoke_units, row.start, row.end, start, end)
         self.history.push(self.project,'修改字幕时间');row.start,row.end=start,end
+        row.karaoke_units = units
         self.changed(row);return True
 
     def set_times(self, updates, label='批量修改时间'):
@@ -333,6 +469,7 @@ class Editor:
                 start,end=boundaries.get('start',row.start),boundaries.get('end',row.end)
                 validate_boundaries(start,end,duration=draft.video.get('duration') or None)
                 if (start,end)!=(row.start,row.end):
+                    row.karaoke_units = retime_karaoke_units(row.karaoke_units, row.start, row.end, start, end)
                     row.start,row.end=start,end
                     row.human_edited=True;row.locked=True;row.confirmed=False
                     changed=True
@@ -363,6 +500,9 @@ class Editor:
             from .alignment_token_editing import unknown
             row.alignment_tokens=unknown(row.alignment_tokens)
             row.reasons.append('原词已编辑，保留逐字声学证据但需重新确认字符归属')
+        if row.text_role != 'translation' and row.karaoke_units:
+            from .karaoke import unknown_karaoke_source
+            row.karaoke_units = unknown_karaoke_source(row.karaoke_units)
         self.changed(row);return True
 
     def confirm(self,identity,value=True,before_notify=None):
@@ -474,6 +614,9 @@ class Editor:
             part.lineage_ids=list(dict.fromkeys(original.lineage_ids+[original.id]))
             part.human_edited=True;part.method='human_razor';part.text_segments=segments(candidate,original)
         a.text_override=mapping_text(candidate,original);b.text_override='';a.end=b.start=cut
+        if original.karaoke_units:
+            from .karaoke import split_cue_karaoke
+            a.karaoke_units, b.karaoke_units = split_cue_karaoke(original.karaoke_units, cut)
         position=candidate.mappings.index(original);candidate.mappings[position:position+1]=[a,b]
         _replace_pending(candidate,{identity},a.id,b.id)
         _store_pending(candidate,pending_text_links(candidate)+[{'left':a.id,'right':b.id}])
@@ -514,6 +657,9 @@ class Editor:
                 if segment not in provenance:provenance.append(segment)
             for row,part in ((a,text[:character]),(b,text[character:])):
                 row.text_override=part;row.text_segments=deepcopy(provenance)
+                if row.text_role != 'translation' and row.karaoke_units:
+                    from .karaoke import unknown_karaoke_source
+                    row.karaoke_units = unknown_karaoke_source(row.karaoke_units)
                 row.translation_ids=list(dict.fromkeys(s['id'] for s in provenance))
         if not mark_done:
             for row in (a,b):

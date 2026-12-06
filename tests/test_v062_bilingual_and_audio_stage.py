@@ -269,7 +269,7 @@ def test_review_editors_and_single_timeline_block(ui):
     assert b.command('history.undo',{})
     for full,label,editor in [(False,'rowSource_m0','rowSourceEditor_m0'),(True,'fullSource_m0','fullSourceEditor_m0')]:
         if full:
-            click_at(w,find(w,'topModeFullWidthBtn'))
+            click_at(w,find(w,'reviewToggleFullWidthBtn'))
             settle(ui.app,lambda:bool(w.property('fullWidthReview')))
         cell=find(w,label)
         click_at(w,cell,double=True)
@@ -337,7 +337,7 @@ def test_audio_wave_native_fallback_and_drag(ui,tmp_path,monkeypatch):
     assert b.document.project.to_dict()==before
     b.document.project.settings['libass_preview']=True
     b._changed()
-    click_at(w,find(w,'topModeFullWidthBtn'))
+    click_at(w,find(w,'reviewToggleFullWidthBtn'))
     settle(ui.app,lambda:find(w,'fullAudioWaveStage') and find(w,'fullAudioWaveStage').isVisible())
     full = find(w,'fullAudioWaveStage')
     native = find(w,'fullPreviewOverlay')

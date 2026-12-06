@@ -18,7 +18,14 @@ QtObject {
             var from = currentValue, to = targetValue
             if (from.a === 0) from = Qt.rgba(to.r, to.g, to.b, 0)
             if (to.a === 0) to = Qt.rgba(from.r, from.g, from.b, 0)
-            animation.from = from; animation.to = to
+            var step = Qt.rgba(
+                from.r + (to.r - from.r) * 0.02,
+                from.g + (to.g - from.g) * 0.02,
+                from.b + (to.b - from.b) * 0.02,
+                from.a + (to.a - from.a) * 0.02
+            )
+            currentValue = step
+            animation.from = step; animation.to = to
             animation.duration = duration; animation.start()
         }
     }

@@ -14,7 +14,7 @@ QtObject {
     readonly property bool running: animation.running
     function update() {
         animation.stop()
-        if (!initialized || !motion || currentValue === targetValue) currentValue = targetValue
+        if (!initialized || !motion || Math.abs(targetValue - currentValue) <= 1e-6) currentValue = targetValue
         else { animation.from = currentValue; animation.to = targetValue; animation.duration = duration; animation.start() }
     }
     onTargetValueChanged: update()

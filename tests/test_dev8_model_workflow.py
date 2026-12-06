@@ -55,7 +55,8 @@ def test_reference_works_without_timeline(make):
     d=make(p)
     assert d.text_source.currentData()=="reference"
     rows=d._source_rows();assert len(rows)==2 and rows[0]["id"]!=rows[1]["id"]
-    assert "共 2 句" in d.source_role.text()
+    assert d.lyric_count.text() == "共 2 句"
+    assert not p.mappings
 
 def test_paste_preserves_lines_and_repetitions(make,app):
     d=make();app.clipboard().setText("一行目\n同じ\n同じ")

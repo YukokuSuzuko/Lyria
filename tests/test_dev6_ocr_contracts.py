@@ -46,7 +46,7 @@ def test_pipeline_no_fake_original_and_no_legacy_auto_api(tmp_path,translated):
     assert saved.visuals[0].text=='recognized'
 
 
-def test_settings_dialog_recommended_and_shared_sampling_bounds(monkeypatch):
+def test_settings_dialog_recommended_and_shared_sampling_bounds(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from PySide6.QtWidgets import QApplication,QDialog,QComboBox,QDoubleSpinBox
     from desktop_qt.dialogs import ocr_settings
@@ -61,7 +61,9 @@ def test_settings_dialog_recommended_and_shared_sampling_bounds(monkeypatch):
         return QDialog.DialogCode.Rejected
     monkeypatch.setattr(QDialog,'exec',inspect)
     for settings in ({},{'engine':'tesseract'}):
-        ocr_settings(SimpleNamespace(document=SimpleNamespace(project=SimpleNamespace(settings=settings),id='ocr-contract-fixture')),['CPUExecutionProvider'])
+        fixture = SimpleNamespace(storage_dir=tmp_path, document=SimpleNamespace(
+            project=SimpleNamespace(settings=settings), id='ocr-contract-fixture'))
+        ocr_settings(fixture, ['CPUExecutionProvider'])
     assert seen==['rapidocr','tesseract']
 
 

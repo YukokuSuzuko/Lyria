@@ -124,10 +124,14 @@ class Mapping:
 
     alignment_tokens: list[dict] = field(default_factory=list)
     speaker_name: str = ''
+    # Absolute media times and surface text, independent of Roman acoustic labels.
+    karaoke_units: list[dict] = field(default_factory=list)
 
     def __post_init__(self):
         from .alignment_tokens import validate_alignment_tokens
+        from .karaoke import validate_karaoke_units
         validate_alignment_tokens(self.alignment_tokens)
+        validate_karaoke_units(self.karaoke_units)
 
     def __getattribute__(self, name):
         if name not in ('__dict__', '_graph_binding', '__class__'):
@@ -226,12 +230,14 @@ class Project:
         from .speakers import validate_speakers
         validate_speakers(self)
         from .styles import validate_project_styles
+        from .karaoke import validate_karaoke_units
         validate_project_styles(self)
         ids=[row.id for row in self.main_timeline]
         if any(not isinstance(i,str) or not i for i in ids) or len(set(ids))!=len(ids):
             raise ValueError('时间轴字幕编号不能为空或重复。')
         for row in self.main_timeline:
             validate_boundaries(row.start,row.end)
+            validate_karaoke_units(row.karaoke_units)
             if row.text_role not in TEXT_ROLES:
                 raise ValueError('主时间轴文本类型无效。')
             if row.text_role != 'translation' and not isinstance(row.text_override, str):
@@ -259,12 +265,14 @@ class Project:
         if obj.get("version") != 2:
             raise ValueError('不支持该版本的工程文件。')
         obj = deepcopy(obj)
-        # Optional v0.22 evidence: absent in v3/v0.21 projects, never a required migration.
-        for row in obj.get('mappings',[]):
-            if isinstance(row,dict):row.setdefault('alignment_tokens',[])
         for name in ('lyrics','translations','visuals','mappings'):
             if name in obj and (not isinstance(obj[name],list) or any(not isinstance(row,dict) for row in obj[name])):
                 raise ValueError('Invalid project entity table: '+name)
+        # Match the authoritative graph's missing-key migration in the mirror.
+        # A present but invalid/conflicting field is never defaulted away.
+        for row in obj.get('mappings', []):
+            row.setdefault('alignment_tokens', [])
+            row.setdefault('karaoke_units', [])
         graph_value = obj.get('alignment_graph')
         from .speakers import migrate_names
         migrate_names(obj, graph_value)

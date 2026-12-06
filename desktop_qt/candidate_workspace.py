@@ -192,6 +192,10 @@ class CandidateWorkspace(EntryInitialization):
                 resultStatus=status,valid=summary['valid'],missing=summary['missing'],applied=applied,
                 appliedTimed=timed,blocked=result.get('blocked',0),reason=reason)
             if applied:
+                has_k = any(getattr(m, 'karaoke_units', ()) for m in self.document.project.mappings)
+                if has_k and str(self.document.project.settings.get('karaoke_export_mode') or 'off') != 'off':
+                    self._next_preview_dirty = True
+                    self._rebuild_preview()
                 self.switchCandidateSource('main');self.stage='review';self._select_first_candidate_issue(record)
             elif summary['valid']:
                 self._message('实际写入主轴 0 句；当前主轴保持可编辑，请对比确认所选句。')
@@ -384,9 +388,23 @@ class CandidateWorkspace(EntryInitialization):
             dialog = CandidateDialog(self, record)
             if automatic:
                 self._ocr_result_window = dialog
-                dialog.finished.connect(lambda: setattr(self, '_ocr_result_window', None)
-                                        if self._ocr_result_window is dialog else None)
-                dialog.open()
+                auxiliary = getattr(self, '_auxiliary_dialogs', None)
+                if auxiliary is None:
+                    self._auxiliary_dialogs = auxiliary = []
+                auxiliary.append(dialog)
+
+                def forget(*_):
+                    if dialog in auxiliary:
+                        auxiliary.remove(dialog)
+                    if self._ocr_result_window is dialog:
+                        self._ocr_result_window = None
+
+                try:
+                    dialog.finished.connect(forget)
+                    dialog.open()
+                except (KeyError, TypeError, ValueError, RuntimeError):
+                    forget()
+                    raise
             else:
                 dialog.exec()
         except (KeyError, TypeError, ValueError, RuntimeError) as exc:

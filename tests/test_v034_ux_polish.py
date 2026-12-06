@@ -76,14 +76,17 @@ def _load_main_window(app, tmp_path, *, startup=False, allow_onboarding=False):
     return engine, bridge, win, warnings
 
 
-def test_version_and_local_roadmap_files():
-    assert lyricsync.__version__ == "v0.4.0"
-    roadmap = REPO_ROOT / "docs" / "ROADMAP.md"
-    museum_roadmap = Path("F:/Lyria博物馆/Lyria-版本升级路线图.md")
-    assert roadmap.is_file()
-    text = roadmap.read_text(encoding="utf-8")
-    assert "v0.3.4" in text and "v0.4.0" in text and "v0.6.0" in text
-    assert museum_roadmap.is_file()
+def test_current_release_and_source_development_docs():
+    """Check the current source docs; the v0.4.0 local roadmap is separate archival QA."""
+    source = Path(__file__).resolve().parents[1]
+    readme = (source / "README.md").read_text(encoding="utf-8")
+    readme_qt = (source / "README_QT.md").read_text(encoding="utf-8")
+    assert f"## {lyricsync.__version__} 变更" in readme.splitlines()
+    assert readme_qt.splitlines()[0] == f"# Lyria STUDIO {lyricsync.__display_version__}"
+    assert "](docs/DEVELOPMENT.md)" in readme and "](docs/DEVELOPMENT.md)" in readme_qt
+    headings = (source / "docs" / "DEVELOPMENT.md").read_text(encoding="utf-8").splitlines()
+    assert "## Windows 构建约束" in headings
+    assert "## 隔离测试与存储目录" in headings
 
 
 def test_default_model_nextfire_across_dialogs_and_model_center(app, tmp_path):

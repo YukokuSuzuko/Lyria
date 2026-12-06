@@ -10,9 +10,43 @@ Rectangle {
     property var activeFocusRestoreTarget: null
     property bool open: false
 
-    visible: open
+    property real _animOpacity: 0
+    property real _animOffsetY: 10
+    property real _animScale: 0.96
+
+    opacity: Theme.motionEnabled ? _animOpacity : (open ? 1.0 : 0.0)
+    scale: Theme.motionEnabled ? _animScale : 1.0
+    transform: Translate { y: Theme.motionEnabled ? bar._animOffsetY : 0 }
+    visible: open || (Theme.motionEnabled && _animOpacity > 0.01)
     enabled: open
     z: 920
+
+    onOpenChanged: {
+        if (!Theme.motionEnabled) {
+            enterAnim.stop(); exitAnim.stop()
+            _animOpacity = open ? 1.0 : 0.0
+            _animOffsetY = 0
+            _animScale = 1.0
+        } else if (open) {
+            exitAnim.stop()
+            enterAnim.restart()
+        } else {
+            enterAnim.stop()
+            exitAnim.restart()
+        }
+    }
+    ParallelAnimation {
+        id: enterAnim
+        NumberAnimation { target: bar; property: "_animOpacity"; from: 0.0; to: 1.0; duration: 140; easing.type: Easing.OutCubic }
+        NumberAnimation { target: bar; property: "_animOffsetY"; from: 12; to: 0; duration: 215; easing.type: Easing.OutBack; easing.overshoot: 1.15 }
+        NumberAnimation { target: bar; property: "_animScale"; from: 0.96; to: 1.0; duration: 215; easing.type: Easing.OutBack; easing.overshoot: 1.1 }
+    }
+    ParallelAnimation {
+        id: exitAnim
+        NumberAnimation { target: bar; property: "_animOpacity"; to: 0.0; duration: 110; easing.type: Easing.OutCubic }
+        NumberAnimation { target: bar; property: "_animOffsetY"; to: 8; duration: 110; easing.type: Easing.OutCubic }
+        NumberAnimation { target: bar; property: "_animScale"; to: 0.97; duration: 110; easing.type: Easing.OutCubic }
+    }
     width: Math.min(720, Math.max(360, parent ? parent.width - 48 : 680))
     implicitHeight: innerCol.implicitHeight + 20
     height: implicitHeight

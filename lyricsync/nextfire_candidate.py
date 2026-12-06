@@ -39,6 +39,7 @@ def candidate_from_nextfire(snapshot, rows, response, *, offset_seconds=0., audi
     sources={r['id']:r for r in rows}
     for row in project.mappings:
         target=by_id[row.id]
+        row.karaoke_units = []
         if target.get('status')=='nonvocal_symbols':
             row.start=row.end=None;row.alignment_tokens=[];row.method='nonvocal_symbols'
             row.reasons=['纯符号/颜文字免对时，原行保留且不制造时间。'];continue
@@ -72,6 +73,10 @@ def candidate_from_nextfire(snapshot, rows, response, *, offset_seconds=0., audi
             validate_alignment_tokens(tokens)
             if any(t['start']<offset_seconds or t['end']>duration+offset_seconds+.001 for t in tokens):raise ValueError('Token evidence outside audio')
             row.alignment_tokens=tokens
+            from .karaoke import karaoke_from_nextfire, clip_karaoke_units, normalize_karaoke_units
+            source = sources[row.id]
+            units = karaoke_from_nextfire(source['text'], tokens, source.get('alignment_units', []))
+            row.karaoke_units = clip_karaoke_units(normalize_karaoke_units(units), row.start, row.end)
         row.confidence=0. # Path probability is not calibrated correctness confidence.
         row.method='local_vocal_nextfire'
         row.reasons=['local-model:'+NEXTFIRE.repo+'@'+NEXTFIRE.revision,

@@ -482,7 +482,10 @@ def subtitle_style(bridge, parent=None):
     alignment.activated.connect(lambda _:position.setCurrentIndex(position.findData('custom')))
     vertical = QCheckBox('竖排中文字幕（ASS）')
     vertical.setChecked(settings.get('subtitle_vertical',False))
-    for label,widget in [('显示位置',position),('距顶部高度',height),('水平位置',horizontal),('自定义对齐基准',alignment),('排版方向',vertical)]:
+    sim_lines = choices('simultaneous_lines',[('1 句（单行标准）',1),('2 句（经典 KTV 上下交替预显）',2),('3 句（三行同屏滚动窗）',3)],1)
+    lead_in = QDoubleSpinBox(); lead_in.setObjectName('karaoke_lead_in_seconds'); lead_in.setRange(0.0, 5.0); lead_in.setSingleStep(0.1); lead_in.setDecimals(1)
+    lead_in.setValue(float(settings.get('karaoke_lead_in_seconds', 1.5) if settings.get('karaoke_lead_in_seconds') is not None else 1.5)); lead_in.setSuffix(' 秒')
+    for label,widget in [('显示位置',position),('距顶部高度',height),('水平位置',horizontal),('自定义对齐基准',alignment),('同屏显示句数',sim_lines),('提前预显时长',lead_in),('排版方向',vertical)]:
         form.addRow(label,widget)
     stack.addStretch(1)
     footer = c.footer(root)
@@ -503,6 +506,7 @@ def subtitle_style(bridge, parent=None):
         raise ValueError('工程已改变，请重新打开字幕位置与排版。')
     values=dict(subtitle_position=position.currentData(),subtitle_height_percent=height.value(),
                 subtitle_horizontal_percent=horizontal.value(),subtitle_custom_alignment=alignment.currentData(),
+                simultaneous_lines=int(sim_lines.currentData() or 1),karaoke_lead_in_seconds=round(lead_in.value(), 2),
                 subtitle_vertical=vertical.isChecked())
     bridge.history.push(project,'修改全工程字幕位置与排版')
     settings.update(values)

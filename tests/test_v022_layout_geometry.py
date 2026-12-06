@@ -59,10 +59,10 @@ def test_audio_divider_is_root_linear_and_only_redistributes_bottom(ui,tmp_path,
 @pytest.mark.parametrize('size',[(1400,1080),(900,700)])
 def test_player_divider_has_ten_continuous_root_positions(ui,tmp_path,size):
     setup(ui,*size);handle=find(ui,'playerControlsResizeHandle');assert handle.height()>=6
-    rows=trace_drag(ui,handle,list(range(0,-51,-5)));(tmp_path/'player-geometry.json').write_text(json.dumps(rows,indent=2))
+    rows=trace_drag(ui,handle,list(range(0,51,5)));(tmp_path/'player-geometry.json').write_text(json.dumps(rows,indent=2))
     assert len({round(row['controls'][3],2) for row in rows})==11,rows
     for row in rows:
-        assert abs(row['handle'][1]-rows[0]['handle'][1]-row['delta'])<=1,rows
+        assert abs((row['handle'][1]-rows[0]['handle'][1])-(rows[0]['controls'][3]-row['controls'][3]))<=1,rows
         assert row['review']==rows[0]['review'] and row['timeline']==rows[0]['timeline']
 
 
@@ -126,10 +126,10 @@ def test_wide_picture_continuous_controls_keep_picture_adjacent(ui,tmp_path):
     ui.window.resize(900,700)
     install_cues(ui,resolution=(1600,300),entries=[(0.,2.,'Wide picture')]);present(ui,1);delay(250)
     handle=find(ui,'playerControlsResizeHandle')
-    rows=trace_drag(ui,handle,list(range(0,-51,-5)))
+    rows=trace_drag(ui,handle,list(range(0,51,5)))
     assert len({round(row['controls'][3],2) for row in rows})==11,rows
     for row in rows:
-        assert abs(row['handle'][1]-rows[0]['handle'][1]-row['delta'])<=1,rows
+        assert abs((row['handle'][1]-rows[0]['handle'][1])-(rows[0]['controls'][3]-row['controls'][3]))<=1,rows
         assert row['review']==rows[0]['review'] and row['timeline']==rows[0]['timeline']
     video=find(ui,'videoPreview');controls=find(ui,'playerControls')
     rect=video.property('contentRect')

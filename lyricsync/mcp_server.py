@@ -20,6 +20,7 @@ from .mcp_protocol import TOOL_SPECS, McpToolError, get_tool_spec, validate_tool
 _VERSION = __version__.lstrip("v")
 _PROTOCOL = "2025-03-26"
 _HOST_HEADER = re.compile(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::([0-9]+))?", re.ASCII | re.I)
+_ORIGIN_HEADER = re.compile(r"http://(?:127\.0\.0\.1|localhost|\[::1\]):([0-9]+)", re.ASCII | re.I)
 
 
 @dataclass(frozen=True)
@@ -151,8 +152,11 @@ class _LoopbackHTTPServer(ThreadingHTTPServer):
             self._check_policy(spec, policy)
             validated = validate_tool_arguments(name, arguments)
             future = self.executor.submit(self._dispatch, spec, validated)
+            timeout = self.config.dispatch_timeout_seconds
+            if spec.name == "lyria_export_hardsub_video" and timeout == 15.0:
+                timeout = 600.0
             try:
-                return future.result(timeout=self.config.dispatch_timeout_seconds)
+                return future.result(timeout=timeout)
             except TimeoutError:
                 future.cancel()
                 raise McpToolError("DISPATCH_TIMEOUT", "等待工具调度超时") from None
@@ -256,6 +260,15 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if not match or (match[1] is not None and match[1].lstrip("0") != str(self.server.server_port)):
             return self._reject(403, "Forbidden Host")
 
+        origins = self.headers.get_all("Origin", [])
+        if origins:
+            om = _ORIGIN_HEADER.fullmatch(origins[0].strip(" \t")) if len(origins) == 1 else None
+            if not om or om[1].lstrip("0") != str(self.server.server_port):
+                return self._reject(403, "Forbidden Origin")
+        sec_site = self.headers.get("Sec-Fetch-Site", "").strip().lower()
+        if sec_site and sec_site not in ("same-origin", "none"):
+            return self._reject(403, "Forbidden cross-site request")
+
         if self.path == "/mcp":
             _, token, _ = self.server.policy_snapshot()
             if not self._authorized(token):
@@ -290,6 +303,11 @@ class _RequestHandler(BaseHTTPRequestHandler):
         return length if length <= self.server.config.max_body_bytes else None
 
     def do_POST(self):
+        ctypes = self.headers.get_all("Content-Type", [])
+        if ctypes:
+            if len(ctypes) != 1 or ctypes[0].split(";", 1)[0].strip().lower() != "application/json":
+                self._reject(415, "Unsupported Media Type")
+                return
         length = self._content_length()
         if length is None:
             self._reject(413, "A single bounded Content-Length is required")
@@ -417,4 +435,4 @@ class LyriaMcpServer:
         if client not in ("claude_desktop", "cursor", "antigravity"):
             raise ValueError(f"Unknown MCP client: {client!r}")
         url_key = "serverUrl" if client == "antigravity" else "url"
-        return {"mcpServers": {"lyria-studio": {url_key: endpoint, **headers}}}
+        return {"mcpServers": {"lyria": {url_key: endpoint, **headers}}}

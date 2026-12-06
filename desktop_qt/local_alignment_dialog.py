@@ -202,6 +202,16 @@ class LocalAlignmentDialog(QDialog, AudioPreview):
         for spec in SEPARATION_MODELS.values():
             self.separation_model.addItem(spec.files[0].name.removesuffix('.onnx'), spec.id)
         self.separation_model.setCurrentIndex(max(0, self.separation_model.findData(initial.get('separation_model_id', UVR.id))))
+        self.enable_karaoke = QCheckBox("生成卡拉 OK 逐字轴（自动开启实时扫字预览）")
+        self.enable_karaoke.setObjectName("alignEnableKaraoke")
+        current_k_mode = str(self.document.project.settings.get("karaoke_export_mode") or "off")
+        self.enable_karaoke.setChecked(current_k_mode != "off")
+        self.simultaneous_lines = QComboBox()
+        self.simultaneous_lines.setObjectName("alignSimultaneousLines")
+        self.simultaneous_lines.addItem("1 句（单行标准）", 1)
+        self.simultaneous_lines.addItem("2 句（经典 KTV 上下交替预显）", 2)
+        self.simultaneous_lines.addItem("3 句（三行同屏滚动窗）", 3)
+        self.simultaneous_lines.setCurrentIndex(max(0, self.simultaneous_lines.findData(int(self.document.project.settings.get("simultaneous_lines", 1) or 1))))
         self.separate = QCheckBox("先分离人声（可选，较慢）")
         self.separate.setObjectName("useVocalSeparation")
         self.separate.setChecked(initial.get("use_separation", False) in (True, "true"))
@@ -304,6 +314,11 @@ class LocalAlignmentDialog(QDialog, AudioPreview):
         if not setup_only:sf.addWidget(self.separation_model,1)
         sf.addWidget(self.separation_presence);grid.addWidget(self.separation_fields,4,0,1,2)
         self.separation_fields.setVisible(not setup_only and self.separate.isChecked())
+        karaoke_row=QWidget();kr=c.layout(karaoke_row,False,space=8)
+        kr.addWidget(self.enable_karaoke,1)
+        kr.addWidget(c.label('同屏显示','muted'))
+        kr.addWidget(self.simultaneous_lines)
+        grid.addWidget(karaoke_row,5,0,1,2)
         self.manage_link=c.button('模型与环境…',lambda:self.tabs.setCurrentWidget(self.manage_scroll))
         self.manage_link.setParent(self);self.manage_link.hide()
         lyric=c.card(stack);src_head=c.band(lyric,(13,8,13,8),7)
@@ -1469,7 +1484,9 @@ class LocalAlignmentDialog(QDialog, AudioPreview):
                     text_source=self.text_source.currentData(), main_source_confirmed=self.main_source_confirm.isChecked(), source_rows=deepcopy(self._external_rows),
                     use_separation=self.separate.isChecked(), reading_tool=self.reading_tool.currentData(), reading_rows=self._current_readings(),
                     sentence_ids=[row.id for row in (self.document.project.mappings[self.first.value()-1:self.last.value()] if self.custom_range.isChecked() else self.document.project.mappings)],
-                    min_timestamp_score=.01,tail_silence_guard=self.tail_silence_guard.isChecked())
+                    min_timestamp_score=.01,tail_silence_guard=self.tail_silence_guard.isChecked(),
+                    enable_karaoke=self.enable_karaoke.isChecked(),
+                    simultaneous_lines=int(self.simultaneous_lines.currentData() or 1))
         if self._diagnostic_export_path:value['diagnostic_export_path']=self._diagnostic_export_path
         return value
 

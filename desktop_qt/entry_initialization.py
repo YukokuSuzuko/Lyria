@@ -1,8 +1,9 @@
 """Session-scoped authority for the first result of an explicitly new project.
 
-Opening/recovering a document never restores this authority. Completed main
-content and its provenance use the ordinary persisted project model. A new
-session/version and an unchanged revision are required at both worker handoffs.
+Opening or recovering never rearms a used main axis. Cue edits are undoable,
+but first-run authority belongs to the document's lifecycle and survives an
+Undo, a mode change and save/reopen. Worker handoffs also require an unchanged
+revision and matching session version.
 """
 from copy import deepcopy
 import uuid
@@ -41,6 +42,25 @@ def bind_imported_ocr_rows(original, generated):
     generated.replace_timeline(generated_rows)
 
 
+def _archive_count(project):
+    records = project.settings.get('timeline_archives', ())
+    return len(records) if isinstance(records, list) else 0
+
+
+def _main_has_history(project):
+    settings = project.settings
+    if (settings.get('deleted_mappings') or settings.get('manual_locked_ids')
+            or settings.get('pending_text_splits') or settings.get('main_timeline_kind') == 'manual-copy'
+            or settings.get('translation_capsules_v022')):
+        return True
+    # Style-only tools may set human_edited; that flag on its own is not
+    # evidence of a change to text, structure, timing, or axis authority.
+    return any((row.locked and row.human_edited) or row.confirmed or row.ignored
+               or str(row.method).startswith(('human_', 'candidate_', 'user_pairing_'))
+               or any(i.startswith('cue-source-edit-') for i in row.lyric_ids)
+               for row in project.main_timeline)
+
+
 def main_signature(project):
     data = project.to_dict()
     return _digest({key: data[key] for key in ('alignment_graph', 'translations', 'lyrics', 'visuals')} |
@@ -51,13 +71,24 @@ def main_signature(project):
 
 class EntryInitialization:
     def _entry_reset(self, *, new=False):
+        project = self.document.project
         self._entry_session = {'document': self.document.id, 'version': uuid.uuid4().hex,
                                'mode': None, 'eligible': new,
-                               'baseline': main_signature(self.document.project)}
+                               'had_rows': bool(project.main_timeline),
+                               'archive_count': _archive_count(project),
+                               'baseline': main_signature(project)}
         self._entry_completed_context = None
 
     def _entry_observe_main(self):
         session = getattr(self, '_entry_session', None)
+        if session and session['document'] == self.document.id:
+            project = self.document.project
+            has_rows = bool(project.main_timeline)
+            archive_count = _archive_count(project)
+            destructive_clear = session['had_rows'] and not has_rows and archive_count > session['archive_count']
+            if self.document.timeline_initialized_once or destructive_clear or _main_has_history(project):
+                self.document.remember_timeline_initialization()
+            session.update(had_rows=has_rows, archive_count=archive_count)
         if session and session['eligible'] and (session['document'] != self.document.id or
                 session['baseline'] != main_signature(self.document.project)):
             # Latched: deleting all rows or undoing an edit cannot make it new.
@@ -107,6 +138,10 @@ class EntryInitialization:
 
     def _vocal_pristine_main(self):
         """Explicit new run may initialize only empty or untouched source seeds."""
+        project = self.document.project
+        if (self.document.timeline_initialized_once or project.settings.get('deleted_mappings')
+                or project.settings.get('main_timeline_kind') in ('manual-copy', 'timed-import')):
+            return False
         rows=self.document.main_timeline
         if not rows:return True
         if self.document.project.settings.get('manual_locked_ids'):return False
@@ -123,6 +158,8 @@ class EntryInitialization:
     def _entry_capture_job(self, source):
         self._entry_observe_main()
         session = self._entry_session
+        if self.document.timeline_initialized_once:
+            return None
         if source=='vocal' and (session['mode'] not in (None,'audio') or not self._vocal_pristine_main()):return None
         if source=='vocal' and self._vocal_pristine_main():
             # v0.22: safe empty/reopened original seeds are a supported first-run
@@ -138,6 +175,7 @@ class EntryInitialization:
         self._entry_observe_main()
         session = self._entry_session
         return bool(context and session['eligible'] and
+                    (not context.get('source') or not self.document.timeline_initialized_once) and
                     context['document'] == self.document.id == session['document'] and
                     context['version'] == session['version'] and
                     context['mode'] == session['mode'] and
@@ -219,6 +257,8 @@ class EntryInitialization:
                 self._message('未能直接写入主时间轴（识别结果已保留）：' + str(exc))
                 finish('retained', 'apply_failed', blocked=skipped)
                 return
+            if changed:
+                self.document.remember_timeline_initialization()
             self.stage = 'review'
             self._refresh(False)
             self._message('识别结果已进入可编辑主轴；缺少时间的句子保留为未打轴（可撤销）。' + (f'另有 {skipped} 句无法安全接入，已保留在工程识别历史中。' if skipped else ''))

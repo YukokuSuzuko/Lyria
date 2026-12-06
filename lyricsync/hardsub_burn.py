@@ -295,6 +295,7 @@ def burn_hardsub_video(
     skip_missing_times: bool = False, overwrite: bool = True, ffmpeg_path: str | Path | None = None,
     progress_callback: Callable[[float, dict[str, Any]], None] | None = None,
     cancel_event: threading.Event | None = None, content_mode: str | None = None,
+    measure_width: Any = None,
 ) -> dict[str, Any]:
     started = time.monotonic()
     priority = _family(codec_family)
@@ -319,7 +320,7 @@ def burn_hardsub_video(
     problems = [problem for problem in validate_project(project, draft=include_draft) if problem not in allowed]
     if problems:
         raise ValueError(("无法压制草稿硬字幕：" if include_draft else "无法正式压制硬字幕：") + "；".join(problems))
-    ass_text = render_project_ass(project, frame_index=frame_index, omitted_ids=omitted_ids, content_mode=content_mode)
+    ass_text = render_project_ass(project, frame_index=frame_index, omitted_ids=omitted_ids, content_mode=content_mode, measure_width=measure_width)
     ff = find_ffmpeg_executable(ffmpeg_path)
     if encoder == "auto":
         selected = probe_video_encoders(ff, codec_family=codec_family)["recommended"]

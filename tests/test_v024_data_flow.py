@@ -80,5 +80,7 @@ def test_third_save_as_never_swallows_second(bridge,tmp_path,monkeypatch):
     finally:
         wait.set()
     settled(bridge)
-    assert load_document(a).id == load_document(b).id == bridge.document.id
+    assert load_document(a).id != load_document(b).id
+    assert load_document(b).id == bridge.document.id
+    assert bridge.path == str(b)
     assert not c.exists()

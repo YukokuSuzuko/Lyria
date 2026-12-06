@@ -36,9 +36,20 @@ Rectangle {
     property real panX: 0.0
     property real panY: 0.0
 
-    // Direct cue / SVG dragging state (when gizmoMode === "none")
+    // Direct cue / SVG / global subtitle dragging state (when gizmoMode === "none")
+    property string dragScopeMode: "global" // "global" | "single"
     property string hoveredBoxId: ""
     property string draggingBoxId: ""
+    property string draggingBoxLabel: ""
+    property bool globalDragging: false
+    property real globalDragStartMouseX: 0
+    property real globalDragStartMouseY: 0
+    property real globalDragStartDx: 0
+    property real globalDragStartDy: 0
+    property real globalDragDx: 0
+    property real globalDragDy: 0
+    property bool globalSnapX: false
+    property bool globalSnapY: false
     property real dragStartMouseX: 0
     property real dragStartMouseY: 0
     property real dragBaseVideoX: 960
@@ -178,26 +189,48 @@ Rectangle {
             spacing: 4
 
             Rectangle {
-                radius: 6; color: "#F1ECF9"; border.color: "#E2D7F3"
+                id: zoomSegmentBox
+                radius: 7; color: "#EFEAF7"; border.color: "#E1D7F1"
                 implicitHeight: 24; implicitWidth: zoomRow.implicitWidth + 4
+                property bool sliderReady: false
+                Component.onCompleted: Qt.callLater(function() { sliderReady = true })
+                readonly property Item activeZoomBtn: stage.zoomScale >= 2.0 ? zoom25xBtn : zoom1xBtn
+                Rectangle {
+                    y: 2; height: parent.height - 4; radius: 5
+                    color: "#FFFFFF"; border.width: 1; border.color: "#D6C8F0"
+                    x: zoomRow.x + zoomSegmentBox.activeZoomBtn.x
+                    width: zoomSegmentBox.activeZoomBtn.width
+                    Behavior on x {
+                        enabled: Theme.motionEnabled && zoomSegmentBox.sliderReady
+                        SpringAnimation { spring: 4.6; damping: 0.52; epsilon: 0.25 }
+                    }
+                    Behavior on width {
+                        enabled: Theme.motionEnabled && zoomSegmentBox.sliderReady
+                        SpringAnimation { spring: 4.6; damping: 0.52; epsilon: 0.25 }
+                    }
+                }
                 Row {
-                    id: zoomRow; anchors.centerIn: parent; spacing: 2
+                    id: zoomRow; x: 2; y: 2; spacing: 2
                     ActionButton {
+                        id: zoom1xBtn
                         objectName: "fullStageZoom1xBtn"
                         text: "1× 全景"
                         compact: true; implicitHeight: 20
                         focusPolicy: Qt.NoFocus
                         emphasized: Math.abs(stage.zoomScale - 1.0) < 0.05
-                        quiet: Math.abs(stage.zoomScale - 1.0) >= 0.05
+                        quiet: true
+                        hostedInSegment: true
                         onClicked: stage.setZoomPreset(1.0)
                     }
                     ActionButton {
+                        id: zoom25xBtn
                         objectName: "fullStageZoom25xBtn"
                         text: "2.5× 特写"
                         compact: true; implicitHeight: 20
                         focusPolicy: Qt.NoFocus
                         emphasized: stage.zoomScale >= 2.0
-                        quiet: stage.zoomScale < 2.0
+                        quiet: true
+                        hostedInSegment: true
                         onClicked: stage.setZoomPreset(2.5)
                     }
                 }
@@ -207,9 +240,31 @@ Rectangle {
                 textFormat: Text.PlainText
                 font.pixelSize: 10
                 color: Theme.muted
-                text: stage.zoomScale > 1.05 ? (stage.zoomScale.toFixed(1) + "× · 滚轮缩放") : "拖拽歌词 / SVG 可独立定位"
+                text: stage.zoomScale > 1.05 ? (stage.zoomScale.toFixed(1) + "× · 滚轮缩放") : "按住 Alt 可临时反切拖动范围"
                 elide: Text.ElideRight
                 Layout.fillWidth: true
+            }
+
+            Md3SegmentedPill {
+                id: fullStageDragScopePill
+                objectName: "fullStageDragScopePill"
+                compact: true
+                visible: stage.gizmoMode === "none"
+                currentId: stage.dragScopeMode
+                model: [
+                    {id: "global", label: "全曲位置", tip: "直接拖动调整全曲默认位置（按住 Alt 可临时拖单句）"},
+                    {id: "single", label: "单句位置", tip: "直接拖动调整当前句 \\pos(x,y) 独立坐标（按住 Alt 可临时拖全曲）"}
+                ]
+                onSelected: value => { stage.dragScopeMode = value }
+            }
+
+            ActionButton {
+                objectName: "fullStageResetCuePosBtn"
+                visible: !!stage.currentCue.hasPositionOverride && stage.editable
+                text: "恢复跟随全曲"
+                compact: true; implicitHeight: 24; focusPolicy: Qt.NoFocus
+                tip: "清除当前句独立 \\pos 坐标，回到全曲默认位置"
+                onClicked: if (stage.controller && stage.controller.command) stage.controller.command("subtitle.resetCuePosition", {cueId: stage.currentCue.cueId})
             }
 
             ActionButton {
@@ -307,10 +362,15 @@ Rectangle {
                     objectName: "fullPreviewOverlay"
                     anchors.fill: parent
                     readonly property string activeAssScript: stage.controller ? (stage.controller.previewAssText || "") : (stage.media.previewAssText || "")
+                    readonly property real minHdScale: Math.max(1.0, 1080.0 / Math.max(1, stage.videoHeight))
+                    readonly property real stageTargetScale: Math.max(minHdScale, (Math.max(1, stageBox.width) / Math.max(1, stage.videoWidth)) * stage.stageDpr * stage.zoomScale)
+                    readonly property real clampedScale: Math.min(3840.0 / Math.max(1, stage.videoWidth), Math.min(2160.0 / Math.max(1, stage.videoHeight), stageTargetScale))
+                    readonly property bool scrubFast: !!stage.media.scrubbing
+                    readonly property real scrubScale: Math.min(1.0, Math.min(960.0 / Math.max(1, stage.videoWidth), 540.0 / Math.max(1, stage.videoHeight)))
                     visible: stage.visible && stage.showAudioSubtitles && stage.useAudioLibass && available && !!activeAssScript
                     enabled: visible
-                    renderWidth: Math.max(320, Math.min(Math.max(stage.videoWidth, 3840), Math.round(Math.max(1, stageBox.width) * stage.stageDpr * stage.zoomScale)))
-                    renderHeight: Math.max(180, Math.min(Math.max(stage.videoHeight, 2160), Math.round(Math.max(1, stageBox.height) * stage.stageDpr * stage.zoomScale)))
+                    renderWidth: Math.max(320, Math.round(stage.videoWidth * (scrubFast ? scrubScale : clampedScale)))
+                    renderHeight: Math.max(180, Math.round(stage.videoHeight * (scrubFast ? scrubScale : clampedScale)))
                     scriptText: activeAssScript
                     timestampMs: stage.displayTimestampMs
                 }
@@ -342,7 +402,7 @@ Rectangle {
                     property real basePanX: 0
                     property real basePanY: 0
 
-                    cursorShape: stage.draggingBoxId || panning ? Qt.ClosedHandCursor : (stage.hoveredBoxId ? Qt.SizeAllCursor : (stage.zoomScale > 1.05 ? Qt.OpenHandCursor : Qt.ArrowCursor))
+                    cursorShape: stage.draggingBoxId || stage.globalDragging || panning ? Qt.ClosedHandCursor : (stage.hoveredBoxId ? Qt.SizeAllCursor : (stage.zoomScale > 1.05 ? Qt.OpenHandCursor : Qt.ArrowCursor))
 
                     onWheel: wheel => {
                         var delta = wheel.angleDelta.y > 0 ? 0.3 : -0.3
@@ -368,9 +428,35 @@ Rectangle {
                             stage.clampPan()
                             return
                         }
+                        if (pressed && stage.globalDragging) {
+                            var gdx = mouse.x - stage.globalDragStartMouseX
+                            var gdy = mouse.y - stage.globalDragStartMouseY
+                            var centerX = stageBox.width * 0.5
+                            var centerY = stageBox.height * 0.5
+                            var fallbackStyle = ((stage.state || {}).settings || {}).subtitleFallbackStyle || ({})
+                            var baseAx = (fallbackStyle.x || 0.5) * stageBox.width
+                            var baseAy = (fallbackStyle.y || 0.9) * stageBox.height
+                            stage.globalSnapX = Math.abs((baseAx + gdx) - centerX) <= (stage.globalSnapX ? 12 : 8)
+                            stage.globalSnapY = Math.abs((baseAy + gdy) - centerY) <= (stage.globalSnapY ? 12 : 8)
+                            if (stage.globalSnapX) gdx = centerX - baseAx
+                            if (stage.globalSnapY) gdy = centerY - baseAy
+                            stage.globalDragDx = gdx
+                            stage.globalDragDy = gdy
+                            if (fullPreviewOverlay.visible && fullPreviewOverlay.setInteractiveDrag) {
+                                var gdvx = (gdx / Math.max(1, stageBox.width)) * stage.videoWidth
+                                var gdvy = (gdy / Math.max(1, stageBox.height)) * stage.videoHeight
+                                fullPreviewOverlay.setInteractiveDrag(baseAx / Math.max(1, stageBox.width) * stage.videoWidth, baseAy / Math.max(1, stageBox.height) * stage.videoHeight, gdvx, gdvy, true, "")
+                            }
+                            return
+                        }
                         if (pressed && stage.draggingBoxId) {
                             stage.dragDeltaCanvasX = mouse.x - stage.dragStartMouseX
                             stage.dragDeltaCanvasY = mouse.y - stage.dragStartMouseY
+                            if (fullPreviewOverlay.visible && fullPreviewOverlay.setInteractiveDrag) {
+                                var dvx = (stage.dragDeltaCanvasX / Math.max(1, stageBox.width)) * stage.videoWidth
+                                var dvy = (stage.dragDeltaCanvasY / Math.max(1, stageBox.height)) * stage.videoHeight
+                                fullPreviewOverlay.setInteractiveDrag(stage.dragBaseVideoX, stage.dragBaseVideoY, dvx, dvy, false, stage.draggingBoxLabel)
+                            }
                             return
                         }
                         var hit = stage.hitCueBox(mouse.x, mouse.y)
@@ -380,7 +466,22 @@ Rectangle {
                     onPressed: mouse => {
                         var hit = stage.hitCueBox(mouse.x, mouse.y)
                         if (hit && mouse.button === Qt.LeftButton && stage.editable) {
+                            var baseSingle = stage.dragScopeMode === "single"
+                            var useSingle = (mouse.modifiers & Qt.AltModifier) ? !baseSingle : baseSingle
+                            if (!useSingle && !hit.isSvg) {
+                                stage.globalDragging = true
+                                stage.globalDragStartMouseX = mouse.x
+                                stage.globalDragStartMouseY = mouse.y
+                                stage.globalDragDx = 0
+                                stage.globalDragDy = 0
+                                stage.globalSnapX = false
+                                stage.globalSnapY = false
+                                stage.draggingBoxId = ""
+                                return
+                            }
+                            stage.globalDragging = false
                             stage.draggingBoxId = String(hit.cueId || "")
+                            stage.draggingBoxLabel = String(hit.label || "")
                             stage.dragStartMouseX = mouse.x
                             stage.dragStartMouseY = mouse.y
                             stage.dragBaseVideoX = Number(hit.anchorX || 960)
@@ -410,6 +511,20 @@ Rectangle {
                             panning = false
                             return
                         }
+                        if (stage.globalDragging) {
+                            var ndx = stage.globalDragDx / Math.max(1, stageBox.width)
+                            var ndy = stage.globalDragDy / Math.max(1, stageBox.height)
+                            stage.globalDragging = false
+                            stage.globalSnapX = false
+                            stage.globalSnapY = false
+                            if (fullPreviewOverlay.clearInteractiveDrag) fullPreviewOverlay.clearInteractiveDrag()
+                            if ((Math.abs(stage.globalDragDx) > 2 || Math.abs(stage.globalDragDy) > 2) && stage.controller && stage.controller.command) {
+                                stage.controller.command("subtitle.move", {dx: ndx, dy: ndy})
+                            }
+                            stage.globalDragDx = 0
+                            stage.globalDragDy = 0
+                            return
+                        }
                         if (stage.draggingBoxId) {
                             var cid = stage.draggingBoxId
                             var dxVideo = (stage.dragDeltaCanvasX / Math.max(1, stageBox.width)) * stage.videoWidth
@@ -417,6 +532,8 @@ Rectangle {
                             var finalVx = Math.round((stage.dragBaseVideoX + dxVideo) * 10) / 10
                             var finalVy = Math.round((stage.dragBaseVideoY + dyVideo) * 10) / 10
                             stage.draggingBoxId = ""
+                            stage.draggingBoxLabel = ""
+                            if (fullPreviewOverlay.clearInteractiveDrag) fullPreviewOverlay.clearInteractiveDrag()
                             if (Math.abs(stage.dragDeltaCanvasX) > 2 || Math.abs(stage.dragDeltaCanvasY) > 2) {
                                 stage.cueMoved(cid, finalVx, finalVy)
                                 if (stage.controller && stage.controller.command) {
@@ -432,10 +549,27 @@ Rectangle {
 
                     onCanceled: {
                         panning = false
+                        stage.globalDragging = false
+                        stage.globalSnapX = false
+                        stage.globalSnapY = false
+                        stage.globalDragDx = 0
+                        stage.globalDragDy = 0
                         stage.draggingBoxId = ""
+                        stage.draggingBoxLabel = ""
+                        if (fullPreviewOverlay.clearInteractiveDrag) fullPreviewOverlay.clearInteractiveDrag()
                         stage.dragDeltaCanvasX = 0
                         stage.dragDeltaCanvasY = 0
                     }
+                }
+
+                // Global center snap guides
+                Rectangle {
+                    visible: stage.globalDragging && stage.globalSnapX
+                    x: stageBox.width / 2 - 0.5; y: 0; width: 1; height: stageBox.height; color: "#C5DECFFE"
+                }
+                Rectangle {
+                    visible: stage.globalDragging && stage.globalSnapY
+                    x: 0; y: stageBox.height / 2 - 0.5; width: stageBox.width; height: 1; color: "#C5DECFFE"
                 }
 
                 // Ghost outline showing individual dragged lyric / SVG
@@ -625,14 +759,18 @@ Rectangle {
                 // Floating subtle corner badge
                 Rectangle {
                     anchors.top: parent.top; anchors.left: parent.left; anchors.margins: 6
-                    visible: stage.gizmoMode !== "none" || !!stage.draggingBoxId || (stage.currentCue.assLayer || 0) > 0 || !!stage.currentCue.isGlowLayer
-                    height: 20; radius: 10
+                    visible: stage.gizmoMode !== "none" || stage.globalDragging || !!stage.draggingBoxId || (stage.currentCue.assLayer || 0) > 0 || !!stage.currentCue.isGlowLayer
+                    height: 20; radius: 6
                     width: gizmoHintLabel.implicitWidth + 14
-                    color: "#B3251D36"
+                    color: "#CC251D36"
                     Label {
                         id: gizmoHintLabel; anchors.centerIn: parent
                         textFormat: Text.PlainText; font.pixelSize: 10; color: "#EFE6FF"
-                        text: stage.draggingBoxId ? "松手确定该句位置"
+                        text: stage.globalDragging ? "正在调整：全曲默认字幕位置（单独定位句除外）"
+                            : stage.draggingBoxId ? ("正在调整：仅当前句独立位置 \\pos("
+                                + Math.round(stage.dragBaseVideoX + (stage.dragDeltaCanvasX / Math.max(1, stageBox.width)) * stage.videoWidth)
+                                + ", "
+                                + Math.round(stage.dragBaseVideoY + (stage.dragDeltaCanvasY / Math.max(1, stageBox.height)) * stage.videoHeight) + ")")
                             : stage.gizmoMode === "offset" ? "微调发光偏移 Δ(" + stage.offsetX + "," + stage.offsetY + ")"
                             : stage.gizmoMode === "move" || stage.gizmoMode === "org" ? "绿/紫圈设 \\move · 菱形设 \\org 透视中心"
                             : stage.gizmoMode === "clip" ? "调整 " + (stage.clipInverse ? "\\iclip 反选镂空" : "\\clip 裁剪窗")
@@ -828,10 +966,11 @@ Rectangle {
                     }
                     AssSubtitleOverlay {
                         id: enlargedNative; anchors.fill: parent
+                        readonly property real hdModalScale: Math.min(3840.0 / Math.max(1, stage.videoWidth), Math.max(1.0, 1080.0 / Math.max(1, stage.videoHeight)))
                         visible: enlargedModal.visible && stage.showAudioSubtitles && stage.useAudioLibass && available && !!scriptText
                         enabled: visible
-                        renderWidth: Math.max(640, stage.videoWidth)
-                        renderHeight: Math.max(360, stage.videoHeight)
+                        renderWidth: Math.max(640, Math.round(stage.videoWidth * hdModalScale))
+                        renderHeight: Math.max(360, Math.round(stage.videoHeight * hdModalScale))
                         scriptText: stage.controller ? (stage.controller.previewAssText || "") : (stage.media.previewAssText || "")
                         timestampMs: stage.displayTimestampMs
                     }

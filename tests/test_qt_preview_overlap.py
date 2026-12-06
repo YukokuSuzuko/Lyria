@@ -74,22 +74,28 @@ def test_overlap_drag_snap_escape_and_release_preserve_preview_offsets(ui,tmp_pa
     rect=find(ui,'videoPreview').property('contentRect');items=rows(ui)
     start=center(items[0]);top=min(r.y() for r in items);bottom=max(r.y()+r.height() for r in items)
     target=start+QPoint(0,round(rect.center().y()-(top+bottom)/2))
-    QTest.mousePress(ui.window,Qt.LeftButton,Qt.NoModifier,start);move_steps(ui,start,target);delay(50)
+    # Global group dragging is default in v0.7.1; switching to single enables independent cue drag and Alt flips back.
+    assert not ui.panel.property('useIndependentCueDrag')
+    ui.panel.setProperty('dragScopeMode','single');delay(20)
+    assert ui.panel.property('useIndependentCueDrag')
+    QTest.mousePress(ui.window,Qt.LeftButton,Qt.AltModifier,start);move_steps(ui,start,target);delay(50)
+    assert ui.panel.property('subtitleDragging') and not ui.panel.property('singleDragCueId')
     assert ui.panel.property('subtitleSnapY');assert_separated(ui)
     assert ui.bridge.document.snapshot()==before
     final=geometry(ui);dy=ui.panel.property('subtitleDragY')/rect.height()
     initial_anchor=ui.panel.property('fallbackStyle').toVariant()['y']
-    QTest.mouseRelease(ui.window,Qt.LeftButton,Qt.NoModifier,target)
+    QTest.mouseRelease(ui.window,Qt.LeftButton,Qt.AltModifier,target)
     ui.bridge.layout_timer.stop();delay(80);assert geometry(ui)==final
     ui.bridge.layout_timer.start();settled(ui);after=geometry(ui)
     assert all(abs(a[1]-b[1])<1.5 for a,b in zip(after,final))
     # Only the intentional drag delta reaches actual subtitle settings.
     assert abs(p.settings['subtitle_height_percent']/100-initial_anchor-dy)<1e-6
     assert [(m.start,m.end) for m in p.mappings]==times
-    start=center(rows(ui)[0]);QTest.mousePress(ui.window,Qt.LeftButton,Qt.NoModifier,start)
+    start=center(rows(ui)[0]);QTest.mousePress(ui.window,Qt.LeftButton,Qt.AltModifier,start)
     move_steps(ui,start,start+QPoint(32,-32));delay(100)
+    assert ui.panel.property('subtitleDragging') and not ui.panel.property('singleDragCueId')
     assert ui.panel.property('subtitleDragY')<-30
-    final=geometry(ui);QTest.mouseRelease(ui.window,Qt.LeftButton,Qt.NoModifier,start+QPoint(32,-32));settled(ui)
+    final=geometry(ui);QTest.mouseRelease(ui.window,Qt.LeftButton,Qt.AltModifier,start+QPoint(32,-32));settled(ui)
     assert all(abs(a[1]-b[1])<1.5 for a,b in zip(geometry(ui),final));assert_separated(ui)
     evidence(ui,tmp_path,'overlap-dragged')
 

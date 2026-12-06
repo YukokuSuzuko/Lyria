@@ -13,7 +13,8 @@ import json
 import re
 
 from .model import valid_time, TIME_EPSILON
-from .storage import protected_project_inputs, atomic_text, protect_output
+from .storage import atomic_text, protect_output
+from .project_document import document_inputs as protected_project_inputs
 from .subtitles import ass_time, _top_tags
 from .editing import mapping_text, segments
 
@@ -34,6 +35,36 @@ def ready_for_final_export(project, row):
     return (isinstance(mark, list) and len(mark) == 3 and
             mark[:2] == [row.start, row.end] and isinstance(mark[2], str) and
             mark[2].startswith('candidate:') and mark[2] in row.reasons)
+
+
+def current_deletions(records, active_ids):
+    """Retain only live import coverage; never convert retired slices to whole lines.
+
+    Leave malformed active records to normal validation rather than accepting a
+    damaged record as evidence that every character was accounted for.
+    """
+    kept = []
+    for record in records:
+        ids = record.get('translation_ids') if isinstance(record, dict) else None
+        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+            kept.append(record)
+            continue
+        retired = {i for i in ids if i not in active_ids}
+        if not retired:
+            kept.append(record)
+            continue
+        live = [i for i in ids if i not in retired]
+        if not live:
+            continue
+        retained = dict(record, translation_ids=live)
+        parts = retained.get('text_segments')
+        if isinstance(parts, list) and parts:
+            retained['text_segments'] = [s for s in parts if not isinstance(s, dict)
+                                         or not isinstance(s.get('id'), str) or s['id'] not in retired]
+            if not retained['text_segments']:
+                continue
+        kept.append(retained)
+    return kept
 
 
 def validate_project(project, draft=False):
@@ -104,10 +135,10 @@ def validate_project(project, draft=False):
     # Explicitly deleted cues are retained as provenance, not exported. Their
     # source ranges count as intentionally removed rather than accidental loss.
     from .model import Mapping
-    for deleted in project.settings.get('deleted_mappings',[]):
+    for deleted in current_deletions(project.settings.get('deleted_mappings', []), translations):
         try:
-            removed=Mapping(**deleted)
-            if not set(removed.translation_ids) <= translations.keys():
+            removed = Mapping(**deleted)
+            if not isinstance(removed.translation_ids, list) or not all(isinstance(i, str) for i in removed.translation_ids):
                 raise ValueError('已删除字幕的译文 ID 无效')
             record_ranges(removed)
         except (TypeError, ValueError, AttributeError, KeyError):
@@ -512,7 +543,14 @@ def _project_ass_policy(project):
     authored, has_fx = set(), False
     for row in project.mappings:
         entry = effects.get(row.id)
-        has_fx |= isinstance(entry, dict) and bool(entry)
+        meaningful_entry = isinstance(entry, dict) and bool(
+            str(entry.get("prefix_tags") or "").strip()
+            or str(entry.get("effect") or "").strip()
+            or int(entry.get("layer") or 0) != 0
+            or float(entry.get("offset_x") or 0.0) != 0.0
+            or float(entry.get("offset_y") or 0.0) != 0.0
+        )
+        has_fx |= meaningful_entry
         if row.text_override is not None and (has_ass_override_tags(row.text_override) or
                 row.id.startswith("svg-") or isinstance(entry, dict)
                 and str(entry.get("effect") or "").startswith("lyria-svg")):
@@ -522,6 +560,66 @@ def _project_ass_policy(project):
     # hand. Keep that opt-in behavior when there are no project effects; when
     # an effect enables rich file export, use the same policy in preview.
     return rich, ({row.id for row in project.mappings} - authored if rich else set())
+
+
+def _apply_simultaneous_layout(rows, resolution, simultaneous_lines, lead_in_seconds):
+    """Adjust vertical slots and collision-free lead-in times for 1-3 simultaneous lines."""
+    try:
+        n_lines = int(simultaneous_lines or 1)
+    except (TypeError, ValueError):
+        n_lines = 1
+    if n_lines <= 1:
+        return rows
+    n_lines = min(3, max(2, n_lines))
+    try:
+        lead = max(0.0, min(5.0, float(lead_in_seconds if lead_in_seconds is not None else 1.5)))
+    except (TypeError, ValueError):
+        lead = 1.5
+    slot_last_end = [0.0] * n_lines
+    regular_idx = 0
+    group_slots = {}
+    for row in rows:
+        if row.get('is_vector') or row.get('anchored_explicit'):
+            continue
+        if row.get('is_glow'):
+            parent_id = ''
+            eff = str(row.get('effect') or '')
+            if eff.startswith('lyria-glow:'):
+                parent_id = eff.split(':', 1)[1]
+            info = group_slots.get(parent_id)
+            if info is not None:
+                dy_slot, disp_start = info
+                row['effective_y'] = round(float(row['effective_y']) + dy_slot, 6)
+                row['y'] = round(float(row['y']) + dy_slot, 6)
+                row['lead_in_seconds'] = max(0.0, float(row['start']) - disp_start)
+                row['display_start'] = disp_start
+            continue
+        slot = regular_idx % n_lines
+        regular_idx += 1
+        fs = float(row.get('font_size') or 48)
+        n_roles = len(row.get('content_roles') or ('main',))
+        step = max(28, round(fs * (1.42 if n_roles == 1 else 2.25)))
+        align = int(row.get('alignment') or 2)
+        band = (align - 1) // 3  # 0: bottom, 1: middle, 2: top
+        if band == 2:
+            dy_slot = slot * step
+        elif band == 1:
+            dy_slot = (slot - (n_lines - 1) * 0.5) * step
+        else:
+            dy_slot = -(n_lines - 1 - slot) * step
+        orig_start = float(row['start'])
+        min_allowed = slot_last_end[slot] + 0.04 if slot_last_end[slot] > 0.0 else 0.0
+        disp_start = max(min_allowed, orig_start - lead) if lead > 0.0 else orig_start
+        if disp_start > orig_start:
+            disp_start = orig_start
+        slot_last_end[slot] = max(slot_last_end[slot], float(row['end']))
+        row['effective_y'] = round(float(row['effective_y']) + dy_slot, 6)
+        row['y'] = round(float(row['y']) + dy_slot, 6)
+        row['display_start'] = disp_start
+        row['lead_in_seconds'] = max(0.0, orig_start - disp_start)
+        row['simultaneous_slot'] = slot
+        group_slots[row['cue_id']] = (dy_slot, disp_start)
+    return rows
 
 
 def project_layout_rows(project, frame_index=None, omitted_ids=(), *, content_mode=None, _literal_ids=None):
@@ -572,24 +670,40 @@ def project_layout_rows(project, frame_index=None, omitted_ids=(), *, content_mo
         row.update(text=text, original_text=source, content_roles=roles,
                    display_text='' if vector else '\n'.join(display[role] for role in roles))
         anchor = _first_anchor(prefix, text if markup else "")
+        anchored_explicit = anchor is not None
         x, y = (map(float, anchor.groups()[:2]) if anchor and anchor.re is _ASS_POS else
                 (row["x"], row["y"]))
         layer = entry.get("layer", 0)
         effect = str(entry.get("effect") or "")
         row.update(effective_x=round(x + _fx_offset(entry, "offset_x"), 6),
                    effective_y=round(y + _fx_offset(entry, "offset_y"), 6),
+                   anchored_explicit=anchored_explicit,
                    layer=layer if type(layer) is int and layer >= 0 else 0, effect=effect,
                    is_vector=vector, is_glow=effect.startswith("lyria-glow:"))
         row.update(cue_id=mapping.id,speaker_name=speaker_name(project,mapping),style=style,
                    style_id=mapping.style_id, style_overrides=dict(mapping.style_overrides),
                    uses_default_profile=uses_default_profile)
         rows.append(row)
-    return rows
+    return _apply_simultaneous_layout(
+        rows,
+        resolution,
+        project.settings.get('simultaneous_lines', 1),
+        project.settings.get('karaoke_lead_in_seconds', 1.5),
+    )
 
 
-def render_project_ass(project, frame_index=None, omitted_ids=(), *, content_mode=None, _literal_ids=None):
+def render_project_ass(project, frame_index=None, omitted_ids=(), *, content_mode=None, _literal_ids=None, measure_width=None):
     from .styles import profile_to_ass_style, project_profiles
+    from . import karaoke as karaoke_mod
     resolution=(project.video.get('width',1920) or 1920,project.video.get('height',1080) or 1080)
+    k_mode = str(project.settings.get('karaoke_export_mode') or 'off')
+    if k_mode not in ('off', 'inline_kf', 'furigana_dual', 'aegisub_templater'):
+        k_mode = 'off'
+    k_tag = str(project.settings.get('karaoke_tag') or 'kf')
+    if k_tag not in ('kf', 'k', 'ko'):
+        k_tag = 'kf'
+    k_per_mora = bool(project.settings.get('karaoke_per_mora', False))
+    mappings_by_id = {m.id: m for m in project.mappings}
     body=render_ass([],resolution,project.settings.get('font','Microsoft YaHei'),project.settings.get('font_size'),**placement_options(project))
     if _literal_ids is None:
         _, _literal_ids = _project_ass_policy(project)
@@ -614,6 +728,8 @@ def render_project_ass(project, frame_index=None, omitted_ids=(), *, content_mod
         aliases['styles'][name]={'id':identity,'name':proposed}
         profile = style_or_profile if isinstance(style_or_profile, dict) and 'style' in style_or_profile else {'name': proposed, 'style': style_or_profile}
         ass_style = profile_to_ass_style(profile, name=name, resolution=resolution)
+        if k_mode != 'off' and ass_style.secondary_colour.upper() == ass_style.primary_colour.upper():
+            ass_style.secondary_colour = "&H009B7CE8"
         style_lines.append(ass_style.to_ass_line())
         return name
     for identity,profile in profiles.items():
@@ -679,11 +795,78 @@ def render_project_ass(project, frame_index=None, omitted_ids=(), *, content_mod
         tag=("{"+"".join(tags)+"}" if tags else "")+prefix
         content=escape_ass_dialogue_text(raw) if markup else escape_text(raw)
         values = {'main': content, 'source': escape_text(row['original_text'])}
+        cue_obj = mappings_by_id.get(row['cue_id'])
+        cue_units = getattr(cue_obj, 'karaoke_units', ()) if cue_obj is not None else ()
+        clipped_units = []
+        if k_mode != 'off' and cue_units and not row.get('is_vector') and not row.get('is_glow'):
+            try:
+                clipped_units = karaoke_mod.clip_karaoke_units(list(cue_units), row['start'], row['end'])
+            except Exception:
+                clipped_units = []
+        disp_start = float(row.get('display_start', row['start']))
+        lead_cs = round(max(0.0, float(row['start']) - disp_start) * 100)
+        lead_prefix = f"{{\\k{lead_cs}}}" if lead_cs > 0 else ""
+        if clipped_units:
+            k_target = 'source' if ('source' in roles and row['original_text'].strip()) else 'main'
+            if k_mode == 'furigana_dual' and not any('\n' in u['text'] or '\r' in u['text'] for u in clipped_units):
+                f_size = float(row['font_size'])
+                spec = {
+                    'name': name,
+                    'font_size': f_size,
+                    'ruby_size': max(10.0, round(f_size * 0.48, 2)),
+                    'ruby_gap': max(2.0, round(f_size * 0.08, 2)),
+                }
+                f_name = row['style'].get('font', 'Microsoft YaHei')
+                f_bold = bool(row['style'].get('bold'))
+                f_italic = bool(row['style'].get('italic'))
+                def _mw(txt, px, fn=f_name, bld=f_bold, itl=f_italic):
+                    try:
+                        val = measure_width(txt, px, fn, bld, itl)
+                    except TypeError:
+                        val = measure_width(txt, px)
+                    return karaoke_mod._approx_width(txt, px) if val is None else val
+                base_margin_v = max(8, round(resolution[1] * 0.05))
+                if len(roles) == 2 and row['alignment'] in (1, 2, 3):
+                    base_margin_v += max(20, round(sub_size * 1.4))
+                # Preserve exact user/slot vertical offset when simultaneous layout shifts y
+                anchor_y_default = layout_anchor(resolution, f_size, **placement_options(project))['y']
+                slot_shift_y = anchor_y_default - float(row['effective_y'])
+                margin_v = max(8, round(base_margin_v + (slot_shift_y if row['alignment'] in (1, 2, 3) else -slot_shift_y)))
+                ev_main, ev_ruby = karaoke_mod.render_ass_dual_furigana_events(
+                    clipped_units, spec, resolution,
+                    line_start=row['start'], line_end=row['end'],
+                    margin_v=margin_v, align=row['alignment'],
+                    measure_width=_mw if measure_width is not None else None, tag=k_tag,
+                )
+                m_text = ev_main.text
+                r_text = ev_ruby.text
+                if lead_cs > 0:
+                    if m_text.startswith('{') and '}' in m_text:
+                        idx_b = m_text.find('}') + 1
+                        m_text = m_text[:idx_b] + lead_prefix + m_text[idx_b:]
+                    else:
+                        m_text = lead_prefix + m_text
+                    if r_text.startswith('{') and '}' in r_text:
+                        idx_b = r_text.find('}') + 1
+                        r_text = r_text[:idx_b] + lead_prefix + r_text[idx_b:]
+                    else:
+                        r_text = lead_prefix + r_text
+                events.append(f"Dialogue: {max(layer, ev_main.layer)},{ass_time(disp_start)},{ass_time(ev_main.end)},{name},{actor},0,0,0,{effect_col},{m_text}")
+                events.append(f"Dialogue: {max(layer + 1, ev_ruby.layer)},{ass_time(disp_start)},{ass_time(ev_ruby.end)},{name},{actor},0,0,0,{effect_col},{r_text}")
+                other_roles = [r for r in roles if r != k_target and values[r]]
+                if other_roles:
+                    sub_line = "{\\an" + str(row['alignment']) + smaller + "}" + values[other_roles[0]]
+                    events.append(f"Dialogue: {layer},{ass_time(disp_start)},{ass_time(row['end'])},{name},{actor},0,0,0,{effect_col},{sub_line}")
+                continue
+            values[k_target] = lead_prefix + karaoke_mod.render_ass_inline_karaoke(clipped_units, tag=k_tag)
+            if k_mode == 'aegisub_templater':
+                tmpl_body = lead_prefix + karaoke_mod.render_ass_aegisub_templater(clipped_units, tag=k_tag, per_mora=k_per_mora)
+                events.append(f"Comment: {layer},{ass_time(disp_start)},{ass_time(row['end'])},{name},{actor},0,0,0,karaoke,{tmpl_body}")
         content = values[roles[0]]
         if len(roles) == 2:
             reset = "{\\r" + name + paint + smaller + "}"
             content += r"\N" + reset + values[roles[1]]
-        events.append(f"Dialogue: {layer},{ass_time(row['start'])},{ass_time(row['end'])},{name},{actor},0,0,0,{effect_col},{tag}{content}")
+        events.append(f"Dialogue: {layer},{ass_time(disp_start)},{ass_time(row['end'])},{name},{actor},0,0,0,{effect_col},{tag}{content}")
     # Replace the one default declaration, preserving the shared header/format.
     body='\n'.join(line for line in body.splitlines() if not line.startswith('Style: '))+'\n'
     # Standard renderers ignore this Script Info key. Lyria uses it to recover
@@ -726,7 +909,7 @@ def _frame_boundary(index, stamp, units):
     return max(low,min(high,_timestamp_units(stamp,units)))/units
 
 
-def render_srt(entries):
+def render_srt(entries, *, plain=False):
     """SRT stores start and exclusive end to millisecond precision."""
     def stamp(value):
         ms = _timestamp_units(value, 1000)
@@ -736,7 +919,9 @@ def render_srt(entries):
         return f"{hours:02d}:{minutes:02d}:{seconds:02d},{milli:03d}"
     rows = []
     for n, (start, end, text) in enumerate(sorted(entries, key=lambda e: (e[0], e[1])), 1):
-        clean_text = strip_ass_override_tags(text).strip() or text.strip()
+        # Project entries have already been projected to plain text according
+        # to each cue's markup policy. Do not reinterpret literal lyric bytes.
+        clean_text = text.strip() if plain else strip_ass_override_tags(text).strip()
         if not valid_time(start, end) or not clean_text:
             raise ValueError("SRT 字幕时间或正文无效。")
         if _timestamp_units(end, 1000) <= _timestamp_units(start, 1000):
@@ -811,19 +996,17 @@ def _source_for_cue(project, mapping, lookup):
         if parent is not None:
             mapping = parent
     real_ids = [i for i in mapping.lyric_ids if i in lyrics and not i.startswith('ocr-source-')]
-    edited = [lyrics[i].text.strip() for i in real_ids if lyrics[i].subtitle_metadata.get('cue_source_edit')]
-    if edited:
-        return '\n'.join(edited)
+    edited = any(lyrics[i].subtitle_metadata.get('cue_source_edit') for i in real_ids)
     # A main source cue may have been edited before pairing. For such rows
     # the original-line snapshot, not today's translated override, is authoritative.
     old = lookup['before'].get(mapping.id, {})
-    if (mapping.text_role != 'translation' or
+    if not edited and (mapping.text_role != 'translation' or
             (old.get('text_role', 'translation') != 'translation' and old.get('text_override') is not None)):
         saved = source_text_for_mapping(project, mapping, lyrics=lyrics, before=lookup['before'])
         if saved:
             return saved.strip()
     ids = []
-    if lookup['links']:
+    if not edited and lookup['links']:
         for tid in mapping.translation_ids:
             # OCR pairing may reference a slice rather than its imported root.
             try:
@@ -833,7 +1016,9 @@ def _source_for_cue(project, mapping, lookup):
             for key in dict.fromkeys((tid, *roots)):
                 ids.extend(link_ids(lookup['links'].get(key)))
     ids = list(dict.fromkeys(i for i in ids if i in lyrics and not i.startswith('ocr-source-'))) or real_ids
-    return ' '.join(t for i in ids if (t := source_text(project, lyrics[i]).strip()))
+    separator = '\n' if edited else ' '
+    return separator.join(t for i in ids if (t := (lyrics[i].text if lyrics[i].subtitle_metadata.get('cue_source_edit')
+                                                  else source_text(project, lyrics[i])).strip()))
 
 
 def _cue_parts(project, mapping, lookup, inline_placeholder=''):
@@ -906,7 +1091,7 @@ def srt_entry_text(project, mapping, srt_mode='main', *, translations_lookup=Non
     return cue_display_text(project, mapping, srt_mode, lookup=lookup)
 
 
-def export_project(project, path, overwrite=False, draft=False, skip_missing_times=False, frame_index=None, *, content_mode=None, srt_mode=None, srt_bom=True):
+def export_project(project, path, overwrite=False, draft=False, skip_missing_times=False, frame_index=None, *, content_mode=None, srt_mode=None, srt_bom=True, measure_width=None):
     omitted=missing_time_rows(project) if skip_missing_times else []
     if skip_missing_times:draft=True
     problems = partial_export_problems(project) if skip_missing_times else validate_project(project,draft=draft)
@@ -943,18 +1128,20 @@ def export_project(project, path, overwrite=False, draft=False, skip_missing_tim
         frame_index=FrameIndex.build(Video(project.inputs['video']))
     if fmt == '.ass':
         rich, literal_ids = _project_ass_policy(project)
-        if rich or mode != 'main':
+        k_mode = str(project.settings.get('karaoke_export_mode') or 'off')
+        has_karaoke = k_mode != 'off' and any(getattr(m, 'karaoke_units', ()) for m in project.mappings)
+        if rich or mode != 'main' or has_karaoke:
             if not rich:
                 literal_ids = set(lookup['rows'])
             body = render_project_ass(project, frame_index=frame_index, omitted_ids=omitted_ids,
-                                      content_mode=mode, _literal_ids=literal_ids)
+                                      content_mode=mode, _literal_ids=literal_ids, measure_width=measure_width)
         else:
             body = render_ass(entries, (project.video.get("width") or 1920, project.video.get("height") or 1080),
                               project.settings.get("font", "Microsoft YaHei"), project.settings.get("font_size"),
                               **placement_options(project),frame_index=frame_index)
     elif fmt == '.srt':
         timed=[(_frame_boundary(frame_index,a,1000),_frame_boundary(frame_index,b,1000),t) for a,b,t in entries] if frame_index else entries
-        body=render_srt(timed)
+        body=render_srt(timed, plain=True)
     else:
         timed=[(_frame_boundary(frame_index,a,100),b,t) for a,b,t in entries] if frame_index else entries
         body=render_lrc(timed)

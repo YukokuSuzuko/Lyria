@@ -330,7 +330,34 @@ def test_completion_button_toast_hidden_focus_and_decode_invariants(ui):
     compatibility = find(window, 'exportCompatibilityHint')
     assert compatibility.isVisible() and compatibility.property('text')
     assert final_export.isEnabled(), 'Compatibility guidance must not change export eligibility'
-    assert {key: bridge.media[key] for key in before} == before
+
+    # The deliberate row.edit above also queues one text layout. Settle that
+    # exact revision before measuring the independent Export probe.
+    edited_revision = bridge.document.revision
+
+    def edited_layout_finished():
+        assert bridge.document.revision == edited_revision
+        active = list(bridge.jobs.active)
+        layouts = [name for name in active if name.startswith('subtitle-layout-')]
+        probes = [name for name in active if name.startswith('检测视频编码器-')]
+        assert len(layouts) <= 1 and len(probes) <= 1 and len(active) == len(layouts) + len(probes), active
+        assert {key: bridge.media[key] for key in before} == before
+        return (not layouts and not bridge._layout_running and not bridge.layout_timer.isActive()
+                and bridge._layout_revision == edited_revision)
+
+    wait_until(edited_layout_finished)
+    assert not bridge._layout_error
+
+    def export_probe_finished():
+        # Entering Export alone starts one legitimate background encoder probe.
+        active = list(bridge.jobs.active)
+        assert len(active) <= 1 and all(name.startswith('检测视频编码器-') for name in active), active
+        assert {key: bridge.media[key] for key in before} == before
+        probe = bridge._hardsub_encoders
+        return not active and probe['probed'] and not probe['probing']
+
+    wait_until(export_probe_finished)
+    assert not bridge._hardsub_encoders['error']
     assert not bridge.jobs.active
     assert window.grabWindow().save(str(out / 'motion-export-moderate-emphasis.png'))
     (out / 'motion-invariants.json').write_text(json.dumps({'status': 'passed',

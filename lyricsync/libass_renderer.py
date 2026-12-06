@@ -67,6 +67,7 @@ def _candidate_resource_roots() -> list[Path]:
     if getattr(sys, 'frozen', False):
         exe_dir = Path(sys.executable).resolve().parent
         roots.append(exe_dir / '_internal' / 'resources' / 'libass')
+        roots.append(exe_dir / '_internal' / 'resources')
         roots.append(exe_dir / 'resources' / 'libass')
     return roots
 
@@ -105,6 +106,9 @@ def _load_libass() -> tuple[Path, ctypes.CDLL]:
     dll_path = find_libass_dll()
     dll_dir = str(dll_path.parent)
     if hasattr(os, 'add_dll_directory'):
+        parent_res = dll_path.parent.parent
+        if dll_path.parent.name.lower() == 'libass' and ((parent_res / 'ffmpeg.exe').is_file() or parent_res.name.lower() == 'resources'):
+            _DLL_DIR_COOKIES.append(os.add_dll_directory(str(parent_res)))
         _DLL_DIR_COOKIES.append(os.add_dll_directory(dll_dir))
     try:
         lib = ctypes.CDLL(str(dll_path))

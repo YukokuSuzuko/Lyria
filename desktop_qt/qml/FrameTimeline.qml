@@ -50,7 +50,7 @@ Panel {
     Connections {
         target: timeline.controller
         function onCueCreated(identity) { timeline.pendingCreatedId = identity; timeline.followedId = identity; Qt.callLater(timeline.revealCreated) }
-        function onRazorSplitCreated(left, right) { var ids = ({}), now = Date.now(); ids[left] = now; ids[right] = now; timeline.pendingEntranceIds = ids }
+        function onRazorSplitCreated(left, right) { var ids = ({}), now = Date.now(); ids[left] = {time: now, consumed: false}; ids[right] = {time: now, consumed: false}; timeline.pendingEntranceIds = ids }
     }
     onToolChanged: { razorHoverFrame = 0; razorHoverId = "" }
     property int rowMode: 0
@@ -73,6 +73,32 @@ Panel {
     readonly property int playheadFrame: media.playheadFrame === undefined ? (media.scrubbing ? media.requestedFrame : media.displayedFrame) || 0 : media.playheadFrame
     readonly property real cursorFrame: playing && controller && controller.playbackCursor !== undefined ? controller.playbackCursor : playheadFrame
     readonly property bool playing: !!media.playing
+    readonly property bool localScrubbing: (rulerMouse && rulerMouse.scrubbing) || (audioNavigation && audioNavigation.scrubbing)
+    readonly property real localScrubFrame: (rulerMouse && rulerMouse.scrubbing)
+        ? rulerMouse.dragFrame
+        : ((audioNavigation && audioNavigation.scrubbing) ? audioNavigation.dragFrame : cursorFrame)
+    property bool karaokeMode: false
+    property bool karaokeBoundaryDragging: false
+    property real karaokeBoundaryGuideX: 0
+    property string karaokeBoundaryLabel: ""
+    property int karaokeEditUnitIndex: -1
+    function xForSeconds(sec) {
+        if (controller && typeof controller.timelineSecondsFrame === "function" && timeline.total > 0) {
+            return xFor(controller.timelineSecondsFrame(Number(sec || 0)))
+        }
+        return xFor(1)
+    }
+    function secondsForX(x) {
+        var f = Math.max(1, viewFirst + x / Math.max(1, plotWidth) * span)
+        if (controller && typeof controller.timelineFrameSeconds === "function" && timeline.total > 0) {
+            var fFloor = Math.max(1, Math.min(timeline.total, Math.floor(f)))
+            var fCeil = Math.min(timeline.total, fFloor + 1)
+            var t0 = controller.timelineFrameSeconds(fFloor)
+            var t1 = fCeil > fFloor ? controller.timelineFrameSeconds(fCeil) : t0
+            return t0 + (f - fFloor) * Math.max(0, t1 - t0)
+        }
+        return Math.max(0, (f - 1) / Math.max(1, Number(timeline.media.fps || 24)))
+    }
     onPlayheadFrameChanged: {
         if (componentReady && !interacting && !horizontalScroll.pressed) {
             pageFollowSuspended = false
@@ -162,7 +188,7 @@ Panel {
             workspaceAudioHeight = audioHeight
     }
     onSavedAudioHeightChanged: workspaceAudioHeight = -1
-    readonly property real audioBudgetHeight: folding || collapsed || !visible ? Math.max(0, expandedLayoutHeight-expandedHeaderHeight-9) : foldViewport.height
+    readonly property real audioBudgetHeight: folding || collapsed || !visible ? Math.max(0, expandedLayoutHeight - (foldHeader.y + expandedHeaderHeight + 3) - 6) : foldViewport.height
     readonly property real minimumAudioHeight: audioBudgetHeight < 180 ? 8 : 36
     readonly property real maximumAudioHeight: Math.max(minimumAudioHeight, Math.min(600, audioBudgetHeight - (lyricVisible ? 136 : 30)))
     readonly property real audioHeight: Math.max(minimumAudioHeight, Math.min(maximumAudioHeight, resizingAudioHeight >= 0 ? resizingAudioHeight : (state.workspaceLayout || {}).audioHeightExplicit ? savedAudioHeight : workspaceAudioHeight >= 0 ? workspaceAudioHeight : Math.min(savedAudioHeight, Math.max(36, audioBudgetHeight - (lyricVisible ? 222 : 30)))))
@@ -180,15 +206,18 @@ Panel {
     onHeightChanged: if (visible && !collapsed && !folding) expandedLayoutHeight = Math.round(height)
     readonly property bool folding: foldOpacity.running || foldArrow.running
     implicitHeight: foldHeight.value
-    MotionNumber { id: foldHeight; targetValue: timeline.collapsed ? 55 : timeline.expandedHeight; duration: 200 }
-    MotionNumber { id: foldOpacity; targetValue: timeline.collapsed ? 0 : 1; duration: 200 }
-    MotionNumber { id: foldArrow; targetValue: timeline.collapsed ? 180 : 0; duration: 180 }
+    MotionNumber { id: foldHeight; targetValue: timeline.collapsed ? 55 : timeline.expandedHeight; duration: 240; easingType: Easing.OutQuint }
+    MotionNumber { id: foldOpacity; targetValue: timeline.collapsed ? 0 : 1; duration: 220; easingType: Easing.OutCubic }
+    MotionNumber { id: foldArrow; targetValue: timeline.collapsed ? 180 : 0; duration: 200; easingType: Easing.OutCubic }
     onCollapsedChanged: if (collapsed) {
         expandedLayoutHeight = Math.round(height)
         // A fading, clipped surface must give up its pointer/key grabs at once.
         cancelInteraction()
         closePopups()
         if (foldButton) foldButton.forceActiveFocus()
+    } else if (!folding) {
+        expandedHeaderHeight = foldHeader.height
+        Qt.callLater(revealCreated)
     }
     onWindowActiveChanged: if (!windowActive) cancelInteraction()
     onActiveFocusChanged: if (!activeFocus) endPan()
@@ -267,7 +296,10 @@ Panel {
     function positionIndex(index) {
         // Uniform row geometry is exact even before ListView has estimated the
         // heights of new delegates after a reset or a panel-height transition.
-        clampRows(index * rowHeight - (tracks.height - rowHeight) / 2)
+        var offset = tracks.height >= 2 * rowHeight
+            ? Math.floor((tracks.height - rowHeight) / (2 * rowHeight)) * rowHeight
+            : (tracks.height - rowHeight) / 2
+        clampRows(index * rowHeight - offset)
     }
     function revealCreated() {
         if (!pendingCreatedId || !visible || collapsed || interacting || keyboardEditing) return
@@ -500,27 +532,59 @@ Panel {
         id: foldHeader
         visible: timeline.lyricVisible
         anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+        readonly property bool compactBar: timeline.width < 840
         // Reserve the optional allocation action, so selection cannot move the audio group.
-        readonly property real leftWidth: timelineTitle.implicitWidth + 10 + timelineToolGroup.implicitWidth
+        readonly property real leftWidth: timelineTitle.implicitWidth + timelineToolGroup.anchors.leftMargin + timelineToolGroup.implicitWidth
                                           + (allocateText.visible || timeline.readOnly ? 0 : allocateText.implicitWidth + timelineToolGroup.spacing)
-        readonly property bool stacked: visible && !timeline.collapsed && width < leftWidth + 16 + rightTools.implicitWidth
-        anchors.margins: 13; anchors.topMargin: 6; implicitHeight: stacked ? 60 : 29; height: visible ? implicitHeight : 0; objectName: "timelineHeader"
+        readonly property bool stacked: visible && !timeline.collapsed && width < leftWidth + (compactBar ? 6 : 16) + rightTools.implicitWidth
+        anchors.margins: 13; anchors.leftMargin: timeline.width < 860 ? 8 : 13; anchors.rightMargin: timeline.width < 860 ? 8 : 13; anchors.topMargin: 6; implicitHeight: stacked ? 60 : 29; height: visible ? implicitHeight : 0; objectName: "timelineHeader"
         onHeightChanged: if (!timeline.collapsed) timeline.expandedHeaderHeight = height
         RowLayout {
-            id: timelineTitle; height: 29; spacing: 6
+            id: timelineTitle; height: 29; spacing: foldHeader.compactBar ? 4 : 6
             Image { objectName: "timelineSequenceIcon"; source: "../assets/icons/sequence.svg"; Layout.preferredWidth: 18; Layout.preferredHeight: 16; sourceSize.width: 54; sourceSize.height: 46 }
-            Label { textFormat: Text.PlainText; text: "时间轴"; color: Theme.ink; font.pixelSize: 13; font.weight: Font.DemiBold }
+            Label { visible: !foldHeader.compactBar; textFormat: Text.PlainText; text: "时间轴"; color: Theme.ink; font.pixelSize: 13; font.weight: Font.DemiBold }
         }
         Row {
             id: timelineToolGroup; objectName: "timelineToolGroup"
-            anchors.left: timelineTitle.right; anchors.leftMargin: 10; y: 1
-            visible: !timeline.collapsed; spacing: 5
-            ActionButton { objectName: "timelineSelectTool"; glyph: "tool-select"; text: ""; compact: true; checkable: true; checked: timeline.tool === "select" && !timeline.createMode; onClicked: timeline.selectTool("select"); tip: "选择（V）：选中、移动片段或拖动边缘修轴" }
-            ActionButton { objectName: "timelineRazorTool"; visible: !timeline.readOnly; glyph: "tool-razor"; text: ""; compact: true; checkable: true; checked: timeline.tool === "razor"; onClicked: timeline.selectTool("razor"); tip: "剃刀（C）：点击片段切分时间轴，文字可稍后分配" }
-            ActionButton { objectName: "timelineHandTool"; glyph: "tool-hand"; text: ""; compact: true; checkable: true; checked: timeline.tool === "hand"; onClicked: timeline.selectTool("hand"); tip: "手形（H）：拖动平移时间轴视野" }
-            ActionButton { objectName: "timelineSnapToggle"; visible: !timeline.readOnly; glyph: "magnet"; text: ""; compact: true; checkable: true; checked: timeline.snapEnabled; onClicked: timeline.snapEnabled = checked; tip: "移动或修边时自动吸附播放头、标记点与邻句出入点（按住 Alt 临时关闭）" }
-            ActionButton { objectName: "timelineCreateMenuButton"; visible: !timeline.readOnly; glyph: "subtitle-add"; text: ""; tip: "新建空白句"; compact: true; enabled: !!timeline.media.ready; onClicked: createMenu.popup()
-                Menu { id: createMenu; objectName: "timelineCreateMenu"
+            anchors.left: timelineTitle.right; anchors.leftMargin: foldHeader.compactBar ? 5 : 10; y: 1
+            visible: !timeline.collapsed; spacing: foldHeader.compactBar ? 2 : 5
+            ActionButton {
+                id: selectToolBtn
+                objectName: "timelineSelectTool"
+                glyph: "tool-select"; text: ""; compact: true
+                checked: timeline.tool !== "hand" && (timeline.tool !== "razor" || timeline.readOnly)
+                onClicked: timeline.selectTool("select")
+                tip: "选择（V）：选中、移动片段或拖动边缘修轴"
+            }
+            ActionButton {
+                id: razorToolBtn
+                objectName: "timelineRazorTool"
+                visible: !timeline.readOnly
+                glyph: "tool-razor"; text: ""; compact: true
+                checked: !timeline.readOnly && timeline.tool === "razor"
+                onClicked: timeline.selectTool("razor")
+                tip: "剃刀（C）：点击片段切分时间轴，文字可稍后分配"
+            }
+            ActionButton {
+                id: handToolBtn
+                objectName: "timelineHandTool"
+                glyph: "tool-hand"; text: ""; compact: true
+                checked: timeline.tool === "hand"
+                onClicked: timeline.selectTool("hand")
+                tip: "手形（H）：拖动平移时间轴视野"
+            }
+            ActionButton {
+                id: snapToggleBtn
+                objectName: "timelineSnapToggle"; visible: !timeline.readOnly
+                glyph: "magnet"; text: ""; compact: true
+                checkable: true
+                Binding { target: snapToggleBtn; property: "checked"; value: timeline.snapEnabled }
+                onClicked: timeline.snapEnabled = !timeline.snapEnabled
+                tip: "移动或修边时自动吸附播放头、标记点与邻句出入点（按住 Alt 临时关闭）"
+            }
+            ActionButton { objectName: "timelineCreateMenuButton"; visible: !timeline.readOnly; glyph: "subtitle-add"; text: ""; tip: "新建空白句"; compact: true; enabled: !!timeline.media.ready; onClicked: createMenu.showMenu()
+                MotionMenu { id: createMenu; objectName: "timelineCreateMenu"
+                    ownerActive: timeline.visible && !timeline.collapsed && !timeline.readOnly
                     property var rowAtOpen: ({})
                     onAboutToShow: rowAtOpen = timeline.current
                     MenuItem { objectName: "timelineCreateAtPlayheadMenuItem"; text: createMenu.rowAtOpen.untimed ? "在播放头处为本句打轴（3 秒）" : "在播放头处新建空句（3 秒）"; enabled: !createMenu.rowAtOpen.untimed || !createMenu.rowAtOpen.locked
@@ -546,16 +610,44 @@ Panel {
                     }
                 }
             }
-            ActionButton { id: allocateText; objectName: "allocateTextButton"; text: "分配文字"; compact: true; visible: !!timeline.current.pendingText; onClicked: timeline.cmd("textAllocation.begin", {id: timeline.current.cueId}); tip: "点选字间切分位置，将歌词分给前后两段" }
+            ActionButton { id: allocateText; objectName: "allocateTextButton"; text: "分配文字"; compact: true; horizontalPadding: foldHeader.compactBar ? 4 : 8; visible: !!timeline.current.pendingText; onClicked: timeline.cmd("textAllocation.begin", {id: timeline.current.cueId}); tip: "点选字间切分位置，将歌词分给前后两段" }
+            Md3SegmentedPill {
+                id: timelineKaraokeModePill
+                objectName: "timelineKaraokeModePill"
+                compact: true
+                visible: !timeline.readOnly && timeline.lyricVisible
+                currentId: timeline.karaokeMode ? "karaoke" : "cue"
+                model: [
+                    {id: "cue", label: "整句", tip: "标准整句时间轴编辑"},
+                    {id: "karaoke", label: foldHeader.compactBar ? "逐字" : "逐字精修", tip: "在当前选中句上展开卡拉 OK 字块与分界，对照上方波形精调（快捷键 B 敲拍落点）"}
+                ]
+                onSelected: id => { timeline.karaokeMode = (id === "karaoke"); timeline.karaokeEditUnitIndex = -1 }
+            }
+            ActionButton {
+                objectName: "timelineKaraokeTapBtn"
+                visible: timeline.karaokeMode && !timeline.readOnly && !!(timeline.current.karaokeUnits && timeline.current.karaokeUnits.length >= 2)
+                text: "敲拍落点 (B)"
+                compact: true; emphasized: true; focusPolicy: Qt.NoFocus
+                tip: "将下一个字间分界定格在当前播放头位置"
+                onClicked: timeline.cmd("karaoke.tapNextBoundary", {cueId: timeline.current.cueId})
+            }
+            ActionButton {
+                objectName: "timelineKaraokeInitCueBtn"
+                visible: timeline.karaokeMode && !timeline.readOnly && !!timeline.current.cueId && !(timeline.current.karaokeUnits && timeline.current.karaokeUnits.length > 0)
+                text: "切分本句字拍"
+                compact: true; emphasized: true; focusPolicy: Qt.NoFocus
+                tip: "按词法与读音为当前句生成可微调的逐字分界"
+                onClicked: timeline.cmd("karaoke.generate", {scope: "selected"})
+            }
             Rectangle { visible: !timeline.readOnly; width: 1; height: 17; y: 5; color: Theme.line }
-            Check { objectName: "manualTimingMode"; height: 27; visible: !timeline.readOnly; ToolTip.visible: hovered; ToolTip.text: "打轴模式：按 D 键打入点，再按 D 键打出点"; ToolTip.delay: 650; text: "打轴模式"; checked: !!(timeline.state.manualTiming || {}).enabled; onToggled: timeline.cmd("timeline.manualMode", {enabled: checked}) }
+            Check { objectName: "manualTimingMode"; height: 27; spacing: foldHeader.compactBar ? 4 : 6; rightPadding: foldHeader.compactBar ? 0 : 2; visible: !timeline.readOnly; ToolTip.visible: hovered; ToolTip.text: "打轴模式：按 D 键打入点，再按 D 键打出点"; ToolTip.delay: 650; text: "打轴模式"; checked: !!(timeline.state.manualTiming || {}).enabled; onToggled: timeline.cmd("timeline.manualMode", {enabled: checked}) }
         }
 
         Row {
             id: rightTools; objectName: "timelineRightTools"
             anchors.right: parent.right
             y: foldHeader.stacked ? 32 : 1
-            spacing: 5
+            spacing: foldHeader.compactBar ? 2 : 5
             Item {
                 id: audioDock
                 visible: timeline.audioVisible && !timeline.collapsed
@@ -563,16 +655,27 @@ Panel {
             }
             Rectangle { objectName: "audioZoomDivider"; visible: audioDock.visible; width: 1; height: 17; y: 5; color: Theme.line }
             Row {
-                visible: !timeline.collapsed; spacing: 4
-                ActionButton { objectName: "timelineZoomOut"; text: "−"; compact: true; enabled: timeline.total > 0; onClicked: timeline.zoom(1.5); tip: "缩小时间轴" }
-                ActionButton { objectName: "timelineZoomIn"; text: "+"; compact: true; enabled: timeline.total > 0; onClicked: timeline.zoom(1 / 1.5); tip: "放大时间轴" }
-                ActionButton { objectName: "audioVisibilityToggle"; focusPolicy: Qt.NoFocus; glyph: "audio-wave"; compact: true; checkable: true; checked: timeline.audioVisible; onClicked: { timeline.cmd("view.layout", {audioVisible:!timeline.audioVisible}); timeline.forceActiveFocus() } tip: (timeline.audioVisible ? "隐藏" : "显示") + (timelineAudio.mode === "waveform" ? "波形图" : "频谱图") }
+                visible: !timeline.collapsed; spacing: foldHeader.compactBar ? 2 : 4
+                ActionButton { objectName: "timelineZoomOut"; text: "−"; compact: true; horizontalPadding: foldHeader.compactBar ? 5 : 8; enabled: timeline.total > 0; onClicked: timeline.zoom(1.5); tip: "缩小时间轴" }
+                ActionButton { objectName: "timelineZoomIn"; text: "+"; compact: true; horizontalPadding: foldHeader.compactBar ? 5 : 8; enabled: timeline.total > 0; onClicked: timeline.zoom(1 / 1.5); tip: "放大时间轴" }
+                ActionButton {
+                    id: audioVisBtn
+                    objectName: "audioVisibilityToggle"; focusPolicy: Qt.NoFocus; glyph: "audio-wave"; compact: true; checkable: true
+                    Binding { target: audioVisBtn; property: "checked"; value: timeline.audioVisible }
+                    onClicked: { timeline.cmd("view.layout", {audioVisible:!timeline.audioVisible}); timeline.forceActiveFocus() }
+                    tip: (timeline.audioVisible ? "隐藏" : "显示") + (timelineAudio.mode === "waveform" ? "波形图" : "频谱图")
+                }
             }
-            ActionButton { id: followButton; objectName: "followCurrentButton"; text: "跟随"; compact: true; checkable: true; checked: timeline.followEnabled; onClicked: { timeline.followEnabled = !timeline.followEnabled; if (timeline.followEnabled) { timeline.followedId = ""; timeline.follow() } } visible: !timeline.collapsed }
+            ActionButton {
+                id: followButton; objectName: "followCurrentButton"; text: "跟随"; compact: true; horizontalPadding: foldHeader.compactBar ? 5 : 8; checkable: true
+                Binding { target: followButton; property: "checked"; value: timeline.followEnabled }
+                onClicked: { timeline.followEnabled = !timeline.followEnabled; if (timeline.followEnabled) { timeline.followedId = ""; timeline.follow() } }
+                visible: !timeline.collapsed
+            }
             ActionButton {
                 id: foldButton
                 objectName: "timelineFoldButton"
-                text: timeline.collapsed ? "展开" : "收起"; compact: true
+                text: timeline.collapsed ? "展开" : "收起"; compact: true; horizontalPadding: foldHeader.compactBar ? 5 : 8
                 onClicked: timeline.collapsed = !timeline.collapsed
                 contentItem: Item {
                     implicitWidth: foldContents.implicitWidth
@@ -623,7 +726,7 @@ Panel {
             Row {
                 id: audioToolbar; objectName: "audioToolbarViewport"
                 parent: timeline.lyricVisible ? audioDock : analysisStrip
-                spacing: 5
+                spacing: foldHeader.compactBar ? 2 : 5
                 // Only capture Space when a dropdown popup inside this toolbar is open.
                 Keys.onShortcutOverride: event => {
                     if (event.key === Qt.Key_Space && (audioModeChoice.popup.visible || audioSourceChoice.popup.visible)) event.accepted = true
@@ -632,6 +735,8 @@ Panel {
                     id: choice
                     required property string widestLabel
                     FontMetrics { id: metrics; font: choice.font }
+                    leftPadding: foldHeader.compactBar ? 6 : 10
+                    rightPadding: foldHeader.compactBar ? 18 : 24
                     width: Math.ceil(metrics.advanceWidth(widestLabel)) + leftPadding + rightPadding + 5
                     height: 27
                     focusPolicy: Qt.ClickFocus
@@ -660,8 +765,12 @@ Panel {
                     objectName: "spectrumSettings"; glyph: "gear"; compact: true; quiet: true; focusPolicy: Qt.NoFocus
                     tip: "频谱显示设置"; onClicked: timelineAudio.openMenu(this)
                 }
-                ActionButton { objectName: "audioFollowCurrentButton"; focusPolicy: Qt.NoFocus; text: "跟随"; compact: true; visible: !timeline.lyricVisible; checkable: true; checked: timeline.followEnabled
-                    onClicked: { timeline.followEnabled = !timeline.followEnabled; timeline.pagePlayhead(); timeline.forceActiveFocus() } }
+                ActionButton {
+                    id: audioFollowBtn
+                    objectName: "audioFollowCurrentButton"; focusPolicy: Qt.NoFocus; text: "跟随"; compact: true; visible: !timeline.lyricVisible; checkable: true
+                    Binding { target: audioFollowBtn; property: "checked"; value: timeline.followEnabled }
+                    onClicked: { timeline.followEnabled = !timeline.followEnabled; timeline.pagePlayhead(); timeline.forceActiveFocus() }
+                }
             }
             Repeater {
                 model: !timeline.audioExpanded ? [] : timelineAudio.mode === "spectrum" ? timelineAudio.frequencyLabels() : [{hz:"波形",p:.5}]
@@ -672,6 +781,11 @@ Panel {
                 x: timeline.labelWidth; y: timeline.audioToolbarSpace; width: analysisStrip.width - timeline.labelWidth - 12; height: timeline.audioDisplayHeight
                 controller: timeline.controller; state: timeline.state; media: timeline.media
                 timelineView: timeline
+            }
+            Shortcut {
+                sequence: "B"
+                enabled: timeline.visible && !timeline.collapsed && timeline.karaokeMode && !timeline.readOnly && !!(timeline.current.karaokeUnits && timeline.current.karaokeUnits.length >= 2)
+                onActivated: timeline.cmd("karaoke.tapNextBoundary", {cueId: timeline.current.cueId})
             }
             MouseArea {
                 id: audioNavigation; objectName: "audioNavigationMouse"
@@ -691,6 +805,26 @@ Panel {
                 onCanceled: finish()
                 onVisibleChanged: if (!visible) finish()
                 onWheel: wheel => timeline.wheelInput(wheel, false, wheel.x)
+            }
+            // Cross-track vertical alignment line extending into waveform/spectrum during syllable drag
+            Rectangle {
+                id: audioKaraokeGuideLine
+                objectName: "audioKaraokeGuideLine"
+                visible: timeline.karaokeMode && timeline.karaokeBoundaryDragging
+                x: timelineAudio.x + timeline.karaokeBoundaryGuideX - 0.75
+                y: timelineAudio.y
+                width: 1.5
+                height: timelineAudio.height
+                color: "#7B4DD1"
+                z: 18
+                Rectangle {
+                    visible: parent.visible && timeline.karaokeBoundaryLabel.length > 0
+                    anchors.left: parent.right; anchors.leftMargin: 4
+                    anchors.top: parent.top; anchors.topMargin: 3
+                    height: 18; radius: 4; width: audioGuideBadgeTxt.implicitWidth + 10
+                    color: "#D9291E40"
+                    Label { id: audioGuideBadgeTxt; anchors.centerIn: parent; text: timeline.karaokeBoundaryLabel; font.pixelSize: 10; color: "#F3EBFF"; textFormat: Text.PlainText }
+                }
             }
         }
         MouseArea {
@@ -825,6 +959,7 @@ Panel {
                     required property string groupBadge
                     required property bool pendingText
                     required property int number
+                    required property var karaokeUnits
                     property var cue: ({cueId: cueId, chinese: chinese, firstFrame: firstFrame, lastFrame: lastFrame, locked: locked})
                     readonly property bool multiSelected: (timeline.state.multiSelectedIds || []).indexOf(cueId) >= 0
                     property bool selected: timeline.current.cueId === cueId
@@ -893,11 +1028,21 @@ Panel {
                                         readonly property bool pendingAnimating: pendingFade.running
                                         readonly property int pendingDuration: pendingFade.duration
                                         function finishPresentation() {
-                                            var started = timeline.pendingEntranceIds[lane.cueId]
-                                            var remaining = started ? Math.max(0, 200 - (Date.now() - started)) : 0
-                                            if (lane.pendingText) {
-                                                clipBar.entranceDuration = remaining || 200
-                                                pendingFade.currentValue = remaining ? 1 - Math.pow(remaining / 200, 3) : 1
+                                            var entry = timeline.pendingEntranceIds[lane.cueId]
+                                            if (lane.pendingText && entry && typeof entry === "object") {
+                                                if (!entry.consumed && (Date.now() - entry.time) < 1500) {
+                                                    entry.consumed = true
+                                                    entry.time = Date.now()
+                                                    clipBar.entranceDuration = 200
+                                                    pendingFade.currentValue = 0
+                                                } else {
+                                                    var remaining = Math.max(0, 200 - (Date.now() - entry.time))
+                                                    clipBar.entranceDuration = remaining || 200
+                                                    pendingFade.currentValue = remaining ? 1 - Math.pow(remaining / 200, 3) : 1
+                                                }
+                                            } else if (lane.pendingText) {
+                                                clipBar.entranceDuration = 200
+                                                pendingFade.currentValue = 1
                                             }
                                             clipBar.presentationReady = true
                                         }
@@ -913,7 +1058,128 @@ Panel {
                                         Rectangle { objectName: "pendingClipMark_" + lane.cueId; x: 6; y: parent.height - 4; width: Math.max(0, parent.width - 12); height: 3; radius: 1; color: timeline.lyricPendingAccent; opacity: lane.selected ? pendingFade.value : 0 }
                                         Rectangle { objectName: "multiClipAccent_" + lane.cueId; visible: lane.multiSelected && !lane.selected; x: 1; y: 2; width: 4; height: parent.height - 4; radius: 2; color: "#5E3B9E" }
                                         Rectangle { objectName: "playheadActiveAccent_" + lane.cueId; visible: lane.playheadActive && !lane.selected && !lane.multiSelected; x: 1; y: 2; width: 4; height: parent.height - 4; radius: 2; color: "#7B52BD" }
-                                        Label { objectName: "timelineText_" + lane.cueId; textFormat: Text.PlainText; x: Math.max(12, -clipBar.x + 12); width: Math.max(0, Math.min(clipBar.width, laneContent.width - clipBar.x) - x - 12); clip: true; visible: width > 0; height: parent.height; text: (lane.multiSelected && !lane.selected ? "✓ " : "") + (lane.pendingText && !lane.chinese ? "待分配文字" : lane.displayText); color: lane.selected ? "white" : (lane.multiSelected ? "#2F1B59" : Theme.ink); font.weight: lane.multiSelected && !lane.selected ? Font.DemiBold : Font.Normal; style: Text.Normal; opacity: !lane.selected && lane.pendingText && !lane.chinese ? 0.8 : 1; font.italic: lane.pendingText && !lane.chinese; font.pixelSize: 11; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                                        Label { objectName: "timelineText_" + lane.cueId; textFormat: Text.PlainText; visible: width > 0 && !(timeline.karaokeMode && lane.selected && lane.karaokeUnits && lane.karaokeUnits.length > 0); x: Math.max(12, -clipBar.x + 12); width: Math.max(0, Math.min(clipBar.width, laneContent.width - clipBar.x) - x - 12); clip: true; height: parent.height; text: (lane.multiSelected && !lane.selected ? "✓ " : "") + (lane.pendingText && !lane.chinese ? "待分配文字" : lane.displayText); color: lane.selected ? "white" : (lane.multiSelected ? "#2F1B59" : Theme.ink); font.weight: lane.multiSelected && !lane.selected ? Font.DemiBold : Font.Normal; style: Text.Normal; opacity: !lane.selected && lane.pendingText && !lane.chinese ? 0.8 : 1; font.italic: lane.pendingText && !lane.chinese; font.pixelSize: 11; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                                        // Direct per-syllable cells & draggable word boundaries aligned 1:1 with the audio waveform/spectrum
+                                        Item {
+                                            id: timelineKaraokeOverlay
+                                            objectName: "timelineKaraokeOverlay_" + lane.cueId
+                                            visible: timeline.karaokeMode && lane.selected && !!(lane.karaokeUnits && lane.karaokeUnits.length > 0)
+                                            anchors.fill: parent
+                                            z: 5
+                                            clip: true
+                                            readonly property var units: lane.karaokeUnits || []
+                                            readonly property real playSec: Number((timeline.media || {}).positionSeconds || 0)
+                                            Repeater {
+                                                model: timelineKaraokeOverlay.visible ? timelineKaraokeOverlay.units : []
+                                                delegate: Item {
+                                                    id: kCell
+                                                    required property var modelData
+                                                    required property int index
+                                                    readonly property real ux0: timeline.xForSeconds(modelData.start) - clipBar.x
+                                                    readonly property real ux1: timeline.xForSeconds(modelData.end) - clipBar.x
+                                                    readonly property bool isRest: modelData.kind === "rest"
+                                                    readonly property bool isSung: timelineKaraokeOverlay.playSec >= Number(modelData.start) && timelineKaraokeOverlay.playSec <= Number(modelData.end)
+                                                    x: ux0
+                                                    y: 2
+                                                    width: Math.max(8, ux1 - ux0 - 1)
+                                                    height: parent.height - 4
+                                                    Rectangle {
+                                                        anchors.fill: parent; radius: 3
+                                                        color: kCell.isRest ? "#44FFFFFF" : (kCell.isSung ? "#FFFFFF" : "#DDF3ECFF")
+                                                        border.width: kCell.isSung ? 1.5 : 1
+                                                        border.color: kCell.isSung ? "#FFD57E" : "#B59CE6"
+                                                    }
+                                                    Label {
+                                                        anchors.centerIn: parent
+                                                        width: parent.width - 4
+                                                        textFormat: Text.PlainText; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                                                        font.pixelSize: 11; font.weight: kCell.isSung ? Font.Bold : Font.DemiBold
+                                                        color: kCell.isRest ? "#EEE8FA" : "#3E2672"
+                                                        text: kCell.isRest ? "休" : ((modelData.ruby ? (modelData.text + "·" + modelData.ruby) : modelData.text) || "")
+                                                    }
+                                                    MouseArea {
+                                                        anchors.fill: parent; acceptedButtons: Qt.RightButton
+                                                        enabled: !timeline.readOnly && !lane.locked
+                                                        onClicked: {
+                                                            timeline.karaokeEditUnitIndex = kCell.index
+                                                            kUnitContextMenu.targetUnit = kCell.modelData
+                                                            kUnitContextMenu.targetIndex = kCell.index
+                                                            kUnitContextMenu.popup()
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            Repeater {
+                                                model: timelineKaraokeOverlay.visible ? Math.max(0, timelineKaraokeOverlay.units.length - 1) : 0
+                                                delegate: Rectangle {
+                                                    id: kBoundHandle
+                                                    required property int index
+                                                    objectName: "timelineKaraokeBoundary_" + index
+                                                    readonly property real boundT: Number((timelineKaraokeOverlay.units[index] || {}).end || 0)
+                                                    readonly property real rawMin: Number((timelineKaraokeOverlay.units[index] || {}).start || 0) + 0.03
+                                                    readonly property real rawMax: Number((timelineKaraokeOverlay.units[index + 1] || {}).end || lane.cue.endSeconds || boundT) - 0.03
+                                                    readonly property real minT: rawMin <= rawMax ? rawMin : boundT
+                                                    readonly property real maxT: rawMin <= rawMax ? rawMax : boundT
+                                                    property bool dragging: false
+                                                    property real previewSec: boundT
+                                                    x: (timeline.xForSeconds(dragging ? previewSec : boundT) - clipBar.x) - 3
+                                                    y: 0; width: 6; height: parent.height
+                                                    color: dragging ? "#80FFD57E" : (kBoundMouse.containsMouse ? "#55FFFFFF" : "transparent")
+                                                    Rectangle {
+                                                        anchors.horizontalCenter: parent.horizontalCenter
+                                                        y: 1; width: 2; height: parent.height - 2; radius: 1
+                                                        color: kBoundHandle.dragging ? "#FFE08A" : "#FFFFFF"
+                                                    }
+                                                    MouseArea {
+                                                        id: kBoundMouse
+                                                        anchors.fill: parent; anchors.margins: -3
+                                                        hoverEnabled: true; preventStealing: true
+                                                        enabled: !timeline.readOnly && !lane.locked
+                                                        cursorShape: Qt.SplitHCursor
+                                                        function calcSec(mx, my) {
+                                                            var pt = mapToItem(lanes, mx, my)
+                                                            var sec = timeline.secondsForX(pt.x)
+                                                            return { sec: Math.max(kBoundHandle.minT, Math.min(kBoundHandle.maxT, sec)), x: timeline.xForSeconds(Math.max(kBoundHandle.minT, Math.min(kBoundHandle.maxT, sec))) }
+                                                        }
+                                                        onPressed: mouse => {
+                                                            kBoundHandle.dragging = true
+                                                            kBoundHandle.previewSec = kBoundHandle.boundT
+                                                            timeline.karaokeBoundaryDragging = true
+                                                            timeline.karaokeBoundaryGuideX = timeline.xForSeconds(kBoundHandle.boundT)
+                                                            var uLeft = (timelineKaraokeOverlay.units[kBoundHandle.index] || {}).text || ""
+                                                            var uRight = (timelineKaraokeOverlay.units[kBoundHandle.index + 1] || {}).text || ""
+                                                            timeline.karaokeBoundaryLabel = uLeft + " | " + uRight + " · " + kBoundHandle.boundT.toFixed(3) + "s"
+                                                        }
+                                                        onPositionChanged: mouse => {
+                                                            if (!pressed) return
+                                                            var res = calcSec(mouse.x, mouse.y)
+                                                            kBoundHandle.previewSec = res.sec
+                                                            timeline.karaokeBoundaryGuideX = res.x
+                                                            var uLeft = (timelineKaraokeOverlay.units[kBoundHandle.index] || {}).text || ""
+                                                            var uRight = (timelineKaraokeOverlay.units[kBoundHandle.index + 1] || {}).text || ""
+                                                            timeline.karaokeBoundaryLabel = uLeft + " | " + uRight + " · " + res.sec.toFixed(3) + "s"
+                                                        }
+                                                        onReleased: mouse => {
+                                                            if (!kBoundHandle.dragging) return
+                                                            var res = calcSec(mouse.x, mouse.y)
+                                                            kBoundHandle.dragging = false
+                                                            timeline.karaokeBoundaryDragging = false
+                                                            timeline.karaokeBoundaryLabel = ""
+                                                            timeline.cmd("karaoke.moveBoundary", {
+                                                                cueId: lane.cueId,
+                                                                boundaryIndex: kBoundHandle.index,
+                                                                timeSeconds: Number(res.sec.toFixed(3))
+                                                            })
+                                                        }
+                                                        onCanceled: {
+                                                            kBoundHandle.dragging = false
+                                                            timeline.karaokeBoundaryDragging = false
+                                                            timeline.karaokeBoundaryLabel = ""
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                         MouseArea {
                                             anchors.fill: parent; acceptedButtons: Qt.RightButton
                                             enabled: !timeline.readOnly
@@ -1108,7 +1374,7 @@ Panel {
                 }
                 Rectangle {
                     objectName: "timelinePlayhead"
-                    x: timeline.xFor(rulerMouse.scrubbing ? rulerMouse.dragFrame : timeline.cursorFrame || 1) - width / 2
+                    x: timeline.xFor(timeline.localScrubbing ? timeline.localScrubFrame : (timeline.cursorFrame || 1)) - width / 2
                     visible: !!timeline.media.ready; y: 23; width: 1.5; height: parent.height - 23; color: timeline.lyricPlayhead
                     Canvas {
                         objectName: "timelinePlayheadDiamond"
@@ -1147,6 +1413,12 @@ Panel {
                         }
                     }
                 }
+                Rectangle {
+                    objectName: "timelineKaraokeGuideLine"
+                    visible: timeline.karaokeMode && timeline.karaokeBoundaryDragging
+                    x: timeline.karaokeBoundaryGuideX - 0.75; y: 0; width: 1.5; height: parent.height
+                    color: "#7B4DD1"
+                }
                 Badge { objectName: "timelineSnapFeedback"; visible: timeline.editing || timeline.movingClip; x: Math.max(0, Math.min(lanes.width - width, timeline.xFor(timeline.snapped ? timeline.snapFrame : timeline.editing ? timeline.editFrame : timeline.moveFirst + timeline.moveDelta) - width / 2)); y: 0; text: (timeline.editing ? timeline.formatFrameMark(timeline.editFrame) : timeline.formatFrameMark(timeline.moveFirst + timeline.moveDelta) + "—" + timeline.formatFrameMark(timeline.moveLast + timeline.moveDelta)) + (timeline.snapped ? " · " + timeline.snapLabel : "") }
             }
         }
@@ -1161,6 +1433,45 @@ Panel {
             position: (timeline.viewFirst - timeline.contentFirst) / Math.max(1, timeline.contentLast - timeline.contentFirst)
             onPositionChanged: if (pressed) timeline.panTo(timeline.contentFirst + position * (timeline.contentLast - timeline.contentFirst))
         }
+    }
+    Menu {
+        id: kUnitContextMenu; objectName: "timelineKaraokeUnitMenu"
+        property var targetUnit: ({})
+        property int targetIndex: -1
+        MenuItem {
+            text: "修改假名读音…"
+            enabled: kUnitContextMenu.targetIndex >= 0 && (kUnitContextMenu.targetUnit.kind || "lyric") !== "rest"
+            onTriggered: {
+                timelineRubyEditField.text = String(kUnitContextMenu.targetUnit.ruby || "")
+                timelineRubyDialog.unitIndex = kUnitContextMenu.targetIndex
+                timelineRubyDialog.unitText = String(kUnitContextMenu.targetUnit.text || "")
+                timelineRubyDialog.open()
+            }
+        }
+        MenuItem {
+            text: "从首字拆分该音节"
+            enabled: kUnitContextMenu.targetIndex >= 0 && String(kUnitContextMenu.targetUnit.text || "").length >= 2
+            onTriggered: timeline.cmd("karaoke.splitUnit", {cueId: timeline.current.cueId, unitIndex: kUnitContextMenu.targetIndex, textOffset: 1})
+        }
+        MenuItem {
+            text: "与右侧相邻音节合并"
+            enabled: kUnitContextMenu.targetIndex >= 0 && kUnitContextMenu.targetIndex + 1 < ((timeline.current.karaokeUnits || []).length)
+            onTriggered: timeline.cmd("karaoke.mergeUnits", {cueId: timeline.current.cueId, unitIndex: kUnitContextMenu.targetIndex})
+        }
+    }
+    ThemeDialog {
+        id: timelineRubyDialog; objectName: "timelineKaraokeRubyDialog"
+        parent: Overlay.overlay; anchors.centerIn: parent; modal: true; width: 320
+        property int unitIndex: -1
+        property string unitText: ""
+        title: "修改音节假名读音"
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        ColumnLayout {
+            width: parent.width; spacing: 8
+            Label { text: "音节正文：" + timelineRubyDialog.unitText; font.pixelSize: 12; color: Theme.ink; textFormat: Text.PlainText }
+            LilacTextField { id: timelineRubyEditField; Layout.fillWidth: true; placeholderText: "输入平假名 / 片假名读音（留空清除）" }
+        }
+        onAccepted: timeline.cmd("karaoke.updateRuby", {cueId: timeline.current.cueId, unitIndex: timelineRubyDialog.unitIndex, ruby: timelineRubyEditField.text.trim()})
     }
     Menu {
         id: timelineContext; objectName: "timelineContextMenu"

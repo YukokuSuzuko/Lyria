@@ -378,8 +378,17 @@ def sync_group_timing(
         raise ValueError("字幕需要合法的起止时间。")
     group, rows = _single_group(project, cue_id, time_tol)
     _require_unlocked(project, rows)
+    from .editing import retime_karaoke_units
     for row in rows:
-        row.start, row.end = (None, None) if clear else (float(start), float(end))
+        old_start, old_end = row.start, row.end
+        if clear:
+            row.start, row.end = None, None
+            row.karaoke_units = []
+        else:
+            ns, ne = float(start), float(end)
+            if row.karaoke_units:
+                row.karaoke_units = retime_karaoke_units(row.karaoke_units, old_start, old_end, ns, ne)
+            row.start, row.end = ns, ne
         row.human_edited = True
     return {"updated_ids": list(group.member_ids)}
 
@@ -509,6 +518,7 @@ def sync_group_split(
         right.id, right.start, right.text_override = ids[row.id], float(cut_time), right_text
         right.human_edited = True
         right.alignment_tokens = []
+        right.karaoke_units = []
         right.lineage_ids = list(dict.fromkeys([*row.lineage_ids, row.id]))
         planned[row.id] = (left_text, right)
         if row.id in effects:
@@ -527,6 +537,9 @@ def sync_group_split(
             row.text_override = left_text
             row.human_edited = True
             row.alignment_tokens = []
+            # Synchronized FX layers do not own independent karaoke timing.
+            if row.id != group.primary_id:
+                row.karaoke_units = []
             replacement.append(right)
     project.mappings = replacement
     if effects:

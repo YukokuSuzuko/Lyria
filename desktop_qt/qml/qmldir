@@ -3,3 +3,6 @@ ThemeProgressBar 1.0 ThemeProgressBar.qml
 ModelDownloadPage 1.0 ModelDownloadPage.qml
 OnboardingOverlay 1.0 OnboardingOverlay.qml
 ColorWheelPopup 1.0 ColorWheelPopup.qml
+Md3SegmentedPill 1.0 Md3SegmentedPill.qml
+ToggleSwitch 1.0 ToggleSwitch.qml
+CommandPalette 1.0 CommandPalette.qml

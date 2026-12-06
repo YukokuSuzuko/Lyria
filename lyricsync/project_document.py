@@ -5,15 +5,19 @@ Workers receive immutable snapshots and must not mutate the live document.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
+import hashlib
 import json
 import math
+import os
+import tempfile
 from pathlib import Path
 import uuid
 
 from .model import Project
-from .storage import atomic_json, protect_output, protected_project_inputs
+from .storage import atomic_json, canonical, protect_output, protected_project_inputs
 
 FORMAT = "org.lyria.project"
 FORMAT_VERSION = 4
@@ -39,6 +43,136 @@ def _revision(value, name, minimum=-1):
     return value
 
 
+class DocumentConflictError(ValueError):
+    """An independent writer changed a file this editor had opened."""
+
+
+@dataclass
+class _DiskBinding:
+    # Worker-side save bookkeeping only. Never serialized in the project.
+    path: str = ''
+    fingerprint: tuple | None = None
+
+
+class _Snapshot(dict):
+    """Plain JSON payload plus a non-serialized, instance-specific save binding."""
+
+    def fork(self):
+        old_id = self['document_id']
+        self['document_id'] = uuid.uuid4().hex
+        self.binding = _DiskBinding()
+        _rebind_candidates(self['source_candidates'], old_id, self['document_id'])
+
+
+def _rebind_candidates(records, old_id, new_id):
+    for record in records:
+        if record.get('document_id') == old_id:
+            record['document_id'] = new_id
+
+
+def document_inputs(project):
+    """Protect every active translation-pool source, including Save As/exports."""
+    paths = protected_project_inputs(project)
+    def pool_paths(settings, identities):
+        sources = settings.get('translation_pool_sources', {}) if isinstance(settings, dict) else {}
+        if isinstance(sources, dict):
+            paths.extend(path for path, ids in sources.items() if isinstance(path, str)
+                         and isinstance(ids, list) and any(isinstance(i, str) and i in identities for i in ids))
+    pool_paths(project.settings, {t.id for t in project.translations})
+    archives = project.settings.get('timeline_archives', [])
+    for archive in archives if isinstance(archives, list) else ():
+        body = archive.get('project', {}) if isinstance(archive, dict) else {}
+        if isinstance(body, dict) and isinstance(body.get('translations'), list):
+            pool_paths(body.get('settings'), {t['id'] for t in body['translations']
+                                             if isinstance(t, dict) and isinstance(t.get('id'), str)})
+    return list(dict.fromkeys(paths))
+
+
+def remember_pool_source(project, path, ids, *, append=False):
+    """IDs, not content equality, determine which imports are still active."""
+    active = {t.id for t in project.translations}
+    sources = project.settings.get('translation_pool_sources', {}) if append else {}
+    kept = {key: [i for i in values if isinstance(i, str) and i in active]
+            for key, values in (sources.items() if isinstance(sources, dict) else ()) if isinstance(key, str) and isinstance(values, list)}
+    kept = {key: items for key, items in kept.items() if items}
+    # A migrated v0.6.x project only knows its most recent import path.
+    old_path = project.inputs.get('translation')
+    new_ids = set(ids)
+    if append and old_path and old_path not in kept:
+        retained = [t.id for t in project.translations if t.id not in new_ids
+                    and not t.subtitle_metadata.get('capsule_derived')]
+        if retained:
+            kept[old_path] = retained
+    kept[path] = list(dict.fromkeys([*kept.get(path, ()), *ids]))
+    project.settings['translation_pool_sources'] = kept
+
+
+@contextmanager
+def _write_lock(target):
+    """Serialize compare, backup and replace across threads and app instances.
+
+    Replacing a file changes its inode. The OS lock instead uses the stable,
+    canonical target name. On Windows it must not depend on TEMP: separate
+    installed releases may each override TEMP even in the same user session.
+    """
+    key = hashlib.sha256(canonical(target).encode()).hexdigest()
+    if os.name == 'nt':
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        create = kernel.CreateMutexW
+        create.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
+        create.restype = wintypes.HANDLE
+        wait = kernel.WaitForSingleObject
+        wait.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        wait.restype = wintypes.DWORD
+        release, close = kernel.ReleaseMutex, kernel.CloseHandle
+        for call in (release, close):
+            call.argtypes = (wintypes.HANDLE,)
+            call.restype = wintypes.BOOL
+        handle = create(None, False, 'Global\\Lyria.DocumentSave.' + key)
+        if not handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            status = wait(handle, 60000)
+            if status == 0x102:  # WAIT_TIMEOUT: never fall back to an unlocked save.
+                raise DocumentConflictError('另一实例仍在保存此工程；请稍后重试或另存为新文件。')
+            if status not in (0, 0x80):  # WAIT_OBJECT_0 or WAIT_ABANDONED.
+                raise ctypes.WinError(ctypes.get_last_error())
+            try:
+                yield
+            finally:
+                release(handle)
+        finally:
+            close(handle)
+        return
+
+    import fcntl
+    root = Path(tempfile.gettempdir()) / 'Lyria-document-write-locks'
+    root.mkdir(exist_ok=True)
+    with (root / key[:2]).open('a+b') as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+
+def _read_bytes_and_version(path):
+    # The content and its stat come from the same opened file, not two paths
+    # that could refer to different inodes during an external rename.
+    with Path(path).open('rb') as stream:
+        before = os.fstat(stream.fileno())
+        size = before.st_size
+        if size > MAX_DOCUMENT_BYTES:
+            raise ValueError('工程文件过大，超出读取上限')
+        raw = stream.read(size + 1)
+        info = os.fstat(stream.fileno())
+        if len(raw) != size or size != info.st_size or before.st_mtime_ns != info.st_mtime_ns:
+            raise DocumentConflictError('读取时原工程已被外部修改，请重新打开。')
+    return raw, (info.st_mtime_ns, info.st_size, hashlib.sha256(raw).hexdigest())
+
+
 @dataclass
 class ProjectDocument:
     project: Project = field(default_factory=Project)
@@ -51,6 +185,26 @@ class ProjectDocument:
     source_candidates: list = field(default_factory=list)
     source_candidate_warning: str = ""
     entry_mode: str = 'ocr'
+    _disk_binding: _DiskBinding = field(default_factory=_DiskBinding, init=False, repr=False, compare=False)
+    _timeline_initialized: bool = field(default=False, init=False, repr=False, compare=False)
+
+    @property
+    def timeline_initialized_once(self):
+        return self._timeline_initialized or self.project.settings.get('timeline_initialized_once') is True
+
+    def remember_timeline_initialization(self):
+        """Non-undoable document authority, separate from the editable body."""
+        self._timeline_initialized = True
+
+    @property
+    def bound_path(self):
+        return self._disk_binding.path
+
+    def accept_saved_copy(self, snapshot):
+        old_id = self.id
+        self.id = snapshot['document_id']
+        self._disk_binding = snapshot.binding
+        _rebind_candidates(self.source_candidates, old_id, self.id)
 
     @property
     def main_timeline(self):
@@ -63,7 +217,11 @@ class ProjectDocument:
         editor to document.project after replacement; saved revision is untouched.
         """
         checked=self.validate_project(project)
+        from .editing import record_source_edit_origins
+        record_source_edit_origins(self.project, checked)
         if checked.to_dict()==self.project.to_dict():return False
+        if self.timeline_initialized_once:
+            self.remember_timeline_initialization()
         self.project=checked
         if touch:self.touch()
         return True
@@ -114,10 +272,14 @@ class ProjectDocument:
         candidate, _ = read_candidate(self.alignment_candidate)
         from .candidate_tracks import read_candidates
         source_candidates, _ = read_candidates(self.source_candidates)
-        return {"alignment_candidate": candidate, "source_candidates": source_candidates, "format": FORMAT, "format_version": FORMAT_VERSION,
+        snapshot = _Snapshot({"alignment_candidate": candidate, "source_candidates": source_candidates, "format": FORMAT, "format_version": FORMAT_VERSION,
                 "document_id": self.id, "revision": self.revision, "entry_mode": self.entry_mode,
                 "saved_revision": self.revision if explicit_save else self.saved_revision,
-                "exported_revision": self.exported_revision, "project": body}
+                "exported_revision": self.exported_revision, "project": body})
+        snapshot.binding = self._disk_binding
+        snapshot.explicit = explicit_save
+        snapshot.timeline_initialized_once = self.timeline_initialized_once
+        return snapshot
 
 
 def _validate_snapshot(obj):
@@ -215,38 +377,59 @@ def infer_entry_mode(project):
 
 
 def write_document(snapshot, path):
-    """Atomic worker-side write. Return saved revision; live state is untouched."""
-    snapshot = deepcopy(snapshot)
-    doc = _validate_snapshot(snapshot)
+    """Atomic compare-and-save. Only the disk binding advances on success."""
+    binding = getattr(snapshot, 'binding', None)
+    explicit = getattr(snapshot, 'explicit', False)
+    doc = _validate_snapshot(deepcopy(dict(snapshot)))
+    # Persist authority in the file, not in temporary or undoable project snapshots.
+    if getattr(snapshot, 'timeline_initialized_once', False) is True:
+        doc.project.settings['timeline_initialized_once'] = True
     safe = doc.snapshot(explicit_save=False)
-    target = protect_output(path, protected_project_inputs(doc.project))
-    protected = protected_project_inputs(doc.project)
+    protected = document_inputs(doc.project)
+    target = protect_output(path, protected)
+    key = canonical(target)
 
     def rotate_backup():
-        if not target.is_file() or target.stat().st_size > MAX_DOCUMENT_BYTES:
-            return
+        expected = binding.fingerprint if binding is not None and binding.path == key else None
         try:
-            previous = _validate_snapshot(json.loads(target.read_text(encoding="utf-8-sig")))
-        except (OSError, ValueError, TypeError):
+            raw, found = _read_bytes_and_version(target)
+        except (FileNotFoundError, ValueError):
+            if expected is not None:
+                raise DocumentConflictError('原工程已被外部修改或删除；请另存为新文件。') from None
+            return
+        if expected is not None and found != expected:
+            raise DocumentConflictError('原工程已被另一个实例或外部程序修改；请另存为新文件。')
+        try:
+            previous = _validate_snapshot(json.loads(raw.decode('utf-8-sig')))
+        except (ValueError, TypeError):
             return
         atomic_json(target.with_name(target.name + ".bak"), previous.snapshot(),
                     protected, max_bytes=MAX_DOCUMENT_BYTES)
 
-    atomic_json(target, safe, protected, max_bytes=MAX_DOCUMENT_BYTES,
-                before_replace=rotate_backup)
+    with _write_lock(target):
+        atomic_json(target, safe, protected, max_bytes=MAX_DOCUMENT_BYTES,
+                    before_replace=rotate_backup)
+        if binding is not None and (explicit or binding.path == key):
+            _, binding.fingerprint = _read_bytes_and_version(target)
+            binding.path = key
     return doc.revision
 
 
 def load_document(path, *, recover=False):
     target = Path(path)
     try:
-        if target.stat().st_size > MAX_DOCUMENT_BYTES:
-            raise ValueError('工程文件过大，超出读取上限')
-        result = _validate_snapshot(json.loads(target.read_text(encoding="utf-8-sig")))
+        raw, version = _read_bytes_and_version(target)
+        result = _validate_snapshot(json.loads(raw.decode('utf-8-sig')))
+        result._disk_binding = _DiskBinding(canonical(target), version)
     except (OSError, ValueError, TypeError):
         if not recover:
             raise
         return load_document(target.with_name(target.name + ".bak"), recover=False)
+    if result.project.settings.get('timeline_initialized_once') is True:
+        # This wire setting belongs to the document lifecycle: do not inject it
+        # into the editable Project body when performing a normal save/reopen.
+        result.remember_timeline_initialization()
+        del result.project.settings['timeline_initialized_once']
     root = target.resolve().parent
     result.project.inputs = {key: str(root / value) if value and not Path(value).is_absolute() else value
                              for key, value in result.project.inputs.items()}

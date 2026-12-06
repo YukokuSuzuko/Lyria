@@ -75,13 +75,15 @@ def test_new_entry_initial_result_atomic_undo_save_reload_and_later_candidate(br
     assert loaded.source_candidates==bridge.document.source_candidates
     assert bridge.command('history.undo',{})
     assert bridge.document.project.to_dict()==before
-    # Undo itself never applies anything. A newly requested vocal run on an empty
-    # axis is again safe in v0.22; OCR keeps its historical one-session authority.
+    assert bridge.document.snapshot()['project'] == before
+    assert bridge.document.timeline_initialized_once is True
+    assert loaded.timeline_initialized_once is True
+    # Later OCR and vocal jobs both retain candidates; only explicit redo
+    # may now restore the old main axis.
     generate(bridge,source=source);settled(bridge)
-    if source=='vocal':assert len(bridge.document.main_timeline)==2
-    else:
-        assert not bridge.document.main_timeline
-        assert bridge.command('history.redo',{}) and len(bridge.document.main_timeline)==2
+    assert not bridge.document.main_timeline
+    assert bridge.document.source_candidates
+    assert bridge.command('history.redo',{}) and len(bridge.document.main_timeline)==2
 
 
 def test_imported_pristine_seed_uses_exact_ids_not_repeated_text(bridge,tmp_path):

@@ -7,6 +7,7 @@ ActionButton {
     property bool completed: false
     compact: true
     quiet: true
+    hostedInSegment: true
     // Reserve the indicator width so completion never shifts the step strip.
     contentItem: Item {
         implicitWidth: contents.implicitWidth
@@ -25,6 +26,10 @@ ActionButton {
                     text: control.stepNumber
                     font.family: Theme.fontFamily; font.pixelSize: 10
                     color: control.checked ? Theme.lilacDark : Theme.muted
+                    Behavior on color {
+                        enabled: control.animEnabled
+                        ColorAnimation { duration: 150; easing.type: Easing.OutCubic }
+                    }
                     opacity: numberOpacity.value
                     MotionNumber { id: numberOpacity; targetValue: control.completed ? 0 : 1; duration: 120 }
                 }
@@ -36,8 +41,8 @@ ActionButton {
                     border.width: 1; border.color: "#D5ECE3"
                     opacity: checkOpacity.value
                     scale: checkScale.value
-                    MotionNumber { id: checkOpacity; targetValue: control.completed ? 1 : 0; duration: 150 }
-                    MotionNumber { id: checkScale; targetValue: control.completed ? 1 : 0.72; duration: 180 }
+                    MotionNumber { id: checkOpacity; targetValue: control.completed ? 1 : 0; duration: 160 }
+                    MotionNumber { id: checkScale; targetValue: control.completed ? 1 : 0.62; duration: 240; easingType: Easing.OutBack }
                     Image { x: (parent.width - width) / 2; y: (parent.height - height) / 2; width: 11; height: 11; source: "../assets/icons/check-green.svg" }
                 }
             }
@@ -45,6 +50,10 @@ ActionButton {
                 textFormat: Text.PlainText; text: control.text
                 font.family: Theme.fontFamily; font.pixelSize: 11; font.weight: Font.Medium
                 color: control.checked ? Theme.lilacDark : Theme.label
+                Behavior on color {
+                    enabled: control.animEnabled
+                    ColorAnimation { duration: 150; easing.type: Easing.OutCubic }
+                }
                 y: (parent.height - height) / 2
             }
         }

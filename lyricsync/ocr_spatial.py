@@ -8,7 +8,7 @@ from dataclasses import replace
 from statistics import median
 from .model import Detection, normalized
 
-SPATIAL_VERSION = 'spatial-lines-v1'
+SPATIAL_VERSION = 'spatial-lines-v2-color-valleys'
 
 
 def channels(detection):
@@ -24,7 +24,7 @@ def component(detection):
     a repeated assembly cannot grow recursive evidence chains or follow cycles.
     """
     keys=('text','box','confidence','source_channels','spatial_split','line_index',
-          'observation_status','eligible_for_alignment')
+          'observation_status','eligible_for_alignment','local_color_retry','color_split_from','chromatic_band_recovery')
     def leaf(record):
         return {key:deepcopy(record[key]) for key in keys if key in record}
     current={'text':detection.text,'box':list(detection.box),
@@ -119,12 +119,10 @@ def _split_multiline_box(d,image):
     """
     lines=[text for text in d.text.splitlines() if text.strip()]
     if len(lines)<=1:return [d]
-    import cv2
-    import numpy as np
+    from .vision import edge_mask
     x1,y1,x2,y2=map(int,d.box);crop=image[max(0,y1):y2,max(0,x1):x2]
     if crop.size:
-        gray=cv2.cvtColor(crop,cv2.COLOR_BGR2GRAY)
-        edges=cv2.Canny(gray,80,180)
+        edges=edge_mask(crop)
         active=(edges>0).sum(axis=1)>=max(3,crop.shape[1]*.015)
         # Close only sub-glyph holes, not the whitespace between text lines.
         for i in range(1,len(active)-1):
@@ -145,6 +143,67 @@ def _split_multiline_box(d,image):
     evidence=deepcopy(d.evidence)
     evidence.update(observation_status='unresolved_multiline_block',eligible_for_alignment=False)
     return [replace(d,evidence=evidence)]
+
+
+def split_colored_line(d, image, recognize_line=None):
+    """Split only a measured blank valley between two consistent, distinct colors.
+
+    Text comes from each real half crop, not proportional character allocation.
+    Without a recognizer only an explicit, unambiguous two-part reading is used.
+    """
+    import numpy as np
+    from .ocr_preprocess import _pixel_window, _readable, _runs, local_lab_distance
+    a,b,c,e = _pixel_window(image.shape, d.box)
+    h,w = e-b,c-a
+    if (h < 5 or w < 4.5*h or len(d.text) > 4096 or d.evidence.get('eligible_for_alignment') is False
+            or d.evidence.get('color_split_from') or '\n' in d.text):
+        return [d]
+    x,y,r,bottom = _pixel_window(image.shape, d.box, 5)
+    inner = (a-x,b-y,c-x,e-y)
+    lab, distance = local_lab_distance(image[y:bottom,x:r], inner)
+    lab = lab[b-y:e-y,a-x:c-x]
+    distance = distance[b-y:e-y,a-x:c-x]
+    fg = distance > max(16., float(np.percentile(distance, 92))*.23)
+    active = fg.sum(axis=0) >= max(2, h*.11)
+    if not active.any():
+        return [d]
+    gaps = sorted(((int(l),int(u)) for l,u in _runs(~active)
+                   if u-l >= max(5., .72*h) and active[:l].sum() >= .6*h
+                   and active[u:].sum() >= .6*h), key=lambda g:g[0]-g[1])
+    for left, right in gaps:
+        colors = []
+        for pixels in (lab[:,:left][fg[:,:left]], lab[:,right:][fg[:,right:]]):
+            if len(pixels) < max(10, h):
+                break
+            ink = np.median(pixels, axis=0)
+            # Mixed/background regions do not constitute a coherent singer color.
+            if np.linalg.norm(ink[1:]) < 15 or (np.linalg.norm(pixels-ink, axis=1)<27).mean() < .56:
+                break
+            colors.append(ink)
+        if len(colors) != 2:
+            continue
+        delta = float(np.linalg.norm(colors[0]-colors[1]))
+        if delta <= 28 or np.linalg.norm(colors[0][1:]-colors[1][1:]) < 20:
+            continue
+        boxes = ([a,b,a+left,e], [a+right,b,c,e])
+        words = d.text.split()
+        if recognize_line is not None:
+            readings = [_readable(recognize_line(box)) for box in boxes]
+        else:
+            readings = [(word,d.confidence) for word in words] if len(words) == 2 else []
+        if len(readings) != 2 or not all(item and item[1] >= .75 for item in readings):
+            continue
+        # A hallucination repeating the unbroken parent is not a split reading.
+        if any(normalized(item[0]) == normalized(d.text) for item in readings):
+            continue
+        result = []
+        for i, (box, (text, confidence)) in enumerate(zip(boxes, readings)):
+            note = {'box':list(d.box), 'text':d.text, 'confidence':float(d.confidence),
+                    'valley':[a+left,a+right], 'delta_e':delta, 'part':i}
+            result.append(replace(d, text=text, confidence=confidence, box=box,
+                                  evidence=dict(deepcopy(d.evidence), color_split_from=note)))
+        return result
+    return [d]
 
 
 def spatial_lines(detections,image,recognize_line=None):
@@ -185,7 +244,9 @@ def spatial_lines(detections,image,recognize_line=None):
                         evidence['component_text']=text
                         text,confidence=recognized
                         evidence['assembly']='whole_spatial_line_rerecognition'
-            result.append(Detection(text,box,confidence,evidence))
+            if any(item.evidence.get('chromatic_band_recovery') for item in run):
+                evidence.update(chromatic_band_recovery=True, eligible_for_alignment=False)
+            result.extend(split_colored_line(Detection(text,box,confidence,evidence), image, recognize_line))
     return sorted(result,key=lambda d:(d.box[1],d.box[0]))
 
 

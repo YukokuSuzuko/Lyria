@@ -8,15 +8,9 @@ ActionButton {
     signal step(int delta)
     glyphSize: glyph === "play-cue" ? 18 : 15
     compact: true
+    transportMode: true
     implicitWidth: 32
     implicitHeight: 31
-    background: Rectangle {
-        radius: 7
-        color: fillMotion.value
-        MotionColor { id: fillMotion; targetValue: (control.down || control.checked) ? "#E4DAF7" : control.hovered ? "#EDE7F8" : "transparent"; motion: control.motion }
-        border.width: control.visualFocus || control.checked ? 1 : 0
-        border.color: control.visualFocus ? Theme.lilac : "#B9A3E3"
-    }
     onPressed: {
         if (delta !== 0) { step(delta); delay.restart() }
     }

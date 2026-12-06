@@ -1,10 +1,15 @@
 """Offscreen OCR settings. Hardware enumeration does not prove GPU inference."""
+import sys
+
+import pytest
 from PySide6.QtWidgets import QDialog,QComboBox,QLabel
 from test_dev5_feedback_navigation import app,bridge
 from desktop_qt.dialogs import ocr_settings
 
 
-def test_tesseract_locks_cpu_and_rapidocr_restores_selected_device(bridge,monkeypatch):
+@pytest.mark.parametrize('frozen', [True, False], ids=['portable-directml', 'source-ort'])
+def test_tesseract_locks_cpu_and_rapidocr_restores_selected_device(bridge,monkeypatch,frozen):
+    monkeypatch.setattr(sys, 'frozen', frozen, raising=False)
     monkeypatch.setattr('lyricsync.split_profiles.ACTIVE','directml')
     bridge.document.project.settings['ocr_device']='directml'
     before=bridge.document.snapshot()
@@ -17,10 +22,21 @@ def test_tesseract_locks_cpu_and_rapidocr_restores_selected_device(bridge,monkey
         assert device.currentData()=='cpu' and not device.isEnabled()
         engine.setCurrentIndex(engine.findData('rapidocr'))
         assert device.currentData()=='directml' and device.isEnabled()
-        assert device.findData('cuda')==-1
+        cuda = device.findData('cuda')
         hint=dialog.findChild(QLabel,'ocrDeviceAvailability')
         assert 'CUDAExecutionProvider' in hint.toolTip() and 'CUDA' not in hint.text()
         assert '单帧' in dialog.findChild(QLabel,'ocrSamplingHint').text()
+        if frozen:
+            # A portable DirectML extension does not authorize CUDA just because ORT lists it.
+            assert cuda == -1
+        else:
+            # The source runtime follows actual ORT enumeration (the original dev10 contract).
+            assert cuda >= 0 and device.itemText(cuda) == '显卡加速（CUDA）'
+            device.setCurrentIndex(cuda)
+            engine.setCurrentIndex(engine.findData('tesseract'))
+            assert device.currentData() == 'cpu' and not device.isEnabled()
+            engine.setCurrentIndex(engine.findData('rapidocr'))
+            assert device.currentData() == 'cuda' and device.isEnabled()
         return QDialog.DialogCode.Rejected
     monkeypatch.setattr(QDialog,'exec',inspect)
     assert not ocr_settings(bridge,['CPUExecutionProvider','DmlExecutionProvider','CUDAExecutionProvider'])

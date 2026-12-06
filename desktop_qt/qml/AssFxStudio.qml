@@ -9,10 +9,10 @@ Rectangle {
     required property var state
     required property var currentCue
     required property var previewStage
+    property var media: ({})
     property bool editable: true
     property int multiCount: 0
-    property string activeCategory: "glow" // glow | grad | fad | trans | clip | svg
-    property int panelMode: 0 // 0: FX Studio | 1: Quick Timing & Attributes
+    property string activeCategory: "glow" // glow | grad | fad | trans | clip | svg | karaoke
 
     // Live slider/parameter state (solid L0 glow + unbordered L1 top color)
     property real glowBlur: 10.0
@@ -64,6 +64,11 @@ Rectangle {
     ].join("\x1f")
 
     function cmd(name, data) { return controller ? controller.command(name, data || {}) : false }
+    function ensureTargetCue() {
+        if (!studio.editable) return false
+        if (studio.currentCue && studio.currentCue.cueId) return true
+        return !!studio.cmd("ass.createSampleCue", {})
+    }
     function categoryPresets(cat) {
         var all = fxPresetCatalog || []
         var out = []
@@ -122,7 +127,6 @@ Rectangle {
     }
     function updateGizmoMode() {
         if (!previewStage) return
-        if (panelMode !== 0) { previewStage.gizmoMode = "none"; return }
         if (activeCategory === "glow") previewStage.gizmoMode = "offset"
         else if (activeCategory === "trans") previewStage.gizmoMode = "move"
         else if (activeCategory === "clip") previewStage.gizmoMode = "clip"
@@ -131,7 +135,6 @@ Rectangle {
 
     onCueSyncSignatureChanged: syncFromCue()
     onActiveCategoryChanged: updateGizmoMode()
-    onPanelModeChanged: updateGizmoMode()
     Component.onCompleted: syncFromCue()
 
     ColorWheelPopup {
@@ -188,44 +191,28 @@ Rectangle {
         anchors.margins: 8
         spacing: 5
 
-        // 1. Header Bar: Mode switch + Confirm + Confirm Next (zero decorative emojis/SVGs)
+        // 1. Header Bar: Active FX & Karaoke Tab Switcher + Confirm + Confirm Next
         RowLayout {
             Layout.fillWidth: true
             spacing: 6
             Rectangle {
-                radius: 8; color: "#F1ECF9"; border.color: "#E2D7F3"
-                implicitHeight: 28; implicitWidth: modeSegRow.implicitWidth + 6
-                Row {
-                    id: modeSegRow; anchors.centerIn: parent; spacing: 2
-                    ActionButton {
-                        objectName: "fullModeFxBtn"
-                        text: "特效预设与调参"
-                        compact: true; implicitHeight: 24
-                        focusPolicy: Qt.NoFocus
-                        emphasized: studio.panelMode === 0
-                        quiet: studio.panelMode !== 0
-                        onClicked: studio.panelMode = 0
-                    }
-                    ActionButton {
-                        objectName: "fullModeAttrBtn"
-                        text: "打轴与图层工具"
-                        compact: true; implicitHeight: 24
-                        focusPolicy: Qt.NoFocus
-                        emphasized: studio.panelMode === 1
-                        quiet: studio.panelMode !== 1
-                        onClicked: studio.panelMode = 1
-                    }
-                }
-            }
-
-            Rectangle {
-                radius: 10; color: Theme.lilacSoft; border.color: "#D9CCF0"
+                radius: 6; color: Theme.lilacSoft; border.color: "#D9CCF0"
                 implicitHeight: 22; implicitWidth: scopeBadge.implicitWidth + 14
                 Label {
                     id: scopeBadge; anchors.centerIn: parent
                     textFormat: Text.PlainText; renderType: Text.NativeRendering
                     font.pixelSize: 11; color: Theme.lilacDark; font.weight: Font.Medium
-                    text: studio.multiCount > 1 ? ("已勾选 " + studio.multiCount + " 句") : (studio.currentCue.number ? ("当前 #" + studio.currentCue.number) : "未选句")
+                    text: studio.multiCount > 1 ? ("已勾选 " + studio.multiCount + " 句") : (studio.currentCue.number ? ("当前 #" + studio.currentCue.number) : (!studio.editable ? "只读候选" : "就绪 · 点特效自动建句"))
+                }
+            }
+
+            ActionButton {
+                objectName: "fullDuplicateLayerBtn"
+                text: "同轴复制 L0"; compact: true; focusPolicy: Qt.NoFocus
+                enabled: studio.editable && !studio.currentCue.locked
+                onClicked: {
+                    if (!studio.ensureTargetCue()) return
+                    studio.cmd("ass.duplicateLayer", {targetLayer: 0, topLayer: 1, selectNew: true})
                 }
             }
 
@@ -290,9 +277,8 @@ Rectangle {
             }
         }
 
-        // 3. Panel Mode 0: 6-Category FX Tabs + Tuner
+        // 3. FX Category Tabs + Tuner (no redundant outer wrapper)
         ColumnLayout {
-            visible: studio.panelMode === 0
             Layout.fillWidth: true
             spacing: 6
 
@@ -314,7 +300,8 @@ Rectangle {
                             {id: "fad", label: "淡入淡出"},
                             {id: "trans", label: "位移透视"},
                             {id: "clip", label: "裁剪遮罩"},
-                            {id: "svg", label: "SVG 图形"}
+                            {id: "svg", label: "SVG 图形"},
+                            {id: "karaoke", label: "卡拉 OK"}
                         ]
                         delegate: ActionButton {
                             required property var modelData
@@ -335,20 +322,75 @@ Rectangle {
                 Layout.fillWidth: true
                 spacing: 6
 
-                // Curated single-row crisp preset chips (long description moved to ToolTip)
-                Flow {
-                    visible: studio.activeCategory !== "svg"
+                // Curated presets: 5x2 uniform Grid for grad, Flow for other categories
+                GridLayout {
+                    visible: studio.activeCategory === "grad"
+                    objectName: "gradPresetGrid"
                     Layout.fillWidth: true
-                    spacing: 5
+                    columns: 5; columnSpacing: 5; rowSpacing: 5
                     Repeater {
-                        model: studio.activePresets
+                        model: studio.activeCategory === "grad" ? studio.activePresets : []
                         delegate: Rectangle {
                             required property var modelData
                             objectName: "fullPresetCard_" + modelData.id
-                            readonly property bool isGrad: modelData.category === "grad"
-                            width: Math.max(isGrad ? 112 : 124, presetRow.implicitWidth + 18)
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 112
                             height: 28
                             radius: 7
+                            opacity: (studio.editable && !studio.currentCue.locked) ? 1.0 : 0.45
+                            color: gradPresetHover.containsMouse ? "#EFE7FA" : "#F8F5FC"
+                            border.color: gradPresetHover.containsMouse ? "#B599E8" : "#E5DCF4"
+                            RowLayout {
+                                anchors.fill: parent; anchors.leftMargin: 7; anchors.rightMargin: 7; spacing: 5
+                                Label {
+                                    Layout.fillWidth: true; elide: Text.ElideRight
+                                    textFormat: Text.PlainText; renderType: Text.NativeRendering
+                                    text: modelData.name
+                                    font.pixelSize: 10; font.weight: Font.DemiBold; color: Theme.ink
+                                }
+                                Rectangle {
+                                    implicitWidth: 28; height: 8; radius: 3
+                                    border.width: 0.5; border.color: "#D4CBE6"
+                                    gradient: Gradient {
+                                        orientation: Gradient.Horizontal
+                                        GradientStop { position: 0.0; color: (modelData.params || {}).start_color || "#FF9EC4" }
+                                        GradientStop { position: 1.0; color: (modelData.params || {}).end_color || "#B58CFF" }
+                                    }
+                                }
+                            }
+                            ToolTip.visible: gradPresetHover.containsMouse && !!(modelData.description || "")
+                            ToolTip.text: modelData.description || ""
+                            ToolTip.delay: 500
+                            MouseArea {
+                                id: gradPresetHover; anchors.fill: parent; hoverEnabled: true
+                                enabled: studio.editable && !studio.currentCue.locked
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    var pr = modelData.params || ({})
+                                    studio.gradStart = pr.start_color || "#FF9EC4"
+                                    studio.gradEnd = pr.end_color || "#B58CFF"
+                                    studio.gradMode = pr.grad_mode || "char_1c"
+                                    if (!studio.ensureTargetCue()) return
+                                    studio.cmd("ass.applyPreset", {presetId: modelData.id, scope: "selected"})
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Flow {
+                    visible: studio.activeCategory !== "svg" && studio.activeCategory !== "grad" && studio.activeCategory !== "karaoke"
+                    Layout.fillWidth: true
+                    spacing: 5
+                    Repeater {
+                        model: (studio.activeCategory !== "grad" && studio.activeCategory !== "svg" && studio.activeCategory !== "karaoke") ? studio.activePresets : []
+                        delegate: Rectangle {
+                            required property var modelData
+                            objectName: "fullPresetCard_" + modelData.id
+                            width: Math.max(124, presetRow.implicitWidth + 18)
+                            height: 28
+                            radius: 7
+                            opacity: (studio.editable && !studio.currentCue.locked) ? 1.0 : 0.45
                             color: presetHover.containsMouse ? "#EFE7FA" : "#F8F5FC"
                             border.color: presetHover.containsMouse ? "#B599E8" : "#E5DCF4"
                             RowLayout {
@@ -363,22 +405,12 @@ Rectangle {
                                     font.pixelSize: 11; font.weight: Font.DemiBold; color: Theme.ink
                                 }
                                 Rectangle {
-                                    visible: !isGrad && !!(modelData.badge || "")
+                                    visible: !!(modelData.badge || "")
                                     radius: 4; color: "#E7DCF8"; implicitHeight: 16; implicitWidth: badgeLbl.implicitWidth + 8
                                     Label {
                                         id: badgeLbl; anchors.centerIn: parent
                                         textFormat: Text.PlainText; renderType: Text.NativeRendering
                                         text: modelData.badge; font.pixelSize: 10; color: Theme.lilacDark
-                                    }
-                                }
-                                Rectangle {
-                                    visible: isGrad
-                                    implicitWidth: 44; height: 8; radius: 3
-                                    border.width: 0.5; border.color: "#D4CBE6"
-                                    gradient: Gradient {
-                                        orientation: Gradient.Horizontal
-                                        GradientStop { position: 0.0; color: (modelData.params || {}).start_color || "#FF9EC4" }
-                                        GradientStop { position: 1.0; color: (modelData.params || {}).end_color || "#B58CFF" }
                                     }
                                 }
                             }
@@ -387,7 +419,7 @@ Rectangle {
                             ToolTip.delay: 500
                             MouseArea {
                                 id: presetHover; anchors.fill: parent; hoverEnabled: true
-                                enabled: studio.editable && !!studio.currentCue.cueId
+                                enabled: studio.editable && !studio.currentCue.locked
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
                                     var pr = modelData.params || ({})
@@ -400,14 +432,11 @@ Rectangle {
                                         studio.glowAlpha = pr.glow_alpha !== undefined ? pr.glow_alpha : 0
                                         studio.glowOffsetX = pr.offset_x || 0
                                         studio.glowOffsetY = pr.offset_y || 0
-                                    } else if (modelData.category === "grad") {
-                                        studio.gradStart = pr.start_color || "#FF9EC4"
-                                        studio.gradEnd = pr.end_color || "#B58CFF"
-                                        studio.gradMode = pr.grad_mode || "char_1c"
                                     } else if (modelData.category === "fad") {
                                         studio.fadeInMs = pr.fade_in_ms !== undefined ? pr.fade_in_ms : 200
                                         studio.fadeOutMs = pr.fade_out_ms !== undefined ? pr.fade_out_ms : 200
                                     }
+                                    if (!studio.ensureTargetCue()) return
                                     studio.cmd("ass.applyPreset", {presetId: modelData.id, scope: "selected"})
                                 }
                             }
@@ -494,24 +523,30 @@ Rectangle {
                         Layout.columnSpan: 2; spacing: 6; Layout.alignment: Qt.AlignRight
                         ActionButton {
                             objectName: "fullGlowApplySelectedBtn"
-                            text: "应用所选"; compact: true; emphasized: true; focusPolicy: Qt.NoFocus; enabled: studio.editable && !!studio.currentCue.cueId
-                            onClicked: studio.cmd("ass.applyGlow", {
-                                scope: "selected", blur: studio.glowBlur, bord: studio.glowBord,
-                                glowColor: studio.glowColor, glowAlpha: studio.glowAlpha,
-                                topColor: studio.glowTopColor, stripTopOutline: studio.glowStripTopOutline,
-                                offsetX: studio.glowOffsetX, offsetY: studio.glowOffsetY
-                            })
+                            text: "应用所选"; compact: true; emphasized: true; focusPolicy: Qt.NoFocus; enabled: studio.editable && !studio.currentCue.locked
+                            onClicked: {
+                                if (!studio.ensureTargetCue()) return
+                                studio.cmd("ass.applyGlow", {
+                                    scope: "selected", blur: studio.glowBlur, bord: studio.glowBord,
+                                    glowColor: studio.glowColor, glowAlpha: studio.glowAlpha,
+                                    topColor: studio.glowTopColor, stripTopOutline: studio.glowStripTopOutline,
+                                    offsetX: studio.glowOffsetX, offsetY: studio.glowOffsetY
+                                })
+                            }
                         }
                         ActionButton {
                             objectName: "fullGlowSyncAllBtn"
                             text: "一键同步全曲"; compact: true; primary: true; focusPolicy: Qt.NoFocus; enabled: studio.editable
                             tip: "幂等更新全曲所有主句的底层发光参数（绝不重复叠第3层）"
-                            onClicked: studio.cmd("ass.applyGlow", {
-                                scope: "all", blur: studio.glowBlur, bord: studio.glowBord,
-                                glowColor: studio.glowColor, glowAlpha: studio.glowAlpha,
-                                topColor: studio.glowTopColor, stripTopOutline: studio.glowStripTopOutline,
-                                offsetX: studio.glowOffsetX, offsetY: studio.glowOffsetY
-                            })
+                            onClicked: {
+                                if (!studio.ensureTargetCue()) return
+                                studio.cmd("ass.applyGlow", {
+                                    scope: "all", blur: studio.glowBlur, bord: studio.glowBord,
+                                    glowColor: studio.glowColor, glowAlpha: studio.glowAlpha,
+                                    topColor: studio.glowTopColor, stripTopOutline: studio.glowStripTopOutline,
+                                    offsetX: studio.glowOffsetX, offsetY: studio.glowOffsetY
+                                })
+                            }
                         }
                         ActionButton {
                             objectName: "fullGlowClearAllBtn"
@@ -521,57 +556,68 @@ Rectangle {
                     }
                 }
 
-                // --- Category 2: Gradient + Color Wheel + Swap + Clear ---
-                RowLayout {
+                // --- Category 2: Gradient (2 clean rows, click swatches for wheel) ---
+                ColumnLayout {
                     visible: studio.activeCategory === "grad"
                     Layout.fillWidth: true; spacing: 5
-                    Label { text: "起色:"; font.pixelSize: 11; color: Theme.label; renderType: Text.NativeRendering }
-                    Rectangle {
-                        id: gradStartSwatch; objectName: "gradStartSwatch"
-                        width: 20; height: 20; radius: 5; color: studio.gradStart; border.width: 1.5; border.color: "#B9ACD1"
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: studio.openColorWheel("gradStart", studio.gradStart, "选择渐变起始色", gradStartSwatch) }
-                    }
-                    ActionButton { text: "色盘"; compact: true; implicitHeight: 22; focusPolicy: Qt.NoFocus; onClicked: studio.openColorWheel("gradStart", studio.gradStart, "选择渐变起始色", gradStartSwatch) }
-                    LilacTextField { implicitWidth: 68; implicitHeight: 24; font.family: "Consolas"; font.pixelSize: 11; text: studio.gradStart; onEditingFinished: if (/^#[0-9A-Fa-f]{6}$/.test(text.trim())) studio.gradStart = text.trim().toUpperCase() }
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 6
+                        Label { text: "起色:"; font.pixelSize: 11; color: Theme.label; renderType: Text.NativeRendering }
+                        Rectangle {
+                            id: gradStartSwatch; objectName: "gradStartSwatch"
+                            width: 22; height: 22; radius: 5; color: studio.gradStart; border.width: 1.5; border.color: "#B9ACD1"
+                            ToolTip.visible: gradStartMouse.containsMouse; ToolTip.text: "点击打开渐变起色色盘"
+                            MouseArea { id: gradStartMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: studio.openColorWheel("gradStart", studio.gradStart, "选择渐变起始色", gradStartSwatch) }
+                        }
+                        LilacTextField { implicitWidth: 74; implicitHeight: 24; font.family: "Consolas"; font.pixelSize: 11; text: studio.gradStart; onEditingFinished: if (/^#[0-9A-Fa-f]{6}$/.test(text.trim())) studio.gradStart = text.trim().toUpperCase() }
 
-                    ActionButton {
-                        objectName: "fullSwapGradColorsBtn"
-                        text: "对调"; compact: true; implicitHeight: 22; focusPolicy: Qt.NoFocus
-                        tip: "对调渐变起色与终色"
-                        onClicked: { var tmp = studio.gradStart; studio.gradStart = studio.gradEnd; studio.gradEnd = tmp }
+                        ActionButton {
+                            objectName: "fullSwapGradColorsBtn"
+                            text: "⇄ 对调"; compact: true; implicitHeight: 23; focusPolicy: Qt.NoFocus
+                            tip: "对调渐变起色与终色"
+                            onClicked: { var tmp = studio.gradStart; studio.gradStart = studio.gradEnd; studio.gradEnd = tmp }
+                        }
+
+                        Label { text: "终色:"; font.pixelSize: 11; color: Theme.label; renderType: Text.NativeRendering }
+                        Rectangle {
+                            id: gradEndSwatch; objectName: "gradEndSwatch"
+                            width: 22; height: 22; radius: 5; color: studio.gradEnd; border.width: 1.5; border.color: "#B9ACD1"
+                            ToolTip.visible: gradEndMouse.containsMouse; ToolTip.text: "点击打开渐变终色色盘"
+                            MouseArea { id: gradEndMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: studio.openColorWheel("gradEnd", studio.gradEnd, "选择渐变结束色", gradEndSwatch) }
+                        }
+                        LilacTextField { implicitWidth: 74; implicitHeight: 24; font.family: "Consolas"; font.pixelSize: 11; text: studio.gradEnd; onEditingFinished: if (/^#[0-9A-Fa-f]{6}$/.test(text.trim())) studio.gradEnd = text.trim().toUpperCase() }
+                        Item { Layout.fillWidth: true }
                     }
 
-                    Label { text: "终色:"; font.pixelSize: 11; color: Theme.label; renderType: Text.NativeRendering }
-                    Rectangle {
-                        id: gradEndSwatch; objectName: "gradEndSwatch"
-                        width: 20; height: 20; radius: 5; color: studio.gradEnd; border.width: 1.5; border.color: "#B9ACD1"
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: studio.openColorWheel("gradEnd", studio.gradEnd, "选择渐变结束色", gradEndSwatch) }
-                    }
-                    ActionButton { text: "色盘"; compact: true; implicitHeight: 22; focusPolicy: Qt.NoFocus; onClicked: studio.openColorWheel("gradEnd", studio.gradEnd, "选择渐变结束色", gradEndSwatch) }
-                    LilacTextField { implicitWidth: 68; implicitHeight: 24; font.family: "Consolas"; font.pixelSize: 11; text: studio.gradEnd; onEditingFinished: if (/^#[0-9A-Fa-f]{6}$/.test(text.trim())) studio.gradEnd = text.trim().toUpperCase() }
-
-                    Row {
-                        spacing: 3
-                        Repeater {
-                            model: [{id:"char_1c", name:"逐字 \\1c"}, {id:"char_3c", name:"描边 \\3c"}, {id:"time", name:"入场 \\t"}]
-                            ActionButton {
-                                required property var modelData
-                                text: modelData.name; compact: true; implicitHeight: 24; focusPolicy: Qt.NoFocus
-                                emphasized: studio.gradMode === modelData.id
-                                onClicked: studio.gradMode = modelData.id
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 6
+                        Label { text: "方式:"; font.pixelSize: 11; color: Theme.label; renderType: Text.NativeRendering }
+                        Row {
+                            spacing: 4
+                            Repeater {
+                                model: [{id:"char_1c", name:"逐字 \\1c"}, {id:"char_3c", name:"描边 \\3c"}, {id:"time", name:"入场 \\t"}]
+                                ActionButton {
+                                    required property var modelData
+                                    text: modelData.name; compact: true; implicitHeight: 24; focusPolicy: Qt.NoFocus
+                                    emphasized: studio.gradMode === modelData.id
+                                    onClicked: studio.gradMode = modelData.id
+                                }
                             }
                         }
-                    }
-                    Item { Layout.fillWidth: true }
-                    ActionButton {
-                        objectName: "fullApplyGradientBtn"
-                        text: "应用渐变"; compact: true; primary: true; focusPolicy: Qt.NoFocus; enabled: studio.editable && !!studio.currentCue.cueId
-                        onClicked: studio.cmd("ass.applyGradient", {startColor: studio.gradStart, endColor: studio.gradEnd, mode: studio.gradMode})
-                    }
-                    ActionButton {
-                        objectName: "fullClearGradientBtn"
-                        text: "清除渐变"; compact: true; focusPolicy: Qt.NoFocus; enabled: studio.editable && !!studio.currentCue.cueId
-                        onClicked: studio.cmd("ass.applyGradient", {clear: true})
+                        Item { Layout.fillWidth: true }
+                        ActionButton {
+                            objectName: "fullApplyGradientBtn"
+                            text: "应用渐变"; compact: true; primary: true; focusPolicy: Qt.NoFocus; enabled: studio.editable && !studio.currentCue.locked
+                            onClicked: {
+                                if (!studio.ensureTargetCue()) return
+                                studio.cmd("ass.applyGradient", {startColor: studio.gradStart, endColor: studio.gradEnd, mode: studio.gradMode})
+                            }
+                        }
+                        ActionButton {
+                            objectName: "fullClearGradientBtn"
+                            text: "清除渐变"; compact: true; focusPolicy: Qt.NoFocus; enabled: studio.editable && !!studio.currentCue.cueId
+                            onClicked: studio.cmd("ass.applyGradient", {clear: true})
+                        }
                     }
                 }
 
@@ -585,8 +631,11 @@ Rectangle {
                     LilacSlider { objectName: "fadeOutSlider"; Layout.fillWidth: true; from: 0; to: 1500; stepSize: 20; value: studio.fadeOutMs; showValue: true; onMoved: studio.fadeOutMs = Math.round(value) }
                     ActionButton {
                         objectName: "fullApplyFadeBtn"
-                        text: "应用淡入淡出"; compact: true; primary: true; focusPolicy: Qt.NoFocus; enabled: studio.editable && !!studio.currentCue.cueId
-                        onClicked: studio.cmd("ass.applyFade", {fadeInMs: studio.fadeInMs, fadeOutMs: studio.fadeOutMs})
+                        text: "应用淡入淡出"; compact: true; primary: true; focusPolicy: Qt.NoFocus; enabled: studio.editable && !studio.currentCue.locked
+                        onClicked: {
+                            if (!studio.ensureTargetCue()) return
+                            studio.cmd("ass.applyFade", {fadeInMs: studio.fadeInMs, fadeOutMs: studio.fadeOutMs})
+                        }
                     }
                     ActionButton {
                         text: "清除"; compact: true; focusPolicy: Qt.NoFocus; enabled: studio.editable && !!studio.currentCue.cueId
@@ -611,8 +660,9 @@ Rectangle {
                     LilacSlider { objectName: "trFaxSlider"; Layout.fillWidth: true; from: -0.6; to: 0.6; stepSize: 0.05; value: studio.trFax; showValue: true; onMoved: studio.trFax = Math.round(value * 20) / 20 }
                     ActionButton {
                         objectName: "fullApplyTransformBtn"
-                        text: "应用变换"; compact: true; primary: true; focusPolicy: Qt.NoFocus; enabled: studio.editable && !!studio.currentCue.cueId
+                        text: "应用变换"; compact: true; primary: true; focusPolicy: Qt.NoFocus; enabled: studio.editable && !studio.currentCue.locked
                         onClicked: {
+                            if (!studio.ensureTargetCue()) return
                             var p = {frz: studio.trFrz, frx: studio.trFrx, fry: studio.trFry, fscx: studio.trFscx, fscy: studio.trFscy, fax: studio.trFax}
                             if (studio.trUseMove && studio.previewStage) {
                                 p.moveX1 = studio.previewStage.moveX1; p.moveY1 = studio.previewStage.moveY1
@@ -635,20 +685,22 @@ Rectangle {
                     ActionButton {
                         objectName: "fullClipNormalBtn"
                         text: "\\clip 框内保留"; compact: true; focusPolicy: Qt.NoFocus
+                        enabled: studio.editable && !studio.currentCue.locked
                         emphasized: !!studio.previewStage && !studio.previewStage.clipInverse
                         onClicked: {
                             if (studio.previewStage) studio.previewStage.clipInverse = false
-                            if (studio.editable && studio.currentCue.cueId && studio.previewStage)
+                            if (studio.ensureTargetCue() && studio.previewStage)
                                 studio.cmd("ass.applyClip", {x1: studio.previewStage.clipX1, y1: studio.previewStage.clipY1, x2: studio.previewStage.clipX2, y2: studio.previewStage.clipY2, inverse: false})
                         }
                     }
                     ActionButton {
                         objectName: "fullClipInverseBtn"
                         text: "\\iclip 反选镂空"; compact: true; focusPolicy: Qt.NoFocus
+                        enabled: studio.editable && !studio.currentCue.locked
                         emphasized: !!studio.previewStage && studio.previewStage.clipInverse
                         onClicked: {
                             if (studio.previewStage) studio.previewStage.clipInverse = true
-                            if (studio.editable && studio.currentCue.cueId && studio.previewStage)
+                            if (studio.ensureTargetCue() && studio.previewStage)
                                 studio.cmd("ass.applyClip", {x1: studio.previewStage.clipX1, y1: studio.previewStage.clipY1, x2: studio.previewStage.clipX2, y2: studio.previewStage.clipY2, inverse: true})
                         }
                     }
@@ -659,46 +711,54 @@ Rectangle {
                     }
                 }
 
-                // --- Category 6: SVG -> Inline in Lyric OR Standalone Graphic ---
+                // --- Category 6: SVG -> 3 compact non-clipping rows ---
                 ColumnLayout {
                     visible: studio.activeCategory === "svg"
-                    Layout.fillWidth: true; spacing: 4
+                    Layout.fillWidth: true; spacing: 5
                     RowLayout {
-                        Layout.fillWidth: true; spacing: 4
+                        Layout.fillWidth: true; spacing: 6
                         Rectangle {
-                            radius: 6; color: "#F1ECF9"; border.color: "#E2D7F3"
+                            id: svgModeBox
+                            radius: 7; color: "#EFEAF7"; border.color: "#E1D7F1"
                             implicitHeight: 24; implicitWidth: svgModeRow.implicitWidth + 4
+                            property bool sliderReady: false
+                            Component.onCompleted: Qt.callLater(function() { sliderReady = true })
+                            readonly property Item activeSvgModeBtn: studio.svgMode === "standalone" ? svgModeStandaloneBtn : svgModeInlineBtn
+                            Rectangle {
+                                y: 2; height: parent.height - 4; radius: 5
+                                color: "#FFFFFF"; border.width: 1; border.color: "#D6C8F0"
+                                x: svgModeRow.x + svgModeBox.activeSvgModeBtn.x
+                                width: svgModeBox.activeSvgModeBtn.width
+                                Behavior on x {
+                                    enabled: Theme.motionEnabled && svgModeBox.sliderReady
+                                    SpringAnimation { spring: 4.6; damping: 0.52; epsilon: 0.25 }
+                                }
+                                Behavior on width {
+                                    enabled: Theme.motionEnabled && svgModeBox.sliderReady
+                                    SpringAnimation { spring: 4.6; damping: 0.52; epsilon: 0.25 }
+                                }
+                            }
                             Row {
-                                id: svgModeRow; anchors.centerIn: parent; spacing: 2
+                                id: svgModeRow; x: 2; y: 2; spacing: 2
                                 ActionButton {
+                                    id: svgModeInlineBtn
                                     objectName: "fullSvgModeInlineBtn"
                                     text: "嵌入歌词行内"
                                     compact: true; implicitHeight: 20; focusPolicy: Qt.NoFocus
                                     emphasized: studio.svgMode === "inline"
-                                    quiet: studio.svgMode !== "inline"
+                                    quiet: true
+                                    hostedInSegment: true
                                     onClicked: studio.svgMode = "inline"
                                 }
                                 ActionButton {
+                                    id: svgModeStandaloneBtn
                                     objectName: "fullSvgModeStandaloneBtn"
                                     text: "独立图形图层"
                                     compact: true; implicitHeight: 20; focusPolicy: Qt.NoFocus
                                     emphasized: studio.svgMode === "standalone"
-                                    quiet: studio.svgMode !== "standalone"
+                                    quiet: true
+                                    hostedInSegment: true
                                     onClicked: studio.svgMode = "standalone"
-                                }
-                            }
-                        }
-                        Repeater {
-                            model: studio.svgPresetCatalog
-                            delegate: ActionButton {
-                                required property var modelData
-                                objectName: "fullSvgPreset_" + modelData.id
-                                text: modelData.name; compact: true; implicitHeight: 23; focusPolicy: Qt.NoFocus
-                                emphasized: studio.selectedSvgPreset === modelData.id
-                                onClicked: {
-                                    studio.selectedSvgPreset = modelData.id
-                                    if (modelData.default_color) studio.svgColor = modelData.default_color
-                                    if (modelData.outline_color) studio.svgOutlineColor = modelData.outline_color
                                 }
                             }
                         }
@@ -724,12 +784,30 @@ Rectangle {
                         }
                     }
 
+                    Flow {
+                        Layout.fillWidth: true; spacing: 5
+                        Repeater {
+                            model: studio.svgPresetCatalog
+                            delegate: ActionButton {
+                                required property var modelData
+                                objectName: "fullSvgPreset_" + modelData.id
+                                text: modelData.name; compact: true; implicitHeight: 23; focusPolicy: Qt.NoFocus
+                                emphasized: studio.selectedSvgPreset === modelData.id
+                                onClicked: {
+                                    studio.selectedSvgPreset = modelData.id
+                                    if (modelData.default_color) studio.svgColor = modelData.default_color
+                                    if (modelData.outline_color) studio.svgOutlineColor = modelData.outline_color
+                                }
+                            }
+                        }
+                    }
+
                     RowLayout {
                         Layout.fillWidth: true; spacing: 5
                         LilacTextField {
                             id: svgCustomInput; objectName: "fullSvgInput"
-                            Layout.fillWidth: true; implicitHeight: 24; font.pixelSize: 11
-                            placeholderText: "可选：粘贴 <svg>...</svg> 或路径指令（留空则使用上方选中预设）"
+                            Layout.fillWidth: true; Layout.minimumWidth: 80; implicitHeight: 24; font.pixelSize: 11
+                            placeholderText: "可选：粘贴 <svg>...</svg> 或路径（留空用选中预设）"
                         }
                         Label { text: "填充:"; font.pixelSize: 11; color: Theme.label }
                         Rectangle {
@@ -746,8 +824,8 @@ Rectangle {
                         Label { text: studio.svgMode === "inline" ? "比例%" : "尺寸"; font.pixelSize: 11; color: Theme.label }
                         LilacSlider {
                             objectName: "svgSizeSlider"
-                            Layout.preferredWidth: 105
-                            from: studio.svgMode === "inline" ? 40 : 40
+                            Layout.preferredWidth: 100
+                            from: 40
                             to: studio.svgMode === "inline" ? 180 : 600
                             stepSize: studio.svgMode === "inline" ? 5 : 10
                             value: studio.svgMode === "inline" ? studio.svgInlineScalePct : studio.svgStandaloneSize
@@ -762,33 +840,39 @@ Rectangle {
                             visible: studio.svgMode === "inline"
                             objectName: "fullInsertInlineSvgStartBtn"
                             text: "插句首"; compact: true; focusPolicy: Qt.NoFocus
-                            enabled: studio.editable && !!studio.currentCue.cueId
-                            onClicked: studio.cmd("ass.insertInlineSvg", {
-                                cueId: studio.currentCue.cueId,
-                                position: "start",
-                                svgText: svgCustomInput.text.trim(),
-                                svgPreset: studio.selectedSvgPreset,
-                                primaryColor: studio.svgColor,
-                                outlineColor: studio.svgOutlineColor,
-                                bord: studio.svgBord,
-                                scalePct: studio.svgInlineScalePct
-                            })
+                            enabled: studio.editable && !studio.currentCue.locked
+                            onClicked: {
+                                if (!studio.ensureTargetCue()) return
+                                studio.cmd("ass.insertInlineSvg", {
+                                    cueId: studio.currentCue.cueId,
+                                    position: "start",
+                                    svgText: svgCustomInput.text.trim(),
+                                    svgPreset: studio.selectedSvgPreset,
+                                    primaryColor: studio.svgColor,
+                                    outlineColor: studio.svgOutlineColor,
+                                    bord: studio.svgBord,
+                                    scalePct: studio.svgInlineScalePct
+                                })
+                            }
                         }
                         ActionButton {
                             visible: studio.svgMode === "inline"
                             objectName: "fullInsertInlineSvgEndBtn"
                             text: "嵌句尾"; compact: true; primary: true; focusPolicy: Qt.NoFocus
-                            enabled: studio.editable && !!studio.currentCue.cueId
-                            onClicked: studio.cmd("ass.insertInlineSvg", {
-                                cueId: studio.currentCue.cueId,
-                                position: "end",
-                                svgText: svgCustomInput.text.trim(),
-                                svgPreset: studio.selectedSvgPreset,
-                                primaryColor: studio.svgColor,
-                                outlineColor: studio.svgOutlineColor,
-                                bord: studio.svgBord,
-                                scalePct: studio.svgInlineScalePct
-                            })
+                            enabled: studio.editable && !studio.currentCue.locked
+                            onClicked: {
+                                if (!studio.ensureTargetCue()) return
+                                studio.cmd("ass.insertInlineSvg", {
+                                    cueId: studio.currentCue.cueId,
+                                    position: "end",
+                                    svgText: svgCustomInput.text.trim(),
+                                    svgPreset: studio.selectedSvgPreset,
+                                    primaryColor: studio.svgColor,
+                                    outlineColor: studio.svgOutlineColor,
+                                    bord: studio.svgBord,
+                                    scalePct: studio.svgInlineScalePct
+                                })
+                            }
                         }
                         ActionButton {
                             visible: studio.svgMode === "standalone"
@@ -807,49 +891,21 @@ Rectangle {
                         }
                     }
                 }
+                KaraokeSyllableBar {
+                    id: studioKaraokeBar
+                    objectName: "studioKaraokeBar"
+                    visible: studio.activeCategory === "karaoke"
+                    Layout.fillWidth: true
+                    controller: studio.controller
+                    state: studio.state
+                    currentCue: studio.currentCue
+                    media: studio.media
+                    editable: studio.editable
+                }
             }
         }
 
-        // 4. Panel Mode 1: Quick Layer Duplicate & Attributes
-        Flow {
-            visible: studio.panelMode === 1
-            Layout.fillWidth: true; Layout.fillHeight: true; spacing: 8
-            ActionButton {
-                objectName: "fullDuplicateLayerBtn"
-                text: "同轴复制为 L0 图层"; compact: true; emphasized: true; focusPolicy: Qt.NoFocus
-                enabled: studio.editable && !!studio.currentCue.cueId
-                onClicked: studio.cmd("ass.duplicateLayer", {targetLayer: 0, topLayer: 1, selectNew: true})
-            }
-            ActionButton {
-                objectName: "fullSelectL0Btn"
-                text: "全选 L0"; compact: true; focusPolicy: Qt.NoFocus
-                enabled: (studio.state.visibleCount || 0) > 0
-                onClicked: studio.cmd("review.selectByLayer", {layer: 0})
-            }
-            ActionButton {
-                objectName: "fullSelectL1Btn"
-                text: "全选 L1"; compact: true; focusPolicy: Qt.NoFocus
-                enabled: (studio.state.visibleCount || 0) > 0
-                onClicked: studio.cmd("review.selectByLayer", {layer: 1})
-            }
-            ActionButton {
-                text: "设为待确认 / 已确认"; compact: true; focusPolicy: Qt.NoFocus
-                enabled: studio.editable && !!studio.currentCue.cueId
-                onClicked: studio.cmd("row.confirm", {id: studio.currentCue.cueId, value: !studio.currentCue.confirmed})
-            }
-            ActionButton {
-                text: "填充前后时间空档"; compact: true; focusPolicy: Qt.NoFocus
-                enabled: studio.editable && !!studio.currentCue.cueId && !studio.currentCue.locked
-                onClicked: studio.cmd("row.fillGap", {id: studio.currentCue.cueId})
-            }
-            ActionButton {
-                text: "恢复 OCR 原时间"; compact: true; focusPolicy: Qt.NoFocus
-                enabled: studio.editable && !!studio.currentCue.cueId && !studio.currentCue.locked
-                onClicked: studio.cmd("row.restoreDetected", {id: studio.currentCue.cueId})
-            }
-        }
-
-        Item { Layout.fillHeight: true; visible: studio.panelMode === 0 }
+        Item { Layout.fillHeight: true }
 
         // 5. Always-visible Manual ASS Tag + Layer Stepper Bar
         Rectangle {
@@ -877,8 +933,11 @@ Rectangle {
                 ActionButton {
                     objectName: "fullAssApplyCodeBtn"
                     text: "应用"; compact: true; implicitHeight: 24; emphasized: true; focusPolicy: Qt.NoFocus
-                    enabled: studio.editable && !!studio.currentCue.cueId
-                    onClicked: studio.cmd("ass.setCueFx", {prefixTags: assCodeInput.text.trim(), layer: layerSpin.value})
+                    enabled: studio.editable && !studio.currentCue.locked
+                    onClicked: {
+                        if (!studio.ensureTargetCue()) return
+                        studio.cmd("ass.setCueFx", {prefixTags: assCodeInput.text.trim(), layer: layerSpin.value})
+                    }
                 }
                 ActionButton {
                     objectName: "fullAssClearCodeBtn"

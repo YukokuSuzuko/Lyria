@@ -6,23 +6,42 @@ from test_qt_review_selection import application, ui, find, settle
 
 
 def test_packaged_probe_named_payload_and_review_save(application, tmp_path):
+    from PySide6.QtGui import QGuiApplication
     from PySide6.QtTest import QTest
     from desktop_qt.ocr_workflow_probe import OcrWorkflowProbe
     from test_qt_timeline_input import timeline_session, wait
 
     with timeline_session(application, tmp_path/'profile') as (bridge, window):
         probe = OcrWorkflowProbe(application, bridge, window, tmp_path/'probe.json')
+        command = probe.command
+
+        def command_after_save(action, **payload):
+            if action == 'project.newFromReview':
+                # Speaker edits/undo can have a normal save in flight. Let the
+                # real save finish rather than bypass the product's close guard.
+                wait(application, lambda: not bridge._save_running)
+            return command(action, **payload)
+
+        probe.command = command_after_save
         probe.command('project.newEntry', mode='audio')
         for role, text in [('translation', '你好世界\n最后一句'), ('source', 'HELLO WORLD\nFINAL LINE')]:
             path = tmp_path / (role+'.txt')
             path.write_text(text, encoding='utf8')
             probe.command('input.import', role=role, poolOnly=(role=='translation'), path=str(path))
             wait(application, lambda: not bridge.jobs.active)
-        for ready in probe.check_audio_review(probe.lookup('closeDialog')):
+        steps = probe.check_audio_review(probe.lookup('closeDialog'))
+        ready = next(steps)
+        # The just-closed native pairing dialog can retain the focus window offscreen.
+        window.requestActivate()
+        wait(application, lambda: QGuiApplication.focusWindow() == window and ready())
+        for ready in steps:
             QTest.qWait(20)
             wait(application, ready)
         assert [result['name'] for result in probe.results] == [
-            'mixed_speakers_review_and_full_width', 'rejected_new_save_cannot_clear_later_save_as']
+            'ordinary_pairing_review_button',
+            'mixed_speakers_review_and_full_width',
+            'rejected_new_save_cannot_clear_later_save_as',
+        ]
 
 
 @pytest.mark.parametrize('full',[False,True])

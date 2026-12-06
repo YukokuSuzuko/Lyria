@@ -17,6 +17,7 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Callable
 
+from . import tk_lifecycle as _tk_lifecycle
 from .appearance import blend, ink_on, valid_color
 from .editing import Editor, History, mapping_text
 from .frames import FrameIndex

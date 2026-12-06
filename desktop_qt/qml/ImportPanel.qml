@@ -41,9 +41,10 @@ Panel {
             ActionButton {
                 objectName: "changeEntryModeButton"; text: "更换当前工程方式"; compact: true
                 enabled: !panel.task.running && !panel.candidateTask.running
-                onClicked: entryModeMenu.open()
-                Menu {
+                onClicked: entryModeMenu.showMenu()
+                MotionMenu {
                     id: entryModeMenu
+                    ownerActive: panel.visible
                     MenuItem { objectName: "ocrEntryButton"; text: panel.modeNames.ocr; checkable: true; checked: (panel.state.entryMode || "ocr") === "ocr"; onTriggered: panel.cmd("editor.start", {mode: "ocr"}) }
                     MenuItem { objectName: "audioAutoTimingEntry"; text: panel.modeNames.audio; checkable: true; checked: (panel.state.entryMode || "ocr") === "audio"; onTriggered: panel.cmd("editor.start", {mode: "audio"}) }
                     MenuItem { objectName: "separationEntryButton"; text: panel.modeNames.separate; checkable: true; checked: (panel.state.entryMode || "ocr") === "separate"; onTriggered: panel.cmd("editor.start", {mode: "separate"}) }
@@ -90,6 +91,116 @@ Panel {
                 ActionButton { objectName: "startOcrButton"; visible: (panel.state.entryMode || "ocr") === "ocr"; text: "开始 OCR 识别"; primary: true; compact: true; enabled: panel.hasOcrRegion && panel.media.mediaKind === "video" && !!panel.media.ready && !panel.candidateTask.running && !panel.task.running && panel.capabilities["ocr.start"] === true; onClicked: panel.startOcr() }
                 ActionButton { objectName: "startLocalVocalAlignment"; visible: panel.state.entryMode === "audio"; text: "开始自动打轴"; primary: true; compact: true; enabled: panel.capabilities["vocal.start"] === true; onClicked: panel.cmd("vocal.start"); tip: "配置本地模型与歌词范围后开始自动打轴" }
                 ActionButton { objectName: "startSeparationOnly"; visible: panel.state.entryMode === "separate"; text: "仅人声分离"; primary: true; compact: true; enabled: !panel.task.running && !panel.candidateTask.running; onClicked: panel.cmd("separation.open"); tip: "仅运行所选人声分离模型，不需要歌词，不启动自动打轴。" }
+            }
+            Rectangle {
+                id: autoTimingStyleCard
+                objectName: "autoTimingStyleCard"
+                visible: panel.state.entryMode === "audio"
+                Layout.fillWidth: true
+                implicitHeight: visible ? styleCardCol.implicitHeight + 18 : 0
+                radius: 8; color: Theme.slab; border.color: Theme.lineSoft
+                readonly property var appSettings: panel.state.settings || ({})
+                readonly property string kMode: appSettings.karaokeExportMode || "off"
+                readonly property string kTag: appSettings.karaokeTag || "kf"
+                readonly property bool karaokeOn: kMode !== "off"
+                readonly property int simLines: Number(appSettings.simultaneousLines || 1)
+                readonly property real leadInSec: Number(appSettings.karaokeLeadInSeconds !== undefined ? appSettings.karaokeLeadInSeconds : 1.5)
+                ColumnLayout {
+                    id: styleCardCol
+                    anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 9; spacing: 7
+                    Label { text: "字幕呈现与卡拉 OK 设置"; font.pixelSize: 12; font.weight: Font.DemiBold; color: Theme.ink }
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 8
+                        Label { text: "打轴产出"; font.pixelSize: 11; color: Theme.label; Layout.preferredWidth: 58 }
+                        Md3SegmentedPill {
+                            id: autoTimingKaraokePill
+                            objectName: "autoTimingKaraokePill"
+                            compact: true
+                            enabled: !panel.task.running && !panel.candidateTask.running
+                            currentId: autoTimingStyleCard.karaokeOn ? "karaoke" : "line"
+                            model: [
+                                {id: "line", label: "普通整句", tip: "生成常规整句时间轴"},
+                                {id: "karaoke", label: "卡拉 OK 逐字", tip: "保留模型声学逐字时间并启用实时扫字效果"}
+                            ]
+                            onSelected: id => {
+                                if (id === "line") panel.cmd("karaoke.setExportMode", {mode: "off"})
+                                else panel.cmd("karaoke.setExportMode", {mode: autoTimingStyleCard.kMode === "off" ? "inline_kf" : autoTimingStyleCard.kMode})
+                            }
+                        }
+                    }
+                    Flow {
+                        visible: autoTimingStyleCard.karaokeOn
+                        Layout.fillWidth: true; spacing: 5
+                        Label { text: "扫字样式"; font.pixelSize: 11; color: Theme.label; height: 24; verticalAlignment: Text.AlignVCenter; rightPadding: 6 }
+                        Repeater {
+                            model: [
+                                {id: "inline_kf", label: "单行 \\kf"},
+                                {id: "furigana_dual", label: "双层假名注音"},
+                                {id: "aegisub_templater", label: "Aegisub 模板"}
+                            ]
+                            ActionButton {
+                                required property var modelData
+                                objectName: "importKaraokeMode_" + modelData.id
+                                text: modelData.label; compact: true; implicitHeight: 24; focusPolicy: Qt.NoFocus
+                                emphasized: autoTimingStyleCard.kMode === modelData.id
+                                quiet: autoTimingStyleCard.kMode !== modelData.id
+                                onClicked: panel.cmd("karaoke.setExportMode", {mode: modelData.id})
+                            }
+                        }
+                        Repeater {
+                            model: [
+                                {id: "kf", label: "\\kf 扫字"},
+                                {id: "k", label: "\\k 硬切"},
+                                {id: "ko", label: "\\ko 描边"}
+                            ]
+                            ActionButton {
+                                required property var modelData
+                                objectName: "importKaraokeTag_" + modelData.id
+                                text: modelData.label; compact: true; implicitHeight: 24; focusPolicy: Qt.NoFocus
+                                emphasized: autoTimingStyleCard.kTag === modelData.id
+                                quiet: autoTimingStyleCard.kTag !== modelData.id
+                                onClicked: panel.cmd("karaoke.setExportMode", {tag: modelData.id})
+                            }
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 8
+                        Label { text: "同屏歌词"; font.pixelSize: 11; color: Theme.label; Layout.preferredWidth: 58 }
+                        Md3SegmentedPill {
+                            id: autoTimingSimultaneousPill
+                            objectName: "autoTimingSimultaneousPill"
+                            compact: true
+                            enabled: !panel.task.running && !panel.candidateTask.running
+                            currentId: String(Math.max(1, Math.min(3, autoTimingStyleCard.simLines)))
+                            model: [
+                                {id: "1", label: "1 句", tip: "标准单行显示"},
+                                {id: "2", label: "2 句 KTV", tip: "经典 KTV 上下双行交替预显"},
+                                {id: "3", label: "3 句滚动", tip: "同屏维持三行滚动上下文"}
+                            ]
+                            onSelected: id => panel.cmd("settings.set", {key: "simultaneousLines", value: Number(id)})
+                        }
+                    }
+                    Flow {
+                        visible: autoTimingStyleCard.simLines >= 2
+                        Layout.fillWidth: true; spacing: 5
+                        Label { text: "提前预显"; font.pixelSize: 11; color: Theme.label; height: 24; verticalAlignment: Text.AlignVCenter; rightPadding: 6 }
+                        Repeater {
+                            model: [0.5, 1.0, 1.5, 2.5]
+                            ActionButton {
+                                required property real modelData
+                                objectName: "importLeadInBtn_" + String(modelData).replace(".", "_")
+                                text: modelData.toFixed(1) + "s"; compact: true; implicitHeight: 24; focusPolicy: Qt.NoFocus
+                                emphasized: Math.abs(autoTimingStyleCard.leadInSec - modelData) < 0.05
+                                quiet: Math.abs(autoTimingStyleCard.leadInSec - modelData) >= 0.05
+                                onClicked: panel.cmd("settings.set", {key: "karaokeLeadInSeconds", value: modelData})
+                            }
+                        }
+                    }
+                    Label {
+                        text: "不会改动原始唱词时间：所有渲染与同屏切换均可在打轴后随时无损调整。"
+                        font.pixelSize: 10; color: Theme.muted; Layout.fillWidth: true; wrapMode: Text.Wrap
+                    }
+                }
             }
             ActionButton { objectName: "enterLyricEditor"; text: "进入歌词编辑"; visible: panel.state.entryMode === "edit"; primary: true; enabled: !panel.task.running; onClicked: panel.cmd("editor.continue") }
             CheckBox {

@@ -83,8 +83,12 @@ def test_untimed_numbering_follows_logical_predecessor_without_rewriting(ui):
     app,b,w,t=ui;p=b.document.project
     p.mappings=[Mapping('lead',['t0']),Mapping('late',['t1'],start=10,end=11),Mapping('u1',['t2']),Mapping('u2',['t3']),Mapping('early',['t4'],start=2,end=3),Mapping('tail',['t5'])]
     b.selected='u1';before=deepcopy(p.to_dict());b._changed();QTest.qWait(60)
-    assert [r['id'] for r in b.model.items]==['lead','early','tail','late','u1','u2']
-    assert [r['number'] for r in b.timeline_model.items]==[1,4,5,6,2,3]
+    chronological = ['lead','early','tail','late','u1','u2']
+    assert [r['id'] for r in b.model.items]==chronological
+    assert [r['id'] for r in b.timeline_model.items]==chronological
+    # Read the original label oracle by persistent cue ID, not by display row.
+    labels = {r['id']: r['number'] for r in b.timeline_model.items}
+    assert [labels[m.id] for m in p.mappings]==[1,4,5,6,2,3]
     assert p.to_dict()==before
     assert b.command('timeline.assignRange',{'id':'u1','first':330,'last':337})
     assert [m.id for m in p.mappings]==['lead','late','u1','u2','early','tail']

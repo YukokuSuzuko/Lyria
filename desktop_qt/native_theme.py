@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPixmap
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, QPointF, QRectF, Qt, QVariantAnimation
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -455,6 +455,78 @@ class TextSourceCombo(QComboBox):
         super().showPopup()
 
 
+def _should_animate_dialog(dialog: QDialog) -> bool:
+    if bool(dialog.property('lyriaForceDialogMotion')):
+        return True
+    if os.environ.get('QT_QPA_PLATFORM', '').lower() == 'offscreen':
+        return False
+    try:
+        main_win = next(
+            (w for w in QGuiApplication.topLevelWindows()
+             if w.objectName() == 'lyriaMainWindow'),
+            None,
+        )
+        if main_win is not None and main_win.property('motionEnabled') is False:
+            return False
+    except Exception:
+        pass
+    return True
+
+
+def _stop_dialog_popup_anim(dialog: QDialog) -> None:
+    anim = getattr(dialog, '_lyria_pop_anim', None)
+    if anim is not None:
+        try:
+            anim.stop()
+        except Exception:
+            pass
+        dialog._lyria_pop_anim = None
+    try:
+        dialog.setWindowOpacity(1.0)
+    except Exception:
+        pass
+
+
+def _animate_dialog_popup(dialog: QDialog) -> None:
+    if dialog.property('_lyriaPopVisible') or not _should_animate_dialog(dialog):
+        return
+    dialog.setProperty('_lyriaPopVisible', True)
+    _stop_dialog_popup_anim(dialog)
+    base_pos = QPoint(dialog.pos())
+    curve = QEasingCurve(QEasingCurve.Type.OutBack)
+    curve.setOvershoot(1.15)
+    anim = QVariantAnimation(dialog)
+    anim.setDuration(185)
+    anim.setStartValue(0.0)
+    anim.setEndValue(1.0)
+    dialog.setWindowOpacity(0.04)
+    dialog.move(base_pos.x(), base_pos.y() + 10)
+
+    def _on_tick(value):
+        try:
+            t = float(value)
+            dialog.setWindowOpacity(min(1.0, max(0.0, t * 1.38)))
+            if abs(dialog.x() - base_pos.x()) <= 2:
+                dy = round(10.0 * (1.0 - curve.valueForProgress(t)))
+                dialog.move(base_pos.x(), base_pos.y() + dy)
+        except Exception:
+            pass
+
+    def _on_done():
+        try:
+            dialog.setWindowOpacity(1.0)
+            if abs(dialog.x() - base_pos.x()) <= 2:
+                dialog.move(base_pos)
+        except Exception:
+            pass
+        dialog._lyria_pop_anim = None
+
+    anim.valueChanged.connect(_on_tick)
+    anim.finished.connect(_on_done)
+    dialog._lyria_pop_anim = anim
+    anim.start()
+
+
 class AppDialogTheme(QObject):
     """Style only app-owned QWidget dialogs, including static messages and input prompts."""
 
@@ -470,12 +542,17 @@ class AppDialogTheme(QObject):
             elif event.type() == QEvent.Type.Resize and hasattr(obj, '_lyria_title'):
                 obj._lyria_title.setGeometry(0, 0, obj.width(), 38)
                 obj._lyria_title.raise_()
+            elif event.type() == QEvent.Type.Hide:
+                _stop_dialog_popup_anim(obj)
+                obj.setProperty('_lyriaPopVisible', False)
         if event.type() == QEvent.Type.Show and isinstance(obj, QDialog) and not isinstance(obj, QFileDialog):
             _attach_dialog_owner(obj)
             if hasattr(obj, '_lyria_title'):
                 _enable_win11_round_corners(obj)
             if not obj.property('lyriaThemed'):
                 apply_dialog_theme(obj)
+            if not event.spontaneous():
+                _animate_dialog_popup(obj)
         return False
 
 

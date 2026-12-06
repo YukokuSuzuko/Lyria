@@ -13,6 +13,7 @@ from .dialogs import filedialog, messagebox
 import uuid
 import sys
 
+from . import tk_lifecycle as _tk_lifecycle
 from .widgets import button, Disclosure, choice, Tip, ScrollPage
 from .editing import History, mapping_text, split_mapping, merge_mappings
 from .frames import FrameIndex

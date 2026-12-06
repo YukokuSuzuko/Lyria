@@ -238,11 +238,27 @@ def test_package_move_rechecks_source_path_after_denial(tmp_path,monkeypatch):
 
 
 def test_real_source_has_exact_current_build_identity():
+    import re
+    import subprocess
+    import sys
+
     from lyricsync import __display_version__
-    source=Path(__file__).resolve().parents[1]
-    assert b.identity(source)==__display_version__
-    assert b.LABELS==("v0.24","v0.24 OCR修改")
-    assert __display_version__ == 'v0.29'
+
+    source = Path(__file__).resolve().parents[1]
+    readme = (source / "README.md").read_text(encoding="utf-8")
+    release = re.search(r"^本仓库当前源码为 \*\*([^*\r\n]+)\*\*。", readme, re.MULTILINE)
+    assert release is not None, "README.md does not identify the current source release"
+    expected = release.group(1)
+    qt_heading = (source / "README_QT.md").read_text(encoding="utf-8").splitlines()[0]
+    assert qt_heading == f"# Lyria STUDIO {expected}"
+    assert b.identity(source) == __display_version__ == expected
+    output = subprocess.check_output(
+        [sys.executable, "-B", "-X", "utf8", str(source / "app_qt.py"), "--version"],
+        cwd=source, encoding="utf-8", timeout=15,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert output.strip() == f"Lyria {expected}"
+    assert b.LABELS == ("v0.24", "v0.24 OCR修改")
 
 
 def test_source_audit_covers_all_qml_and_loose_worker_inputs():

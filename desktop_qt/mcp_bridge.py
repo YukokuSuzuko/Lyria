@@ -84,6 +84,7 @@ class McpBridgeController(QObject):
         self._settings_path = Path(bridge.storage_dir) / _SETTINGS_FILENAME
         self._lock = threading.Lock()
         self._stopping = False
+        self._stop_event = threading.Event()
         self._enabled = False
         self._last_error = ''
         self._config = McpServerConfig(
@@ -207,6 +208,7 @@ class McpBridgeController(QObject):
             raise RuntimeError('主窗口正在关闭，无法启动 MCP 服务。')
         if self._server is not None and self._server.is_running:
             return self._config.host, self._server.bound_port
+        self._stop_event.clear()
         server = LyriaMcpServer(self._config, self._dispatch_from_worker)
         host, port = server.start()
         self._server = server
@@ -215,6 +217,7 @@ class McpBridgeController(QObject):
         return host, port
 
     def stop(self, timeout: float = 3.0) -> None:
+        self._stop_event.set()
         server = self._server
         self._server = None
         if server is not None:
@@ -313,6 +316,34 @@ class McpBridgeController(QObject):
         if QThread.currentThread() == self.thread():
             return self._execute_tool(tool_name, arguments)
 
+        if tool_name == 'lyria_probe_video_encoders':
+            return self._tool_probe_video_encoders(arguments)
+
+        if tool_name == 'lyria_export_hardsub_video':
+            from lyricsync.hardsub_burn import HardsubCancelledError, burn_hardsub_video
+            prep = self._marshal_to_ui('lyria_export_hardsub_video:__prepare__', arguments)
+            try:
+                return burn_hardsub_video(
+                    prep['project'],
+                    video_path=prep['video_path'],
+                    output_path=prep['output_path'],
+                    frame_index=prep['frame_index'],
+                    container=prep['container'],
+                    encoder=prep['encoder'],
+                    codec_family=prep['codec_family'],
+                    quality=prep['quality'],
+                    audio_mode=prep['audio_mode'],
+                    include_draft=prep['draft'],
+                    skip_missing_times=prep['skip_missing'],
+                    cancel_event=self._stop_event,
+                    measure_width=prep['measure_width'],
+                )
+            except (ValueError, FileNotFoundError, FileExistsError, RuntimeError, HardsubCancelledError) as exc:
+                raise McpToolError('HARDSUB_FAILED', str(exc)) from exc
+
+        return self._marshal_to_ui(tool_name, arguments)
+
+    def _marshal_to_ui(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         done = threading.Event()
         cancel_flag = threading.Event()
         holder: dict[str, Any] = {}
@@ -331,7 +362,10 @@ class McpBridgeController(QObject):
             if self._stopping or cancel_flag.is_set():
                 holder['error'] = McpToolError('DISPATCH_TIMEOUT', '调度已取消或服务正在关闭。')
                 return
-            holder['result'] = self._execute_tool(tool_name, arguments)
+            if tool_name == 'lyria_export_hardsub_video:__prepare__':
+                holder['result'] = self._prepare_hardsub_export(arguments)
+            else:
+                holder['result'] = self._execute_tool(tool_name, arguments)
         except McpToolError as exc:
             holder['error'] = exc
         except ValueError as exc:
@@ -1666,8 +1700,7 @@ class McpBridgeController(QObject):
         force_refresh = bool(args.get('force_refresh', False))
         return probe_video_encoders(codec_family=codec_family, force_refresh=force_refresh)
 
-    def _tool_export_hardsub_video(self, args: dict[str, Any]) -> dict[str, Any]:
-        from lyricsync.hardsub_burn import HardsubCancelledError, burn_hardsub_video
+    def _prepare_hardsub_export(self, args: dict[str, Any]) -> dict[str, Any]:
         p = self._bridge.document.project
         video_path = str(args.get('video_path') or p.inputs.get('video') or '').strip()
         if not video_path:
@@ -1688,22 +1721,45 @@ class McpBridgeController(QObject):
         skip_missing = bool(args.get('skip_missing_times', False))
         if not draft:
             from lyricsync.export import ready_for_final_export
-            unconfirmed = sum(1 for m in p.mappings if not m.ignored and not ready_for_final_export(p,m))
+            unconfirmed = sum(1 for m in p.mappings if not m.ignored and not ready_for_final_export(p, m))
             if unconfirmed > 0:
                 raise McpToolError('PROJECT_NOT_CONFIRMED', f'还有 {unconfirmed} 句尚未确认；如需导出草稿压制视频请传 draft=true。')
+        builder = getattr(self._bridge, '_build_karaoke_width_measurer', None)
+        project_copy = deepcopy(p)
+        measure_width = builder(project_copy) if callable(builder) else None
+        return {
+            'project': project_copy,
+            'video_path': video_path,
+            'output_path': output_path,
+            'frame_index': self._bridge.media_controller.index,
+            'container': container,
+            'encoder': encoder,
+            'codec_family': codec_family,
+            'quality': quality,
+            'audio_mode': audio_mode,
+            'draft': draft,
+            'skip_missing': skip_missing,
+            'measure_width': measure_width,
+        }
+
+    def _tool_export_hardsub_video(self, args: dict[str, Any]) -> dict[str, Any]:
+        from lyricsync.hardsub_burn import HardsubCancelledError, burn_hardsub_video
+        prep = self._prepare_hardsub_export(args)
         try:
             return burn_hardsub_video(
-                p,
-                video_path=video_path,
-                output_path=output_path,
-                frame_index=self._bridge.media_controller.index,
-                container=container,
-                encoder=encoder,
-                codec_family=codec_family,
-                quality=quality,
-                audio_mode=audio_mode,
-                include_draft=draft,
-                skip_missing_times=skip_missing,
+                prep['project'],
+                video_path=prep['video_path'],
+                output_path=prep['output_path'],
+                frame_index=prep['frame_index'],
+                container=prep['container'],
+                encoder=prep['encoder'],
+                codec_family=prep['codec_family'],
+                quality=prep['quality'],
+                audio_mode=prep['audio_mode'],
+                include_draft=prep['draft'],
+                skip_missing_times=prep['skip_missing'],
+                cancel_event=self._stop_event,
+                measure_width=prep['measure_width'],
             )
         except (ValueError, FileNotFoundError, FileExistsError, RuntimeError, HardsubCancelledError) as exc:
             raise McpToolError('HARDSUB_FAILED', str(exc)) from exc

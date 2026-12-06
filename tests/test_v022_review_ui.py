@@ -58,7 +58,7 @@ def test_no_multi_button_and_empty_evidence_hidden(ui):
     assert find(ui.window,'selectedSpeakerStyleSummary') is None
     assert not find(ui.window,'reviewEvidencePanel').isVisible()
     assert find(ui.window,'reviewFullWidthButton') is None
-    assert find(ui.window,'topModeFullWidthBtn') is not None
+    assert find(ui.window,'reviewToggleFullWidthBtn') is not None
 
 
 def test_real_ctrl_click_preserves_text_and_selects_multiple(ui):
@@ -81,8 +81,9 @@ def test_real_ctrl_click_preserves_text_and_selects_multiple(ui):
 def test_full_width_independent_toggle_edit_restore(ui,tmp_path):
     b=ui.bridge
     b._entry_mode='edit';b._refresh(False)
+    ui.app.processEvents()
     snapshot=deepcopy(b.document.project.to_dict())
-    button=find(ui.window,'topModeFullWidthBtn')
+    button=find(ui.window,'reviewToggleFullWidthBtn')
     QTest.mouseClick(ui.window,Qt.LeftButton,Qt.NoModifier,button.mapToScene(QPointF(button.width()/2,button.height()/2)).toPoint())
     settle(ui.app,lambda:bool(ui.window.property('fullWidthReview')))
     full=find(ui.window,'fullWidthReviewWorkspace')
@@ -98,7 +99,8 @@ def test_full_width_independent_toggle_edit_restore(ui,tmp_path):
     for letter in ' edited':QTest.keyClick(ui.window,letter)
     assert b.state['rows'][40]['chinese'].endswith(' edited')
     QTest.keyClick(ui.window,Qt.Key_Escape)
-    close=find(ui.window,'topModeFourPaneBtn')
+    close=find(ui.window,'reviewToggleFullWidthBtn')
+    assert close.property('text')=='返回四窗'
     QTest.mouseClick(ui.window,Qt.LeftButton,Qt.NoModifier,close.mapToScene(QPointF(close.width()/2,close.height()/2)).toPoint())
     settle(ui.app,lambda:not ui.window.property('fullWidthReview'))
     assert find(ui.window,'reviewPanel').isVisible()

@@ -220,21 +220,32 @@ def test_vocal_worker_percent_is_normalized_and_project_stays_detached(bridge,mo
     import desktop_qt.local_alignment_dialog as dialogs
     import lyricsync.local_alignment as alignment
     entered=threading.Event();release=threading.Event()
+    live = bridge.document
+    before = deepcopy(live.project.to_dict())
+
     class Dialog:
         def __init__(self,document,**kwargs):
-            assert document is not bridge.document
-        def exec(self):return QDialog.DialogCode.Accepted
+            # LocalAlignmentDialog keeps a live owner for save guards and a
+            # detached scope for the dialog's editable configuration.
+            assert document is live
+            self.document = deepcopy(document)
+            self.scope = self.document.project.to_dict()
+        def exec(self):
+            assert self.scope == before and self.document.project is not live.project
+            self.document.project.mappings[0].text_override = "dialog draft only"
+            assert live.project.to_dict() == before
+            return QDialog.DialogCode.Accepted
         def options(self):return {"fixture":True}
     def generate(document,index,*,options,cancel,progress):
-        assert document is not bridge.document
+        assert document is not live and document.project is not live.project
+        assert document.project.to_dict() == before and options == {"fixture":True}
         document.project.mappings[0].text_override="detached only"
         progress(42,"alignment 42%");entered.set();assert release.wait(5)
         raise InterruptedError("test ended without inference")
     monkeypatch.setattr(dialogs,"LocalAlignmentDialog",Dialog)
     monkeypatch.setattr(alignment,"generate_vocal_candidate",generate)
-    before=deepcopy(bridge.document.project.to_dict())
     try:
-        assert bridge.command("vocal.start",{})
+        assert bridge.command("vocal.start",{}), bridge.state["error"]
         wait(entered.is_set)
         wait(lambda:bridge.state["candidateTask"]["progress"]==.42)
         assert bridge.state["candidateTask"]["label"]=="alignment 42%"

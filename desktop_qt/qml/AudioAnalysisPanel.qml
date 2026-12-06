@@ -22,7 +22,9 @@ Item {
     readonly property int analysisRevision: Number(analysis.revision || 0)
     readonly property real firstFrame: timelineView ? timelineView.viewFirst : 1
     readonly property real frameSpan: timelineView ? timelineView.span : Math.max(1, media.totalFrames || 1)
-    readonly property real playheadFrame: timelineView ? timelineView.cursorFrame || timelineView.playheadFrame || 1 : media.playheadFrame || media.displayedFrame || 1
+    readonly property real playheadFrame: (timelineView && timelineView.localScrubbing)
+        ? timelineView.localScrubFrame
+        : (timelineView ? timelineView.cursorFrame || timelineView.playheadFrame || 1 : media.playheadFrame || media.displayedFrame || 1)
     readonly property var layout: state.workspaceLayout || ({})
     readonly property real gainDb: Number(layout.spectrumGain === undefined ? 7.2 : layout.spectrumGain)
     readonly property string displayPreset: layout.spectrumPreset || "detail"

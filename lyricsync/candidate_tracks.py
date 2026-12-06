@@ -249,6 +249,8 @@ def _fingerprint(project, row, index=None):
     if not row.speaker_name or row.speaker_id and row.speaker_name == legacy.get('name'):
         row_data.pop('speaker_name', None)
     if not row_data.get('alignment_tokens'):row_data.pop('alignment_tokens',None)
+    # Empty optional fields must not invalidate previously saved base signatures.
+    if not row_data.get('karaoke_units'):row_data.pop('karaoke_units',None)
     # Preserve baseline hashes of pre-role version-1 candidates.
     if row.text_role == 'translation':
         row_data.pop('text_role', None)
@@ -302,6 +304,8 @@ def candidate_from_project(snapshot, generated_project):
                      'provenance': {'lyric_ids': list(row.lyric_ids), 'visual_ids': list(row.visual_ids),
                                     'translation_ids': list(row.translation_ids)}})
         if getattr(row,'alignment_tokens',[]):rows[-1]['alignment_tokens']=deepcopy(row.alignment_tokens)
+        if snapshot['source'] == 'vocal' and row.karaoke_units:
+            rows[-1]['karaoke_units'] = deepcopy(row.karaoke_units)
         role = 'source_asr' if row.method == 'asr_confirmed_source' else row.text_role
         if role != 'translation':
             rows[-1]['text_role'] = role
@@ -371,7 +375,7 @@ def read_candidates(value):
             target_ids = set()
             for row in record['rows']:
                 fields = {'id','sentence_id','base_signature','text','start','end','confidence','reasons','status','provenance'}
-                if not isinstance(row,dict) or not fields <= set(row) or set(row)-fields-{'text_role','alignment_tokens'}:
+                if not isinstance(row,dict) or not fields <= set(row) or set(row)-fields-{'text_role','alignment_tokens','karaoke_units'}:
                     raise ValueError('识别结果条目格式无效')
                 from .alignment_tokens import validate_alignment_tokens
                 validate_alignment_tokens(row.get('alignment_tokens',[]))
@@ -395,6 +399,11 @@ def read_candidates(value):
                 if not isinstance(row['text'],str) or len(row['text']) > 100000 or row['status'] not in ('ready','missing','new'):
                     raise ValueError('识别结果的文字或状态无效')
                 validate_boundaries(row['start'], row['end'])
+                from .karaoke import validate_karaoke_units
+                units = validate_karaoke_units(row.get('karaoke_units', []))
+                if units and (record['source'] != 'vocal' or row['start'] is None or row['end'] is None or
+                              units[0]['start'] < row['start'] - 1e-6 or units[-1]['end'] > row['end'] + 1e-6):
+                    raise ValueError('逐字轴证据超出候选行时间或来源类型无效')
                 if type(row['confidence']) not in (float,int) or not math.isfinite(row['confidence']) or not 0 <= row['confidence'] <= 1:
                     raise ValueError('识别结果的置信度数值无效')
                 if not isinstance(row['reasons'],list) or len(row['reasons']) > 100 or any(not isinstance(x,str) or len(x)>4000 for x in row['reasons']):
@@ -436,7 +445,8 @@ def candidate_project(record, base_project=None):
                                 visual_ids=list(row['provenance']['visual_ids']),
                                 start=row['start'],end=row['end'],confidence=row['confidence'],
                                 reasons=list(row['reasons']),text_override=row['text'],
-                                text_role=row.get('text_role', 'translation'),alignment_tokens=deepcopy(row.get('alignment_tokens',[])))
+                                text_role=row.get('text_role', 'translation'),alignment_tokens=deepcopy(row.get('alignment_tokens',[])),
+                                karaoke_units=deepcopy(row.get('karaoke_units', [])))
                         for row in record['rows']])
     project.settings.pop('pending_text_splits',None)
     project.settings.pop(DECISIONS,None)
@@ -848,6 +858,19 @@ def apply_plan(document, history, plan, *, frame_index=None, current_provenance=
         # Adding translation references must not change visible imported text.
         target.text_override = entry['after']['text']
         target.text_role = entry['after'].get('text_role', 'translation')
+        new_units = candidate_row.get('karaoke_units', []) if record['source'] == 'vocal' else []
+        if new_units or target.karaoke_units:
+            from .karaoke import clip_karaoke_units, unknown_karaoke_source
+            units = new_units or target.karaoke_units
+            refs = merge_indexes['lyrics'][0]
+            source = (' '.join(refs[i].text for i in target.lyric_ids if i in refs)
+                      if target.text_role == 'translation' and target.lyric_ids else target.text_override)
+            source_changed = any(u['source_start'] is not None and
+                                 source[u['source_start']:u['source_end']] != u['text'] for u in units)
+            if source_changed or (not new_units and prior_role != 'translation' and prior_text != target.text_override):
+                units = unknown_karaoke_source(units)
+            target.karaoke_units = (clip_karaoke_units(units, target.start, target.end)
+                                    if target.start is not None and target.end is not None else [])
         if (record['source'] == 'ocr' and prior_role != 'translation' and
                 target.alignment_tokens and prior_text != target.text_override):
             from .alignment_token_editing import unknown

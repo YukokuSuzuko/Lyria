@@ -1,26 +1,30 @@
-
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyProduct("Lyria STUDIO")]
-[assembly: System.Reflection.AssemblyTitle("Lyria v0.6.4 测试版安装程序")]
-[assembly: System.Reflection.AssemblyVersion("0.6.4.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.6.4.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("v0.6.4 测试版")]
+[assembly: System.Reflection.AssemblyTitle("Lyria v0.7.1 测试版安装程序")]
+[assembly: System.Reflection.AssemblyVersion("0.7.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.7.1.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("v0.7.1 测试版")]
 
 namespace LyriaSetup {
     static class Program {
-        private static readonly byte[] Magic = Encoding.ASCII.GetBytes("LYRIA064SETUP").Length == 13
-            ? new byte[] {
-                (byte)'L',(byte)'Y',(byte)'R',(byte)'I',(byte)'A',(byte)'0',(byte)'6',(byte)'4',(byte)'S',(byte)'E',(byte)'T',(byte)'U',(byte)'P', 0, 0, 0
-            } : new byte[16];
+        private static readonly byte[] Magic = new byte[] {
+            (byte)'L',(byte)'Y',(byte)'R',(byte)'I',(byte)'A',(byte)'0',(byte)'7',(byte)'0',
+            (byte)'S',(byte)'E',(byte)'T',(byte)'U',(byte)'P', 0, 0, 0
+        };
 
         struct Footer {
             public long Offset;
@@ -35,7 +39,7 @@ namespace LyriaSetup {
                 using (var br = new BinaryReader(fs, Encoding.UTF8, true)) {
                     byte[] magic = br.ReadBytes(16);
                     for (int i = 0; i < 16; i++) {
-                        if (magic[i] != Magic[i]) throw new InvalidDataException("未检测到有效的 Lyria 安装载荷头。");
+                        if (magic[i] != Magic[i]) throw new InvalidDataException("未检测到有效的 Lyria v0.7.1 安装载荷头。");
                     }
                     long offset = br.ReadInt64();
                     long length = br.ReadInt64();
@@ -48,10 +52,77 @@ namespace LyriaSetup {
             }
         }
 
-        static void InstallPayload(string exePath, string targetDir, Action<int, string> progress) {
+        static HashSet<string> ReadManagedPaths(string targetDir, Pins pins) {
+            var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var js = new JavaScriptSerializer { MaxJsonLength = 64 * 1024 * 1024 };
+            foreach (string name in new[] { "manifest.json", "base-files.json" }) {
+                string full = Path.Combine(targetDir, name);
+                if (!pins.HasFile(full)) continue;
+                if (name == "base-files.json") paths.Add("base-files.json");
+                try {
+                    string text;
+                    using (var fs = pins.Read(full))
+                    using (var sr = new StreamReader(fs, Encoding.UTF8)) text = sr.ReadToEnd();
+                    var doc = js.Deserialize<Dictionary<string, object>>(text);
+                    var rows = doc != null && doc.ContainsKey("files") ? doc["files"] as System.Collections.ArrayList : null;
+                    if (rows != null) {
+                        foreach (object rowObj in rows) {
+                            var row = rowObj as Dictionary<string, object>;
+                            if (row != null && row.ContainsKey("path")) {
+                                try { paths.Add(Fs.Relative(Convert.ToString(row["path"]))); } catch { }
+                            }
+                        }
+                    }
+                } catch { }
+            }
+            return paths;
+        }
+
+        static void CleanupRetiredManagedFiles(string installRoot, HashSet<string> oldManaged, HashSet<string> newManaged) {
+            string installFull = installRoot.TrimEnd('\\') + "\\";
+            var retiredDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string rel in oldManaged) {
+                if (newManaged.Contains(rel)) continue;
+                string full = Path.GetFullPath(Path.Combine(installRoot, rel.Replace('/', '\\')));
+                if (!full.StartsWith(installFull, StringComparison.OrdinalIgnoreCase)) continue;
+                try {
+                    uint? attr = Fs.Attributes(full);
+                    if (attr.HasValue && (attr.Value & 0x400) == 0 && (attr.Value & 0x10) == 0) {
+                        File.Delete(full);
+                    }
+                    string parent = Path.GetDirectoryName(rel.Replace('/', '\\'));
+                    while (!string.IsNullOrEmpty(parent)) {
+                        retiredDirs.Add(parent);
+                        parent = Path.GetDirectoryName(parent);
+                    }
+                } catch { }
+            }
+            foreach (string relDir in retiredDirs.OrderByDescending(d => d.Length)) {
+                string fullDir = Path.GetFullPath(Path.Combine(installRoot, relDir));
+                if (!fullDir.StartsWith(installFull, StringComparison.OrdinalIgnoreCase)) continue;
+                try {
+                    uint? attr = Fs.Attributes(fullDir);
+                    if (attr.HasValue && (attr.Value & 0x400) == 0 && (attr.Value & 0x10) != 0) {
+                        if (!Directory.EnumerateFileSystemEntries(fullDir).Any()) {
+                            Directory.Delete(fullDir, false);
+                        }
+                    }
+                } catch { }
+            }
+        }
+
+        static void InstallPayload(string exePath, string rawTargetDir, Action<int, string> progress) {
+            string targetDir = Fs.Local(rawTargetDir);
             Footer footer = ReadFooter(exePath);
             Directory.CreateDirectory(targetDir);
-            string tempZip = Path.Combine(Path.GetTempPath(), "lyria-v064-setup-" + Guid.NewGuid().ToString("N") + ".zip");
+
+            HashSet<string> oldManaged;
+            using (var prePins = new Pins()) {
+                prePins.Hold(targetDir);
+                oldManaged = ReadManagedPaths(targetDir, prePins);
+            }
+
+            string tempZip = Path.Combine(Path.GetTempPath(), "lyria-v070-setup-" + Guid.NewGuid().ToString("N") + ".zip");
             try {
                 progress(5, "正在校验安装包完整签名（SHA-256）…");
                 using (var src = new FileStream(exePath, FileMode.Open, FileAccess.Read, FileShare.Read))
@@ -78,34 +149,73 @@ namespace LyriaSetup {
                 }
 
                 string targetFull = Path.GetFullPath(targetDir).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+                var newManaged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 using (var za = ZipFile.OpenRead(tempZip)) {
                     int total = za.Entries.Count;
                     int done = 0;
                     foreach (var entry in za.Entries) {
                         done++;
                         if (string.IsNullOrEmpty(entry.Name)) continue;
-                        string rel = entry.FullName.Replace('/', Path.DirectorySeparatorChar);
-                        string outPath = Path.GetFullPath(Path.Combine(targetDir, rel));
+                        string rel = Fs.Relative(entry.FullName);
+                        newManaged.Add(rel);
+                        string outPath = Path.GetFullPath(Path.Combine(targetDir, rel.Replace('/', Path.DirectorySeparatorChar)));
                         if (!outPath.StartsWith(targetFull, StringComparison.OrdinalIgnoreCase)) {
                             throw new InvalidDataException("检测到非法安装路径: " + entry.FullName);
+                        }
+                        uint? existingAttr = Fs.Attributes(outPath);
+                        if (existingAttr.HasValue && (existingAttr.Value & 0x400) != 0) {
+                            throw new IOException("拒绝写入符号链接路径: " + rel);
                         }
                         Directory.CreateDirectory(Path.GetDirectoryName(outPath));
                         entry.ExtractToFile(outPath, true);
                         if (done % 300 == 0 || done == total) {
-                            int pct = 40 + (int)(58.0 * done / Math.Max(1, total));
+                            int pct = 40 + (int)(54.0 * done / Math.Max(1, total));
                             progress(pct, string.Format("正在安装组件 ({0}/{1})：{2}", done, total, entry.Name));
                         }
                     }
                 }
-                progress(100, "Lyria v0.6.4 测试版安装完成！");
+
+                if (oldManaged.Count > 0) {
+                    progress(96, "正在清理已退役的旧版受管文件…");
+                    CleanupRetiredManagedFiles(targetDir, oldManaged, newManaged);
+                }
+
+                progress(100, "Lyria v0.7.1 测试版安装完成！");
             } finally {
                 try { if (File.Exists(tempZip)) File.Delete(tempZip); } catch { }
             }
         }
 
+        static bool IsAdministrator() {
+            using (var id = WindowsIdentity.GetCurrent()) {
+                return new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator);
+            }
+        }
+
+        static void RegisterUninstall(string targetDir, string registrySubkey) {
+            string cleanDir = Fs.Local(targetDir);
+            string exePath = Path.Combine(cleanDir, "app", "Lyria.exe");
+            string subkey = !string.IsNullOrWhiteSpace(registrySubkey)
+                ? registrySubkey
+                : @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\LyriaStudio";
+            RegistryHive hive = (!string.IsNullOrWhiteSpace(registrySubkey) || !IsAdministrator())
+                ? RegistryHive.CurrentUser : RegistryHive.LocalMachine;
+            try {
+                using (var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64))
+                using (var key = baseKey.CreateSubKey(subkey, true)) {
+                    if (key == null) return;
+                    key.SetValue("DisplayName", "Lyria STUDIO v0.7.1 测试版");
+                    key.SetValue("DisplayVersion", "0.7.1");
+                    key.SetValue("Publisher", "Lyria STUDIO");
+                    key.SetValue("InstallLocation", cleanDir);
+                    key.SetValue("DisplayIcon", exePath + ",0");
+                }
+            } catch { }
+        }
+
         static void CreateDesktopShortcut(string exeTarget) {
             string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-            string lnk = Path.Combine(desktop, "Lyria v0.6.4 测试版.lnk");
+            string lnk = Path.Combine(desktop, "Lyria v0.7.1 测试版.lnk");
             string script = Path.Combine(Path.GetTempPath(), "lyria-shortcut-" + Guid.NewGuid().ToString("N") + ".ps1");
             try {
                 File.WriteAllText(script,
@@ -138,7 +248,7 @@ namespace LyriaSetup {
             private bool installing = false;
 
             public SetupForm() {
-                Text = "Lyria v0.6.4 测试版安装向导";
+                Text = "Lyria v0.7.1 测试版安装向导";
                 Width = 600;
                 Height = 360;
                 FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -149,28 +259,28 @@ namespace LyriaSetup {
                 try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
                 var title = new Label {
-                    Text = "Lyria v0.6.4 测试版 · Moonlit Lilac",
+                    Text = "Lyria v0.7.1 测试版 · Moonlit Lilac",
                     Location = new Point(24, 20),
                     AutoSize = true,
                     Font = new Font("Microsoft YaHei UI", 14f, FontStyle.Bold),
                     ForeColor = Color.FromArgb(46, 36, 61)
                 };
                 var sub = new Label {
-                    Text = "自动打轴 · 读音核对 · 官方更新检查",
+                    Text = "逐字卡拉 OK · 多通道彩字 OCR · 1080p+ 高清渲染 · 原地增量更新",
                     Location = new Point(24, 52),
                     Size = new Size(536, 22),
                     ForeColor = Color.FromArgb(108, 96, 123)
                 };
 
                 var pathLabel = new Label {
-                    Text = "安装目录（推荐保留在空间充足的盘符，无需管理员权限）：",
+                    Text = "安装目录（支持直接覆盖升级，自动清理旧版退役文件并保留用户配置）：",
                     Location = new Point(24, 92),
                     AutoSize = true,
                     ForeColor = Color.FromArgb(46, 36, 61)
                 };
                 string defaultDir = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "Programs", "Lyria-v0.6.4-Beta");
+                    "Programs", "Lyria");
                 pathBox = new TextBox {
                     Text = defaultDir,
                     Location = new Point(24, 118),
@@ -188,7 +298,7 @@ namespace LyriaSetup {
                 };
 
                 shortcutBox = new CheckBox {
-                    Text = "创建桌面快捷方式（Lyria v0.6.4 测试版）",
+                    Text = "创建桌面快捷方式（Lyria v0.7.1 测试版）",
                     Checked = true,
                     Location = new Point(24, 158),
                     AutoSize = true
@@ -207,7 +317,7 @@ namespace LyriaSetup {
                     Maximum = 100
                 };
                 statusLabel = new Label {
-                    Text = "准备就绪。点击「开始安装」将自动校验并释放全部文件。",
+                    Text = "准备就绪。点击「开始安装」将自动校验并安装全部组件。",
                     Location = new Point(24, 250),
                     Size = new Size(536, 22),
                     ForeColor = Color.FromArgb(98, 64, 141)
@@ -237,9 +347,10 @@ namespace LyriaSetup {
                                 statusLabel.Text = msg;
                             }));
                         }));
-                        string exeTarget = Path.Combine(target, "v0.6.4", "Lyria.exe");
+                        RegisterUninstall(target, null);
+                        string exeTarget = Path.Combine(target, "app", "Lyria.exe");
                         if (mkShortcut && File.Exists(exeTarget)) CreateDesktopShortcut(exeTarget);
-                        MessageBox.Show(this, "Lyria v0.6.4 测试版安装完成！", "安装完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        MessageBox.Show(this, "Lyria v0.7.1 测试版安装完成！", "安装完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
                         if (launch && File.Exists(exeTarget)) {
                             Process.Start(new ProcessStartInfo(exeTarget) { WorkingDirectory = Path.GetDirectoryName(exeTarget) });
                         }
@@ -260,10 +371,14 @@ namespace LyriaSetup {
         [STAThread]
         static int Main(string[] args) {
             bool silent = false;
+            bool register = false;
             string silentDir = null;
+            string regSubkey = null;
             for (int i = 0; i < args.Length; i++) {
                 if (args[i] == "--silent") silent = true;
+                else if (args[i] == "--register") register = true;
                 else if (args[i] == "--dir" && i + 1 < args.Length) silentDir = args[++i];
+                else if (args[i] == "--registry-subkey" && i + 1 < args.Length) regSubkey = args[++i];
             }
             if (silent) {
                 if (string.IsNullOrWhiteSpace(silentDir)) {
@@ -271,6 +386,9 @@ namespace LyriaSetup {
                     return 2;
                 }
                 InstallPayload(Application.ExecutablePath, silentDir, (p, m) => Console.WriteLine(p + "% " + m));
+                if (register || !string.IsNullOrWhiteSpace(regSubkey)) {
+                    RegisterUninstall(silentDir, regSubkey);
+                }
                 return 0;
             }
             Application.EnableVisualStyles();

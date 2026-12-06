@@ -40,6 +40,19 @@ def default_portable_storage():
     override = os.environ.get("LYRIA_STORAGE_DIR", "").strip()
     if override:
         return override
+    if not os.environ.get("LYRIA_PROFILES_DIR", "").strip():
+        base = package_root()
+        if base is not None and base.exists():
+            try:
+                base.mkdir(parents=True, exist_ok=True)
+                probe = base / f".lyria-profile-probe-{os.getpid()}"
+                with probe.open("xb") as handle:
+                    handle.write(b"1")
+                probe.unlink(missing_ok=True)
+            except OSError:
+                user_local = os.environ.get("LOCALAPPDATA", "").strip() or str(Path.home() / "AppData" / "Local")
+                app_name = application_name()
+                return str(Path(user_local) / "Lyria" / app_name / "profiles" / app_name)
     return str(profiles_root() / application_name())
 
 def portable_preferences(value):

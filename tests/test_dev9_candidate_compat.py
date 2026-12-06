@@ -8,7 +8,8 @@ def test_empty_dev9_fields_preserve_dev8_fingerprint():
     p=Project(lyrics=[Lyric('l','original',None,None)],translations=[Translation('t','translation')],
               mappings=[Mapping('m',['t'],lyric_ids=['l'])])
     row=asdict(p.mappings[0])
-    for key in ('text_role','style_id','style_overrides','alignment_tokens','speaker_name'):row.pop(key)
+    for key in ('text_role','style_id','style_overrides','alignment_tokens','speaker_name','karaoke_units'):
+        row.pop(key)  # Reconstruct the historical schema, not the current dataclass shape.
     lyric=deepcopy(p.lyrics[0].__dict__);lyric.pop('subtitle_metadata')
     translation=deepcopy(p.translations[0].__dict__);translation.pop('subtitle_metadata')
     old=_digest({'row':row,'text':'translation','translations':[translation],'lyrics':[lyric],'visuals':[]})

@@ -78,17 +78,25 @@ def test_full_workspace_shift_axis_and_async_refresh_keep_gesture(ui):
     install_cues(ui,resolution=(640,360),entries=[(0.,2.,'One'),(0.,2.,'Two')])
     present(ui,1);settled(ui);delay(60)
     start=center(find(ui,'previewSubtitle_0'));end=start+QPoint(12,-40)
+    assert not ui.panel.property('useIndependentCueDrag')
+    ui.panel.setProperty('dragScopeMode','single');delay(20)
+    assert ui.panel.property('useIndependentCueDrag')
+    # Alt chooses the whole group; Shift still locks its displacement axis.
+    modifiers = Qt.AltModifier | Qt.ShiftModifier
     QTest.keyPress(ui.window,Qt.Key_Shift)
-    QTest.mousePress(ui.window,Qt.LeftButton,Qt.ShiftModifier,start)
-    move_steps(ui,start,end)
-    assert ui.panel.property('subtitleDragging')
-    assert ui.panel.property('subtitleDragX')==0
-    assert ui.panel.property('subtitleDragY') < -30
-    for _ in range(5):ui.bridge.mediaChanged.emit();delay(10)
-    assert ui.panel.property('subtitleDragging')
-    before=[find(ui,'previewSubtitle_'+str(n)).y() for n in range(2)]
-    QTest.mouseRelease(ui.window,Qt.LeftButton,Qt.ShiftModifier,end)
-    QTest.keyRelease(ui.window,Qt.Key_Shift)
+    try:
+        QTest.mousePress(ui.window,Qt.LeftButton,modifiers,start)
+        move_steps(ui,start,end)
+        assert ui.panel.property('subtitleDragging')
+        assert not ui.panel.property('singleDragCueId')
+        assert ui.panel.property('subtitleDragX')==0
+        assert ui.panel.property('subtitleDragY') < -30
+        for _ in range(5):ui.bridge.mediaChanged.emit();delay(10)
+        assert ui.panel.property('subtitleDragging')
+        before=[find(ui,'previewSubtitle_'+str(n)).y() for n in range(2)]
+    finally:
+        QTest.mouseRelease(ui.window,Qt.LeftButton,modifiers,end)
+        QTest.keyRelease(ui.window,Qt.Key_Shift)
     settled(ui);delay(50)
     after=[find(ui,'previewSubtitle_'+str(n)).y() for n in range(2)]
     assert all(abs(a-b)<1.5 for a,b in zip(before,after))

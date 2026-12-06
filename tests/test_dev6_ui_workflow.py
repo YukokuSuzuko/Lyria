@@ -8,7 +8,7 @@ from test_dev5_feedback_navigation import app, bridge
 from test_dev5_feedback_ocr_flow import setup_ocr, fake_run
 from test_qt_entry_initialization_dev5 import settled
 from lyricsync.model import Mapping
-from tools.qt_event_loop_wait import delay
+from tools.qt_event_loop_wait import delay, wait_until
 from test_qt_startup_phase5 import find,click
 
 
@@ -45,6 +45,7 @@ def test_qml_startup_modes_keep_same_document_and_hidden_features(app,bridge,mon
         bridge.document.project.mappings=[Mapping('keep',[],text_override='manual',start=.2,end=.8,human_edited=True)]
         bridge._changed();before=bridge.document.snapshot();document_id=bridge.document.id
         for index,mode in enumerate(('ocr','audio','edit','ocr')):
+            wait_until(lambda:bridge._save_running is None)
             assert bridge.command('project.home',{})
             delay(50)
             button=find(window,'startupEntry_'+mode)
@@ -70,7 +71,6 @@ def test_qml_startup_modes_keep_same_document_and_hidden_features(app,bridge,mon
         assert bridge.document.project.mappings[0].text_override=='manual'
     finally:
         from PySide6.QtCore import QEvent
-        from tools.qt_event_loop_wait import wait_until
         bridge.shutdown();bridge.wait_for_shutdown(app)
         bridge.media_controller.worker.thread.join(10)
         assert not bridge.media_controller.worker.thread.is_alive()

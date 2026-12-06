@@ -30,7 +30,9 @@ def test_sample_zoom_uses_real_samples_not_overview_and_zero_pads():
     image = waveform_rgb(source, np.linspace(-1, 6, 701) / RATE, 101)
     purple = np.all(image == (201, 166, 250), axis=2)
     assert purple[0, 200] and purple[-1, 400]
-    assert purple[50, 0] and purple[50, -1]
+    baseline = np.all(image == (68, 56, 102), axis=2)
+    assert baseline[50, 0] and baseline[50, -1]
+    assert not purple[50, 0] and not purple[50, -1]
     # Intermediate columns trace the actual adjacent sample interpolation.
     assert purple[25, 150] and purple[75, 350]
     assert not purple[0, 150]

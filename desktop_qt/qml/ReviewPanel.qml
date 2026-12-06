@@ -88,6 +88,7 @@ Panel {
     signal fullWidthRequested()
     property bool showTimecodes: false
     property bool showInlineAssCode: false
+    property bool assBarExpanded: false
     signal timeFormatRequested()
     property bool evidenceCollapsed: false
     property string followedId: ""
@@ -203,7 +204,7 @@ Panel {
     }
     NumberAnimation {
         id: autoScroll; target: list; property: "contentY"
-        duration: list.highlightMoveDuration; easing.type: Easing.OutCubic
+        duration: list.highlightMoveDuration; easing.type: Easing.InOutCubic
         onFinished: { panel.animateSelectionReveal = Theme.motionEnabled; panel.scheduleViewport() }
     }
     Connections {
@@ -289,7 +290,7 @@ Panel {
             Item { Layout.fillWidth: true; Layout.minimumWidth: 0 }
             ActionButton { objectName: "pairingWorkbenchButton"; text: panel.state.pairingLabel || "与翻译配对"; compact: true; focusPolicy: Qt.NoFocus; enabled: panel.editable && !(panel.state.task || {}).running; onClicked: panel.cmd("pairing.workbench") }
             ActionButton { objectName: "reviewTimeFormat"; text: panel.showTimecodes ? "分秒" : "帧数"; compact: true; focusPolicy: Qt.NoFocus; tip: "切换列表与时间轴格式（分秒 / 帧数）"; onClicked: panel.timeFormatRequested() }
-            ActionButton { id: addBlankAnchor; objectName: "reviewAddBlankButton"; visible: panel.editable; text: "新增"; compact: true; focusPolicy: Qt.NoFocus; tip: "在当前句之前或之后新建空白句"; onClicked: { if (panel.hasCurrent) addBlankMenu.showMenu(); else panel.cmd("row.add", {}) }
+            ActionButton { id: addBlankAnchor; objectName: "reviewAddBlankButton"; visible: panel.editable; text: "新增"; glyph: "plus"; compact: true; focusPolicy: Qt.NoFocus; tip: "在当前句之前或之后新建空白句"; onClicked: { if (panel.hasCurrent) addBlankMenu.showMenu(); else panel.cmd("row.add", {}) }
                 MotionMenu { id: addBlankMenu; objectName: "reviewAddBlankMenu"; ownerActive: panel.visible && panel.editable
                     MenuItem { objectName: "reviewAddBefore"; text: "在当前句之前"; onTriggered: panel.cmd("row.add", {before: panel.current.cueId}) }
                     MenuItem { objectName: "reviewAddAfter"; text: "在当前句之后"; onTriggered: panel.cmd("row.add", {after: panel.current.cueId}) }
@@ -301,21 +302,42 @@ Panel {
             Layout.fillWidth: true; spacing: 8
             ReviewTaskStatus { controller:panel.controller; state:panel.state; width:implicitWidth; height:implicitHeight }
             Check { objectName: "unconfirmedFilter"; visible: panel.editable; text: "待确认"; checked: (panel.state.view || {}).unconfirmedOnly === true; font.pixelSize: 11; onToggled: panel.cmd("view.filter", {unconfirmedOnly: checked}) }
-            Check {
-                objectName: "collapseFxLayersCheck"
+            ActionButton {
+                id: reviewDisplayOptionsBtn
+                objectName: "reviewDisplayOptionsBtn"
                 visible: panel.editable
-                text: "隐藏特效层" + (((panel.state.view || {}).collapsedHiddenCount || 0) > 0 ? " (" + (panel.state.view || {}).collapsedHiddenCount + ")" : "")
-                checked: (panel.state.view || {}).collapseFxFourPane !== false
-                font.pixelSize: 11
-                onToggled: panel.cmd("view.collapseFxLayers", {collapsed: checked, scope: "fourPane"})
-            }
-            Check {
-                objectName: "reviewShowAssCodeCheck"
-                visible: panel.editable
-                text: "显示代码"
-                checked: panel.showInlineAssCode
-                font.pixelSize: 11
-                onToggled: panel.showInlineAssCode = checked
+                text: (((panel.state.view || {}).collapsedHiddenCount || 0) > 0)
+                    ? ("显示选项 (" + (panel.state.view || {}).collapsedHiddenCount + ") ▾")
+                    : "显示选项 ▾"
+                compact: true; quiet: true; focusPolicy: Qt.NoFocus
+                onClicked: reviewDisplayMenu.showMenu()
+                MotionMenu {
+                    id: reviewDisplayMenu
+                    objectName: "reviewDisplayMenu"
+                    y: reviewDisplayOptionsBtn.height + 3
+                    ownerActive: panel.visible && reviewDisplayOptionsBtn.visible
+                    MenuItem {
+                        objectName: "collapseFxLayersCheck"
+                        text: "隐藏特效层" + (((panel.state.view || {}).collapsedHiddenCount || 0) > 0 ? " (" + (panel.state.view || {}).collapsedHiddenCount + ")" : "")
+                        checkable: true
+                        checked: (panel.state.view || {}).collapseFxFourPane !== false
+                        onTriggered: panel.cmd("view.collapseFxLayers", {collapsed: checked, scope: "fourPane"})
+                    }
+                    MenuItem {
+                        objectName: "reviewShowAssCodeCheck"
+                        text: "行内显示 ASS 代码"
+                        checkable: true
+                        checked: panel.showInlineAssCode
+                        onTriggered: panel.showInlineAssCode = checked
+                    }
+                    MenuItem {
+                        objectName: "reviewShowAssBarMenuItem"
+                        text: "展开底部 ASS 标签栏"
+                        checkable: true
+                        checked: panel.assBarExpanded
+                        onTriggered: panel.assBarExpanded = checked
+                    }
+                }
             }
             ActionButton { visible: !!panel.state.candidateReadOnly; text: "返回主时间轴"; compact: true; onClicked: panel.controller.switchCandidateSource("main") }
         }
@@ -375,7 +397,7 @@ Panel {
             // player/timeline splitter during consecutive razor clicks.
             // Reserve a selected row plus a clickable neighbor before a split.
             // The same budget absorbs pending controls without growing the panel.
-            Layout.minimumHeight: Math.max(38, 76 - (pendingControls.visible ? pendingControls.implicitHeight + reviewContents.spacing : 0))
+            Layout.minimumHeight: Math.max(38, 78 - (pendingControls.visible ? pendingControls.implicitHeight + reviewContents.spacing : 0))
             color: "transparent"; radius: 8; border.color: Theme.lineSoft
             ListView {
                 id: list
@@ -389,7 +411,7 @@ Panel {
                 boundsBehavior: Flickable.StopAtBounds
                 currentIndex: panel.selectedIndex
                 highlightFollowsCurrentItem: false
-                highlightMoveDuration: Theme.motionEnabled ? 180 : 0
+                highlightMoveDuration: Theme.motionEnabled ? 220 : 0
                 onCurrentItemChanged: panel.scheduleViewport()
                 onHeightChanged: panel.scheduleViewport()
                 onWidthChanged: panel.scheduleViewport()
@@ -724,6 +746,7 @@ Panel {
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
                                     panel.selectRow(row.cueId, 0)
+                                    panel.assBarExpanded = true
                                     Qt.callLater(function() { if (fourPaneAssInput) { fourPaneAssInput.forceActiveFocus(); fourPaneAssInput.selectAll() } })
                                 }
                             }
@@ -835,10 +858,10 @@ Panel {
         Rectangle {
             id: fourPaneAssBar
             objectName: "fourPaneAssBar"
-            visible: panel.editable
+            visible: panel.editable && panel.assBarExpanded
             enabled: panel.hasCurrent && !panel.current.locked
             Layout.fillWidth: true
-            Layout.preferredHeight: 30
+            Layout.preferredHeight: 28
             radius: 7
             color: "#F7F4FC"
             border.color: "#E2D9F3"
@@ -1010,6 +1033,16 @@ Panel {
             ActionButton { objectName: "reviewPrevRowButton"; text: panel.width < 340 ? "上句" : "上一句"; tip: "上一句"; compact: true; enabled: !!panel.previousVisible.cueId; onClicked: panel.cmd("row.select", {id: panel.previousVisible.cueId}) }
             ActionButton { objectName: "reviewNextRowButton"; text: panel.width < 340 ? "下句" : "下一句"; tip: "下一句"; compact: true; enabled: !!panel.nextVisible.cueId; onClicked: panel.cmd("row.select", {id: panel.nextVisible.cueId}) }
             Item { Layout.fillWidth:true }
+            ActionButton {
+                objectName: "toggleFourPaneAssBarBtn"
+                visible: panel.editable
+                text: panel.current.hasAssFx ? "FX ●" : "FX"
+                compact: true; focusPolicy: Qt.NoFocus
+                checked: panel.assBarExpanded
+                emphasized: !!panel.current.hasAssFx
+                tip: "展开或收起单句 ASS 覆盖标签栏"
+                onClicked: panel.assBarExpanded = !panel.assBarExpanded
+            }
             ActionButton { objectName: "deleteCurrentCueButton"; visible: panel.editable; destructive: true; text: "删除"; compact: true; enabled: panel.hasCurrent && !panel.current.locked; onClicked: panel.cmd("row.delete", {id: panel.current.cueId}); tip: "删除当前句（可撤销）" }
         }
     }

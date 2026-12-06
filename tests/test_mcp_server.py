@@ -246,14 +246,14 @@ def test_health_and_handshake(start_server):
     assert status == 200 and headers["Content-Type"] == "application/json; charset=utf-8"
     assert b"private-value" not in raw
     assert json.loads(raw) == {
-        "ok": True, "server": "lyria-studio-mcp", "version": "0.6.4",
+        "ok": True, "server": "lyria-studio-mcp", "version": "0.7.1",
         "protocolVersion": "2025-03-26", "read_only": True, "auth_required": True,
     }
     auth = {"Authorization": "Bearer private-value"}
     init = {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}
     assert rpc(url, "initialize", init, headers=auth) == {
         "protocolVersion": "2025-03-26", "capabilities": {"tools": {"listChanged": False}},
-        "serverInfo": {"name": "lyria-studio", "version": "0.6.4"},
+        "serverInfo": {"name": "lyria-studio", "version": "0.7.1"},
     }
     for name in ("notifications/initialized", "notifications/example", "ping"):
         raw = json.dumps({"jsonrpc": "2.0", "method": name}).encode()
@@ -792,6 +792,6 @@ def test_generated_client_config_connects(start_server, client, url_key):
             assert server.client_config_snippet() == snippet
             entry = snippet
         else:
-            assert snippet == {"mcpServers": {"lyria-studio": expected}}
-            entry = snippet["mcpServers"]["lyria-studio"]
+            assert snippet == {"mcpServers": {"lyria": expected}}
+            entry = snippet["mcpServers"]["lyria"]
         assert rpc(entry[url_key], "ping", headers=entry.get("headers")) == {}

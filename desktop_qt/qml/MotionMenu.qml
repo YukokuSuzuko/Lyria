@@ -46,12 +46,12 @@ Menu {
         onActivated: menu.reopenPending = false
     }
     enter: Transition {
-        NumberAnimation { target: menu; property: "visualOpacity"; from: 0; to: 1; duration: menu.motion ? 120 : 0; easing.type: Easing.OutCubic }
-        NumberAnimation { target: menu; property: "visualScale"; from: 0.94; to: 1; duration: menu.motion ? 140 : 0; easing.type: Easing.OutCubic }
+        NumberAnimation { target: menu; property: "visualOpacity"; from: 0; to: 1; duration: menu.motion ? 160 : 0; easing.type: Easing.OutCubic }
+        NumberAnimation { target: menu; property: "visualScale"; from: 0.95; to: 1; duration: menu.motion ? 180 : 0; easing.type: Easing.OutCubic }
     }
     exit: Transition {
-        NumberAnimation { target: menu; property: "visualOpacity"; to: 0; duration: menu.motion ? 110 : 0; easing.type: Easing.OutCubic }
-        NumberAnimation { target: menu; property: "visualScale"; to: 0.96; duration: menu.motion ? 120 : 0; easing.type: Easing.OutCubic }
+        NumberAnimation { target: menu; property: "visualOpacity"; to: 0; duration: menu.motion ? 120 : 0; easing.type: Easing.OutCubic }
+        NumberAnimation { target: menu; property: "visualScale"; to: 0.96; duration: menu.motion ? 130 : 0; easing.type: Easing.OutCubic }
     }
     background: Rectangle {
         implicitWidth: 240

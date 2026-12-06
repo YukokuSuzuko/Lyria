@@ -100,13 +100,23 @@ def test_full_width_edit_focus_and_selection(ui):
     QTest.keyClick(ui.window,Qt.Key_A,Qt.ControlModifier)
     assert len(ui.bridge._multi_selected)==len(ui.bridge.model.items)
     QTest.keyClick(ui.window,Qt.Key_Escape);assert not ui.bridge._multi_selected
-    QTest.keyClick(ui.window,Qt.Key_F2);QTest.qWait(80)
-    editor=find(ui.window,'fullTranslation_'+ui.bridge.selected)
-    assert editor.property('activeFocus') and editor.property('editing')
+    identity = ui.bridge.selected
+    QTest.keyClick(ui.window,Qt.Key_F2)
+    settle(ui.app, lambda: panel.property('editingCueId') == identity and
+           ui.window.activeFocusItem() is not None and ui.window.activeFocusItem().inherits('QQuickTextEdit'))
+    editor = ui.window.activeFocusItem()
+    cell = find(ui.window, 'fullTranslation_' + identity)
+    owner = editor
+    while owner and owner != cell:
+        owner = owner.parentItem()
+    assert cell and owner == cell and editor.hasActiveFocus() and not editor.property('readOnly')
+    assert panel.property('editingCol') == 'main'
     QTest.keyClick(ui.window,Qt.Key_A,Qt.ControlModifier)
-    assert editor.property('selectedText')==editor.property('text')
+    assert editor.property('text') and editor.property('selectedText')==editor.property('text')
     assert not ui.bridge._multi_selected
-    QTest.keyClick(ui.window,Qt.Key_Escape);assert not editor.property('editing')
+    QTest.keyClick(ui.window,Qt.Key_Escape)
+    settle(ui.app, lambda: not panel.property('editingCueId') and panel.hasActiveFocus())
+    assert not ui.bridge._multi_selected
 
 
 def test_source_generation_resets_follow_but_seek_does_not(ui,tmp_path):

@@ -170,6 +170,7 @@ def painted_text_inside_frame(ui, label, name):
     without_text = pixels(ui.window.grabWindow())
     label.setVisible(True)
     delay(20)
+    ui.window.grabWindow()
     rect = frame_rect(ui).toAlignedRect()
     delta = np.any(with_text != without_text, axis=2)
     inside = delta[rect.y():rect.y()+rect.height(), rect.x():rect.x()+rect.width()]

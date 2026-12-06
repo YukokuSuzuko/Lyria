@@ -1,10 +1,11 @@
 from pathlib import Path
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QCoreApplication, QEvent, Qt
+from PySide6.QtGui import QKeyEvent
 from PySide6.QtTest import QTest
 from test_qt_phase1_preview_workspace import ui, application
 from test_qt_preview_visibility import find, install_cues
-from tools.qt_event_loop_wait import delay
+from tools.qt_event_loop_wait import delay, wait_until
 
 def test_outer_split_does_not_persist_audio_height():
     qml=(Path(__file__).parents[1]/'desktop_qt/qml/Main.qml').read_text(encoding='utf-8')
@@ -19,21 +20,46 @@ def test_full_width_edit_then_project_undo_updates_text(ui,role,name):
     p.mappings[0].text_role=role
     p.mappings[0].text_override='Original'
     ui.bridge._changed()
-    ui.window.setProperty('fullWidthReview',True);delay(200)
-    editor=find(ui,name)
-    assert editor is not None and editor.property('text')=='Original'
-    editor.setProperty('editing',True);editor.forceActiveFocus()
-    editor.setProperty('text','Edited')
-    delay(100)
-    editor.setProperty('editing',False)
-    find(ui,'fullWidthReviewWorkspace').forceActiveFocus()
-    delay(50)
-    ui.bridge.command('history.undo',{})
-    delay(100)
-    assert find(ui,name).property('text')=='Original'
-    ui.bridge.command('history.redo',{})
-    delay(100)
-    assert find(ui,name).property('text')=='Edited'
+    ui.window.setProperty('fullWidthReview',True)
+    panel=find(ui,'fullWidthReviewWorkspace')
+    panel.forceActiveFocus()
+
+    def visible_text():
+        cell = find(ui, name)
+        if cell is not None:
+            return next((item.property('text') for item in cell.childItems()
+                         if item.isVisible() and item.metaObject().className().startswith('QQuickText')), None)
+
+    wait_until(lambda: visible_text() == 'Original')
+    QTest.keyClick(ui.window, Qt.Key_F2)
+    wait_until(lambda: panel.property('editingCueId') == 'm0' and
+               ui.window.activeFocusItem() is not None and ui.window.activeFocusItem().inherits('QQuickTextEdit'))
+    editor = ui.window.activeFocusItem()
+    cell = find(ui, name)
+    owner = editor
+    while owner and owner != cell:
+        owner = owner.parentItem()
+    assert cell and owner == cell and editor.hasActiveFocus() and not editor.property('readOnly')
+    assert panel.property('editingCol') == ('source' if role == 'source_import' else 'main')
+    assert editor.property('text') == 'Original'
+    QTest.keyClick(ui.window, Qt.Key_A, Qt.ControlModifier)
+    assert editor.property('selectedText') == 'Original'
+    # Use Qt's keyboard path with explicit event text (QTest's QWindow
+    # overload synthesizes lowercase text here even for Shift+E on Windows).
+    for char in 'Edited':
+        key = getattr(Qt.Key, 'Key_' + char.upper())
+        modifiers = Qt.ShiftModifier if char.isupper() else Qt.NoModifier
+        for kind in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+            QCoreApplication.sendEvent(ui.window, QKeyEvent(kind, key, modifiers, char))
+    assert editor.property('text') == 'Edited'
+    # Source text commits with Enter; translation text commits while typing.
+    QTest.keyClick(ui.window, Qt.Key_Return if role == 'source_import' else Qt.Key_Escape)
+    wait_until(lambda: not panel.property('editingCueId') and visible_text() == 'Edited')
+    assert not ui.window.property('textFocus')
+    assert ui.bridge.command('history.undo',{})
+    wait_until(lambda: visible_text() == 'Original')
+    assert ui.bridge.command('history.redo',{})
+    wait_until(lambda: visible_text() == 'Edited')
 
 def test_workspace_hold_never_persists_or_freezes_minimum_audio(ui):
     from test_qt_dev4_spectrum_timeline import evaluate

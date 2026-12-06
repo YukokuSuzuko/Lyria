@@ -119,7 +119,7 @@ Panel {
         RowLayout {
             Layout.fillWidth: true
             spacing: 6
-            Label { text: "全宽精校 Pro"; font.pixelSize: 16; font.weight: Font.DemiBold; color: Theme.ink; renderType: Text.NativeRendering }
+            Label { text: "全宽特效工作台"; font.pixelSize: 15; font.weight: Font.DemiBold; color: Theme.ink; renderType: Text.NativeRendering }
 
             ActionButton { objectName: "fullAddRowBtn"; text: "新增"; compact: true; focusPolicy: Qt.NoFocus; enabled: panel.editable; onClicked: panel.cmd("row.add", panel.current.cueId ? {after: panel.current.cueId} : {}) }
             ActionButton {
@@ -127,6 +127,41 @@ Panel {
                 enabled: panel.editable && !!panel.current.cueId && !panel.current.locked
                 tip: "同轴复制所选句为 L0 特效层并自动选中"
                 onClicked: panel.cmd("ass.duplicateLayer", {targetLayer: 0, topLayer: 1, selectNew: true})
+            }
+            ActionButton {
+                id: fullLayerToolsBtn
+                objectName: "fullLayerToolsBtn"
+                text: "图层 / 工具 ▾"; compact: true; quiet: true; focusPolicy: Qt.NoFocus
+                onClicked: fullLayerToolsMenu.showMenu()
+                MotionMenu {
+                    id: fullLayerToolsMenu
+                    objectName: "fullLayerToolsMenu"
+                    y: fullLayerToolsBtn.height + 3
+                    ownerActive: panel.visible && fullLayerToolsBtn.visible
+                    MenuItem {
+                        objectName: "fullSelectL0Btn"
+                        text: "全选 L0 底层"
+                        enabled: (panel.state.visibleCount || 0) > 0
+                        onTriggered: panel.cmd("review.selectByLayer", {layer: 0})
+                    }
+                    MenuItem {
+                        objectName: "fullSelectL1Btn"
+                        text: "全选 L1 顶层"
+                        enabled: (panel.state.visibleCount || 0) > 0
+                        onTriggered: panel.cmd("review.selectByLayer", {layer: 1})
+                    }
+                    MenuSeparator { }
+                    MenuItem {
+                        text: "填充前后时间空档"
+                        enabled: panel.editable && !!panel.current.cueId && !panel.current.locked
+                        onTriggered: panel.cmd("row.fillGap", {id: panel.current.cueId})
+                    }
+                    MenuItem {
+                        text: "恢复 OCR 原时间"
+                        enabled: panel.editable && !!panel.current.cueId && !panel.current.locked
+                        onTriggered: panel.cmd("row.restoreDetected", {id: panel.current.cueId})
+                    }
+                }
             }
             ActionButton {
                 objectName: "fullDeleteBtn"
@@ -148,18 +183,38 @@ Panel {
 
             // Sort mode switcher: Time vs Layer grouping
             Rectangle {
-                radius: 7; color: "#F2EDF9"; border.color: "#E2D8F2"
+                id: sortSegmentBox
+                radius: 7; color: "#EFEAF7"; border.color: "#E1D7F1"
                 implicitHeight: 26; implicitWidth: sortRow.implicitWidth + 4
+                property bool sliderReady: false
+                Component.onCompleted: Qt.callLater(function() { sliderReady = true })
+                readonly property Item activeSortBtn: panel.sortMode === "layer" ? sortLayerBtn : sortTimeBtn
+                Rectangle {
+                    y: 2; height: parent.height - 4; radius: 5
+                    color: "#FFFFFF"; border.width: 1; border.color: "#D6C8F0"
+                    x: sortRow.x + sortSegmentBox.activeSortBtn.x
+                    width: sortSegmentBox.activeSortBtn.width
+                    Behavior on x {
+                        enabled: Theme.motionEnabled && sortSegmentBox.sliderReady
+                        SpringAnimation { spring: 4.6; damping: 0.52; epsilon: 0.25 }
+                    }
+                    Behavior on width {
+                        enabled: Theme.motionEnabled && sortSegmentBox.sliderReady
+                        SpringAnimation { spring: 4.6; damping: 0.52; epsilon: 0.25 }
+                    }
+                }
                 Row {
-                    id: sortRow; anchors.centerIn: parent; spacing: 2
+                    id: sortRow; x: 2; y: 2; spacing: 2
                     ActionButton {
+                        id: sortTimeBtn
                         objectName: "fullSortTimeBtn"; text: "按时间"; compact: true; implicitHeight: 22; focusPolicy: Qt.NoFocus
-                        emphasized: panel.sortMode === "time"; quiet: panel.sortMode !== "time"
+                        emphasized: panel.sortMode === "time"; quiet: true; hostedInSegment: true
                         onClicked: panel.cmd("fullReview.setSort", {mode: "time"})
                     }
                     ActionButton {
+                        id: sortLayerBtn
                         objectName: "fullSortLayerBtn"; text: "按图层"; compact: true; implicitHeight: 22; focusPolicy: Qt.NoFocus
-                        emphasized: panel.sortMode === "layer"; quiet: panel.sortMode !== "layer"
+                        emphasized: panel.sortMode === "layer"; quiet: true; hostedInSegment: true
                         onClicked: panel.cmd("fullReview.setSort", {mode: "layer"})
                     }
                 }
@@ -172,7 +227,7 @@ Panel {
                 objectName: "fullCollapseFxCheck"
                 text: "隐藏特效层"
                 checked: !!(panel.state.view || {}).collapseFxFullWidth
-                onToggled: panel.cmd("view.collapseFxLayers", {value: checked, scope: "fullWidth"})
+                onToggled: panel.cmd("view.collapseFxLayers", {collapsed: checked, scope: "fullWidth"})
             }
             Check {
                 objectName: "fullShowAssCodeCheck"
@@ -276,6 +331,7 @@ Panel {
                     state: panel.state
                     currentCue: panel.current
                     previewStage: previewStage
+                    media: panel.media
                     editable: panel.editable
                     multiCount: panel.multiIds.length
                 }
@@ -321,6 +377,27 @@ Panel {
                     cacheBuffer: 360
                     model: panel.controller ? panel.controller.rows : null
                     ScrollBar.vertical: ScrollBar { }
+                    Column {
+                        objectName: "fullEmptyPrompt"
+                        anchors.centerIn: parent
+                        spacing: 8
+                        visible: (panel.state.visibleCount || 0) === 0
+                        z: 2
+                        Label {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            textFormat: Text.PlainText
+                            font.pixelSize: 12; color: Theme.muted
+                            text: "当前还没有歌词句 · 可直接点击上方任意特效预设体验效果，或新建字幕句"
+                        }
+                        ActionButton {
+                            objectName: "fullEmptyCreateSampleBtn"
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: "＋ 新建示例字幕句"
+                            primary: true; compact: true; focusPolicy: Qt.NoFocus
+                            enabled: panel.editable
+                            onClicked: panel.cmd("ass.createSampleCue", {})
+                        }
+                    }
                     delegate: Rectangle {
                         id: row
                         required property int index

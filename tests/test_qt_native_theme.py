@@ -389,8 +389,9 @@ def test_budget_notice_defaults_to_later_and_only_explicit_more_resumes(applicat
 
 @pytest.mark.parametrize('kind', ['text', 'pairing', 'rescan', 'ocr', 'subtitle',
                                  'qc-evidence', 'qc-rescan', 'warnings', 'saved-reviews'])
-def test_actual_modal_helpers_cancel_without_changes(application, dark_host, kind):
+def test_actual_modal_helpers_cancel_without_changes(application, dark_host, kind, tmp_path):
     bridge = ReadOnlyBridge()
+    bridge.storage_dir = tmp_path
     before = deepcopy(bridge.document.project.to_dict())
     cue = {'id': 'synthetic-cue', 'text': LONG_TEXT, 'expected_text': LONG_TEXT,
            'first_frame': 1, 'last_frame': 10}

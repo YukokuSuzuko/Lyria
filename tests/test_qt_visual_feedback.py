@@ -247,15 +247,16 @@ def test_subtitle_visual_center_snaps_without_rebound(preview_ui,tmp_path):
 def test_extended_workspace_preferences_persist(ui):
     app,bridge,window,timeline=ui
     desired={'previewVisible':True,'reviewVisible':True,'timelineVisible':True,'previewFraction':.1,'topFraction':.9,'previewHeight':320.,'audioHeight':180.,'audioHeightExplicit':True,'audioMode':'spectrum','controlsHeight':-24.,'audioVisible':False,'spectrumPreset':'contrast','spectrumWindow':1024,'spectrumGain':4.5,'spectrumBlack':0.,'spectrumTilt':0.,'spectrumFrequency':10000,'spectrumAxis':'legacy'}
+    expected={**desired,'timelineTextMode':'bilingual'}
     before=bridge.document.snapshot()
     assert bridge.command('view.layout',desired)
-    assert bridge.state['workspaceLayout']==desired and bridge.document.snapshot()==before
-    assert json.loads((bridge.storage_dir/'workspace-layout.json').read_text(encoding='utf-8'))==desired
+    assert bridge.state['workspaceLayout']==expected and bridge.document.snapshot()==before
+    assert json.loads((bridge.storage_dir/'workspace-layout.json').read_text(encoding='utf-8'))==expected
     from desktop_qt.controller import Bridge
     other=None
     try:
         other=Bridge(storage_dir=bridge.storage_dir)
-        assert other.state['workspaceLayout']==desired
+        assert other.state['workspaceLayout']==expected
     finally:
         if other is not None:other.shutdown();other.wait_for_shutdown(app)
 
@@ -266,7 +267,8 @@ def test_legacy_workspace_preferences_add_audio_defaults_without_editing_project
     legacy={'previewFraction':.1,'topFraction':.9,'previewHeight':320.,'audioHeight':180.,'audioMode':'spectrum','controlsHeight':60.}
     path=storage/'workspace-layout.json';path.write_text(json.dumps(legacy),encoding='utf-8')
     expected={**legacy,'controlsHeight':0.,'previewVisible':True,'reviewVisible':True,'timelineVisible':True,'audioVisible':True,'spectrumPreset':'detail','spectrumWindow':384,'spectrumGain':7.2}
-    expected.update(spectrumBlack=0.,spectrumTilt=3.,spectrumFrequency=10000,spectrumAxis='balanced',audioHeightExplicit=True)
+    expected.update(spectrumBlack=0.,spectrumTilt=3.,spectrumFrequency=10000,spectrumAxis='balanced',audioHeightExplicit=True,
+                    timelineTextMode='bilingual')
     bridge=None
     try:
         bridge=Bridge(storage_dir=storage)

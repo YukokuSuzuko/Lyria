@@ -675,6 +675,6 @@ def waveform_rgb(source, seconds, height, cancel=lambda: False):
     rows = np.arange(height)[:, None]
     rgb = np.full((height, len(times), 3), (22, 18, 36), dtype=np.uint8)
     covered = (edges[1:] > 0) & (edges[:-1] < min(n / RATE, getattr(source, "duration", n / RATE)))
-    rgb[height // 2, covered, :] = (68, 56, 102)
+    rgb[height // 2, :, :] = (68, 56, 102)
     rgb[(rows >= top) & (rows <= bottom) & covered] = (201, 166, 250)
     return rgb

@@ -42,6 +42,14 @@ Panel {
             Badge { text: page.readyCount + " / " + page.count + " 句可正式导出"; foreground: page.readyCount === page.count && page.count > 0 ? Theme.green : Theme.amber; fill: page.readyCount === page.count && page.count > 0 ? Theme.greenBg : Theme.amberBg }
             Badge { text: page.project.dirty ? "有修改未保存" : page.project.path ? "工程已保存" : "工程尚未保存"; foreground: page.project.dirty ? Theme.amber : Theme.green; fill: page.project.dirty ? Theme.amberBg : Theme.greenBg }
             Badge { text: page.count === 0 ? "暂无字幕" : page.project.unexported ? "最新修改未导出" : "已导出最新字幕" }
+            ActionButton {
+                objectName: "exportRevealFolderBtn"
+                visible: !!((page.state.export || {}).lastExportedPath)
+                text: "打开上次导出所在文件夹"
+                compact: true
+                emphasized: true
+                onClicked: page.cmd("export.revealLast")
+            }
         }
         Rectangle {
             Layout.fillWidth: true; Layout.preferredHeight: 94; radius: 10; color: Theme.slab
@@ -71,6 +79,60 @@ Panel {
                             compact: true
                             checked: page.contentMode === modelData.key
                             onClicked: page.cmd("view.subtitleContentMode", {mode: modelData.key})
+                        }
+                    }
+                }
+                Flow {
+                    Layout.fillWidth: true; spacing: 8
+                    Label {
+                        textFormat: Text.PlainText
+                        text: "卡拉 OK 逐字字幕："
+                        color: Theme.label
+                        font.pixelSize: 12
+                        height: 28
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    Repeater {
+                        model: [
+                            {id: "off", label: "关闭"},
+                            {id: "inline_kf", label: "单行 \\kf"},
+                            {id: "furigana_dual", label: "双层假名注音"},
+                            {id: "aegisub_templater", label: "Aegisub 模板"}
+                        ]
+                        ActionButton {
+                            required property var modelData
+                            objectName: "exportKaraokeMode_" + modelData.id
+                            text: modelData.label
+                            compact: true
+                            checked: ((page.state.settings || {}).karaokeExportMode || "off") === modelData.id
+                            onClicked: page.cmd("karaoke.setExportMode", {mode: modelData.id})
+                        }
+                    }
+                }
+                Flow {
+                    visible: ((page.state.settings || {}).karaokeExportMode || "off") !== "off"
+                    Layout.fillWidth: true; spacing: 8
+                    Label {
+                        textFormat: Text.PlainText
+                        text: "扫字标签："
+                        color: Theme.label
+                        font.pixelSize: 12
+                        height: 28
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    Repeater {
+                        model: [
+                            {id: "kf", label: "\\kf 扫字"},
+                            {id: "k", label: "\\k 硬切"},
+                            {id: "ko", label: "\\ko 描边"}
+                        ]
+                        ActionButton {
+                            required property var modelData
+                            objectName: "exportKaraokeTag_" + modelData.id
+                            text: modelData.label
+                            compact: true
+                            checked: ((page.state.settings || {}).karaokeTag || "kf") === modelData.id
+                            onClicked: page.cmd("karaoke.setExportMode", {tag: modelData.id})
                         }
                     }
                 }

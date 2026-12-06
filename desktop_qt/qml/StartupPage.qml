@@ -57,13 +57,39 @@ Item {
                             Layout.fillWidth: true; Layout.preferredWidth: 360
                             implicitHeight: 376
                             Rectangle {
+                                id: entryCardRect
+                                readonly property bool cardActiveHover: cardHover.hovered || entryButton.hovered
                                 anchors.fill: parent; radius: 16
-                                color: entryButton.hovered ? "#FDFCFF" : Theme.paper
-                                border.color: entryButton.hovered || entryButton.activeFocus ? Theme.emphasisBorder : Theme.line
+                                color: cardActiveHover ? "#FDFCFF" : Theme.paper
+                                border.width: cardActiveHover ? 1.5 : 1
+                                border.color: cardActiveHover || entryButton.activeFocus ? Theme.emphasisBorder : Theme.line
+                                HoverHandler { id: cardHover }
+                                transform: Translate {
+                                    y: Theme.motionEnabled && entryCardRect.cardActiveHover ? -3 : 0
+                                    Behavior on y {
+                                        enabled: Theme.motionEnabled
+                                        NumberAnimation { duration: 185; easing.type: Easing.OutCubic }
+                                    }
+                                }
+                                Behavior on border.color {
+                                    enabled: Theme.motionEnabled
+                                    ColorAnimation { duration: 150; easing.type: Easing.OutCubic }
+                                }
                                 ColumnLayout {
                                     anchors.fill: parent; anchors.margins: 18; spacing: 10
                                     RowLayout {
-                                        Rectangle { width: 38; height: 38; radius: 10; color: Theme.lilacSoft
+                                        Rectangle {
+                                            width: 38; height: 38; radius: 10
+                                            color: entryCardRect.cardActiveHover ? "#E8DEFA" : Theme.lilacSoft
+                                            scale: Theme.motionEnabled && entryCardRect.cardActiveHover ? 1.06 : 1.0
+                                            Behavior on scale {
+                                                enabled: Theme.motionEnabled
+                                                NumberAnimation { duration: 185; easing.type: Easing.OutBack }
+                                            }
+                                            Behavior on color {
+                                                enabled: Theme.motionEnabled
+                                                ColorAnimation { duration: 150; easing.type: Easing.OutCubic }
+                                            }
                                             Image { anchors.centerIn: parent; width: 22; height: 22; source: "../assets/icons/" + modelData.glyph + ".svg"; sourceSize.width: 24; sourceSize.height: 24 }
                                         }
                                         Item { Layout.fillWidth: true }

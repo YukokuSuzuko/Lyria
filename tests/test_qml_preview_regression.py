@@ -176,8 +176,29 @@ def test_ctrl_multiselect_and_context_adjacent_merge(tmp_path):
         context=find(window.contentItem(),'lyricContext_1')
         point=context.mapToScene(QPointF(15,15)).toPoint()
         QTest.mouseClick(window,Qt.MouseButton.RightButton,Qt.KeyboardModifier.NoModifier,point)
-        wait(app,lambda:find(window.contentItem(),'lyricMergeAction_1') is not None and find(window.contentItem(),'lyricMergeAction_1').isVisible())
-        merge=find(window.contentItem(),'lyricMergeAction_1');assert merge.isEnabled();click(merge)
+        def clickable_merge():
+            root = window.contentItem()
+            action = find(root, 'lyricMergeAction_1')
+            if not action or not action.isVisible() or not action.isEnabled():
+                return None
+            popup = action.parentItem()
+            while popup and not popup.metaObject().className().startswith('QQuickPopupItem'):
+                popup = popup.parentItem()
+            if not popup:
+                return None
+            scene = QPointF(action.mapToScene(QPointF(action.width()/2, action.height()/2)).toPoint())
+            # The menu item may already be visible while positioning its popup.
+            # Wait until the real click pixel hits that popup in the scene graph.
+            hit = root
+            while hit:
+                if hit == popup:
+                    return action
+                local = hit.mapFromScene(scene)
+                hit = hit.childAt(local.x(), local.y())
+            return None
+
+        wait(app, clickable_merge)
+        click(clickable_merge())
         wait(app,lambda:len(bridge.document.project.mappings)==2)
         assert bridge.state['multiSelectedIds']==[]
     finally:

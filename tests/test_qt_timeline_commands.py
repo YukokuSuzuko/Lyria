@@ -260,13 +260,22 @@ def set_frame_ranges(bridge,ranges):
     bridge._changed()
 
 
+def cue_id_at_frame(bridge, frame):
+    """The frame lookup indexes the timeline's chronological projection."""
+    index = bridge.timelineIndexAtFrame(frame)
+    assert 0 <= index < len(bridge.timeline_model.items)
+    return bridge.timeline_model.items[index]['id']
+
+
 @pytest.mark.parametrize('frame,expected',[
     (-5,1),(0,1),(9,1),(10,1),(20,1),(22,1),(25,1),(26,3),(29,3),(30,3),
     (40,3),(45,3),(46,0),(50,0),(60,0),(61,0),(1000,0),
 ])
 def test_timeline_frame_lookup_exact_gap_outside_and_arbitrary_order(bridge,frame,expected):
     set_frame_ranges(bridge,[(50,60),(10,20),None,(30,40)])
-    assert bridge.timelineIndexAtFrame(frame)==expected
+    assert [row.id for row in bridge.document.main_timeline] == ['0','1','2','3']
+    assert [r['id'] for r in bridge.timeline_model.items] == ['1','2','3','0']
+    assert cue_id_at_frame(bridge, frame) == str(expected)
 
 
 @pytest.mark.parametrize('frame,expected',[(10,0),(30,0),(40,0),(75,3),(80,3),(81,3),(99,3)])
@@ -288,6 +297,36 @@ def test_timeline_frame_lookup_untimed_empty_and_invalid_queries(bridge):
         assert bridge.timelineIndexAtFrame(frame)==-1
 
 
+def test_frame_lookup_indexes_timeline_even_with_hidden_and_collapsed_review_rows(bridge):
+    set_frame_ranges(bridge, [(50,60),(10,20),None,(10,20)])
+    project = bridge.document.project
+    project.settings['cue_ass_effects'] = {'3': {'layer': 1, 'effect': 'lyria-layer:test'}}
+    project.mappings[1].confirmed = project.mappings[3].confirmed = True
+    bridge._changed()
+    assert bridge.state['view']['collapseFxActive']
+    assert [r['id'] for r in bridge.timeline_model.items] == ['1','2','0']
+    assert bridge.command('view.filter', {'unconfirmedOnly': True})
+    assert [r['id'] for r in bridge.model.items] == ['2','0']
+    assert cue_id_at_frame(bridge, 10) == '1'
+    assert cue_id_at_frame(bridge, 35) == '1'  # Equal-distance gap selects previous clip.
+    assert cue_id_at_frame(bridge, 36) == '0'
+    assert cue_id_at_frame(bridge, 999) == '0'
+    assert bridge.command('view.collapseFxLayers', {'collapsed': False})
+    assert [r['id'] for r in bridge.timeline_model.items] == ['1','2','3','0']
+    assert cue_id_at_frame(bridge, 15) == '1'  # Equal spans: first timeline row.
+
+
+def test_frame_cache_accounts_for_untimed_row_insertion(bridge):
+    set_frame_ranges(bridge, [(50,60),(10,20),(30,40)])
+    assert bridge.timelineIndexAtFrame(35) == 1 and cue_id_at_frame(bridge, 35) == '2'
+    idle = bridge._timeline_spans
+    bridge.document.project.mappings.insert(2, Mapping('untimed', ['t']))
+    bridge._changed()
+    assert [r['id'] for r in bridge.timeline_model.items] == ['1','untimed','2','0']
+    assert bridge._timeline_spans is not idle
+    assert bridge.timelineIndexAtFrame(35) == 2 and cue_id_at_frame(bridge, 35) == '2'
+
+
 def test_timeline_frame_lookup_cache_survives_filter_and_queries_and_updates_on_edit(bridge,monkeypatch):
     set_frame_ranges(bridge,[(50,60),(10,20),None,(30,40)])
     original=bridge._rebuild_timeline_index;rebuilt=[]
@@ -296,14 +335,15 @@ def test_timeline_frame_lookup_cache_survives_filter_and_queries_and_updates_on_
     monkeypatch.setattr(bridge,'_rebuild_timeline_index',record)
     monkeypatch.setattr(bridge.timelineRows,'get',lambda index:pytest.fail('lookup copied model row'))
     before=bridge.document.snapshot();selection=bridge.selected;cache=bridge._timeline_spans
-    for _ in range(100):assert bridge.timelineIndexAtFrame(26)==3
+    for _ in range(100):assert cue_id_at_frame(bridge, 26)=='3'
+    assert bridge._timeline_spans is cache and rebuilt==[]
     assert bridge.command('view.filter',{'unconfirmedOnly':True})
     assert bridge._timeline_spans is cache and rebuilt==[]
     assert bridge.selected==selection and bridge.document.snapshot()==before
     assert bridge.command('timeline.move',{'id':'3','delta':10})
-    assert rebuilt==[True] and bridge.timelineIndexAtFrame(29)==1
+    assert rebuilt==[True] and cue_id_at_frame(bridge, 29)=='1'
     assert bridge.command('history.undo',{})
-    assert len(rebuilt)==2 and bridge.timelineIndexAtFrame(29)==3
+    assert len(rebuilt)==2 and cue_id_at_frame(bridge, 29)=='3'
 
 
 def test_timeline_frame_lookup_matches_interval_distance_for_random_overlaps(bridge):
@@ -314,11 +354,12 @@ def test_timeline_frame_lookup_matches_interval_distance_for_random_overlaps(bri
         first=randomizer.randint(1,100);ranges.append((first,randomizer.randint(first,100)))
     ranges.extend([None]*20);randomizer.shuffle(ranges)
     set_frame_ranges(bridge,ranges)
+    intervals = {str(n): span for n, span in enumerate(ranges) if span is not None}
     for frame in range(-10,111):
-        chosen=bridge.timelineIndexAtFrame(frame)
-        assert chosen>=0 and ranges[chosen] is not None
+        chosen = cue_id_at_frame(bridge, frame)
+        assert chosen in intervals
         distance=lambda span:max(span[0]-frame,frame-span[1],0)
-        assert distance(ranges[chosen])==min(distance(span) for span in ranges if span is not None)
+        assert distance(intervals[chosen])==min(distance(span) for span in intervals.values())
 
 
 @pytest.mark.parametrize('command',['timeline.select','row.select'])
