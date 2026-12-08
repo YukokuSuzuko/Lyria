@@ -25,6 +25,8 @@ Panel {
     readonly property var fullState: state.fullReview || ({})
     readonly property string sortMode: fullState.sortMode || "time"
     readonly property bool hasSourceColumn: fullState.hasSourceColumn !== false
+    readonly property bool videoDetached: !!((state.view || {}).videoDetached)
+    readonly property bool karaokeActive: dockOpen && fxStudio.activeCategory === "karaoke"
     readonly property var multiIds: state.multiSelectedIds || []
     property string multiSig: ""
     property var multiMap: ({})
@@ -263,6 +265,14 @@ Panel {
                 }
             }
             Rectangle { width: 1; height: 14; color: Theme.line }
+            ActionButton {
+                objectName: "fullDockVideoBackBtn"
+                visible: panel.videoDetached
+                text: "归位视频窗"
+                compact: true; emphasized: true; focusPolicy: Qt.NoFocus
+                tip: "关闭独立悬浮视频窗并将画面嵌回全宽工作台左侧（Ctrl+Shift+W）"
+                onClicked: panel.cmd("view.setVideoDetached", {detached: false})
+            }
             ActionButton { objectName: "fullReviewTimeFormat"; text: panel.timecodes ? "分秒" : "帧数"; compact: true; focusPolicy: Qt.NoFocus; onClicked: panel.timeFormatRequested() }
             ActionButton { objectName: "fullToggleDockBtn"; text: panel.dockOpen ? "收起工作台" : "展开工作台"; compact: true; quiet: true; focusPolicy: Qt.NoFocus; onClicked: panel.dockOpen = !panel.dockOpen }
         }
@@ -312,6 +322,7 @@ Panel {
 
                 AssPreviewStage {
                     id: previewStage
+                    visible: !panel.videoDetached
                     SplitView.minimumWidth: 320
                     SplitView.preferredWidth: Math.max(360, Math.round(panel.width * 0.44))
                     SplitView.maximumWidth: Math.max(520, Math.round(panel.width * 0.72))

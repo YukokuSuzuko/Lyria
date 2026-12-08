@@ -49,6 +49,10 @@ class Request:
     frame: int
     requested_at: float
     scrubbing: bool = False
+    max_height: int = 0
+
+
+PLAYBACK_RATES = (0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
 
 
 class _DecodeWorker:
@@ -182,13 +186,23 @@ class _DecodeWorker:
         native_cache, native_bytes = OrderedDict(), 0
         rgb_peak_bytes=native_peak_bytes=0
         rgb_limit=96*1024*1024;native_limit=32*1024*1024
-        def as_image(frame):
-            pixels=frame.to_ndarray(format='rgb24')
+        def as_image(frame, max_h=0):
+            target_f = frame
+            if max_h > 0 and frame.height > max_h:
+                th = max(2, int(max_h) & ~1)
+                tw = max(2, int(round(frame.width * (th / max(1, frame.height)))) & ~1)
+                try:
+                    target_f = frame.reformat(width=tw, height=th, format='rgb24', interpolation='FAST_BILINEAR')
+                    pixels = target_f.to_ndarray()
+                    return QImage(pixels.data, pixels.shape[1], pixels.shape[0], pixels.strides[0], QImage.Format.Format_RGB888).copy()
+                except Exception:
+                    target_f = frame
+            pixels=target_f.to_ndarray(format='rgb24')
             return QImage(pixels.data,pixels.shape[1],pixels.shape[0],pixels.strides[0],QImage.Format.Format_RGB888).copy()
-        def remember_image(frame_number,picture):
+        def remember_image(cache_key,picture):
             nonlocal cache_bytes,rgb_peak_bytes
-            if frame_number in cache:cache_bytes-=cache.pop(frame_number).sizeInBytes()
-            cache[frame_number]=picture;cache_bytes+=picture.sizeInBytes()
+            if cache_key in cache:cache_bytes-=cache.pop(cache_key).sizeInBytes()
+            cache[cache_key]=picture;cache_bytes+=picture.sizeInBytes()
             while cache and (len(cache)>12 or cache_bytes>rgb_limit):
                 _,old=cache.popitem(last=False);cache_bytes-=old.sizeInBytes()
             rgb_peak_bytes=max(rgb_peak_bytes,cache_bytes)
@@ -240,19 +254,22 @@ class _DecodeWorker:
                     continue
                 try:
                     wanted=request.frame;delivered=False
+                    max_h=max(0, int(getattr(request, 'max_height', 0) or 0))
+                    cache_key=(wanted, max_h)
+                    full_key=(wanted, 0)
                     backwards=previous_wanted is not None and wanted<previous_wanted
                     previous_wanted=wanted
-                    if wanted in cache:
-                        picture = cache[wanted]
-                        cache.move_to_end(wanted)
+                    if full_key in cache:
+                        picture = cache[full_key]
+                        cache.move_to_end(full_key)
+                    elif cache_key in cache:
+                        picture = cache[cache_key]
+                        cache.move_to_end(cache_key)
                     elif wanted in native_cache:
                         decoded,size=native_cache.pop(wanted);native_bytes-=size
-                        picture=as_image(decoded);remember_image(wanted,picture)
+                        picture=as_image(decoded, max_h);remember_image(cache_key,picture)
                     else:
                         target = index.stamp(wanted)
-                        # Continue the existing decoder for nearby monotonic playback.
-                        # Only backwards/unbounded jumps seek to a keyframe; otherwise
-                        # each compressed frame is decoded at most once in this run.
                         if iterator is None or cursor is None or wanted<=cursor or wanted-cursor>120:
                             container.seek(int((target + metadata['origin']) / stream.time_base),
                                            stream=stream, backward=True, any_frame=False)
@@ -262,15 +279,12 @@ class _DecodeWorker:
                             if self.stale(current_epoch):
                                 iterator=None;cursor=None
                                 break
-                            # A newer *paused* or scrubbing seek cancels stale GOP decode immediately.
                             with self.condition:
                                 newer = self.request
                             if newer and (
                                 newer.transport != request.transport
                                 or ((request.scrubbing or newer.scrubbing) and newer.sequence != request.sequence)
                             ):
-                                # for/next already consumed this frame. Reusing the
-                                # prior cursor would skip a new target equal to it.
                                 iterator=None;cursor=None
                                 break
                             if decoded.pts is None:
@@ -283,19 +297,18 @@ class _DecodeWorker:
                                 continue
                             if abs(stamp-target)>1e-6:
                                 raise ValueError('视频帧定位存在偏差，请重试或重新封装视频')
-                            picture=as_image(decoded)
+                            picture=as_image(decoded, max_h)
                             break
                         if picture is None:
                             continue
-                        remember_image(wanted,picture)
+                        remember_image(cache_key,picture)
                         self.emit(self.signals._decoded,request,picture,index.stamp(wanted),metrics())
                         delivered=True
-                        # Cache a small number of next frames from the same decode session.
-                        for future in (() if backwards else range(wanted+1,min(wanted+5,len(index.stamps)+1))):
+                        lookahead = 2 if max_h > 0 else 4
+                        for future in (() if (backwards or request.scrubbing) else range(wanted+1,min(wanted+1+lookahead,len(index.stamps)+1))):
                             if self.stale(current_epoch):
                                 break
                             with self.condition:
-                                # Any pending target takes priority over speculative work.
                                 if self.request is not None:
                                     break
                             decoded = next(iterator, None)
@@ -305,7 +318,7 @@ class _DecodeWorker:
                             cursor=index.current(stamp);decoded_count+=1
                             if abs(stamp-index.stamp(future)) > 1e-6:
                                 break
-                            remember_image(future,as_image(decoded))
+                            remember_image((future, max_h),as_image(decoded, max_h))
                     if not delivered and not self.stale(current_epoch):
                         self.emit(self.signals._decoded,request,picture,index.stamp(wanted),
                                   metrics())
@@ -338,11 +351,14 @@ class MediaController(QObject):
         self._requested_generation = None
         self._sinks = []
         self._last_image = None
+        self._playback_rate = 1.0
+        self._preview_quality = "auto"
         self._state = dict(ready=False, loaded=False, displayedFrame=0, requestedFrame=0,
                            totalFrames=0, positionSeconds=0.0, durationSeconds=0.0,
                            playing=False, status="未导入视频", width=0, height=0,
                            fpsLabel="—", audioStatus="未载入", clock="none",
-                           seekLatencyMs=0.0, presentedFrames=0,decoderSeeks=0,decodedFrames=0,cacheBytes=0,nativeCacheBytes=0,nativeCacheFrames=0,rgbCachePeakBytes=0,nativeCachePeakBytes=0,muted=False,scrubbing=False)
+                           seekLatencyMs=0.0, presentedFrames=0,decoderSeeks=0,decodedFrames=0,cacheBytes=0,nativeCacheBytes=0,nativeCacheFrames=0,rgbCachePeakBytes=0,nativeCachePeakBytes=0,muted=False,scrubbing=False,
+                           playbackRate=1.0, previewQuality="auto")
         from .playback_clock import AudioPositionClock
         self._audio_clock=AudioPositionClock(max_prediction=.12)
         self.cursor_frame=0.
@@ -443,6 +459,8 @@ class MediaController(QObject):
         self._state.update(ready=False,loaded=False,displayedFrame=0,requestedFrame=0,
                            totalFrames=0,positionSeconds=0.,durationSeconds=0.,status='正在建立视频帧索引…')
         self.player.setSource(QUrl.fromLocalFile(path))
+        if abs(self.player.playbackRate() - self._playback_rate) > 1e-4:
+            self.player.setPlaybackRate(self._playback_rate)
         self.worker.open(path,self.epoch); self.changed.emit()
 
     def open_virtual(self, duration=300.):
@@ -500,6 +518,89 @@ class MediaController(QObject):
             return  # Pointer motion within one frame must not flood Qt/decoder work.
         self._request(frame);self.changed.emit()
 
+    def _effective_max_height(self) -> int:
+        tier = self._preview_quality
+        scrubbing = bool(self._state.get('scrubbing', False))
+        playing = bool(self._state.get('playing', False))
+        if tier == '540p':
+            return 540 if (playing or scrubbing) else 0
+        if tier == '720p':
+            return 720 if (playing or scrubbing) else 0
+        if tier == 'auto':
+            if scrubbing:
+                return 540
+            if playing:
+                return 1080
+        return 0
+
+    def set_preview_quality(self, tier: str):
+        val = str(tier or 'auto').strip().lower()
+        if val not in ('auto', 'hd', '720p', '540p'):
+            raise ValueError('预览画质档位仅支持 auto / hd / 720p / 540p。')
+        if val == self._preview_quality:
+            return
+        self._preview_quality = val
+        self._state['previewQuality'] = val
+        self.changed.emit()
+
+    def set_playback_rate(self, rate: float):
+        if isinstance(rate, bool) or type(rate) not in (int, float) or not math.isfinite(float(rate)):
+            raise ValueError('播放倍速必须是有效数字。')
+        r = round(float(rate), 2)
+        if not 0.25 <= r <= 2.0:
+            raise ValueError('播放倍速支持范围为 0.25x 至 2.0x。')
+        if abs(r - self._playback_rate) < 1e-4:
+            return
+        if self._state['playing'] and self.index is not None:
+            now = time.perf_counter()
+            if self.metadata.get('has_audio') and not self._state['muted']:
+                running = (self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+                           and self.player.mediaStatus() != QMediaPlayer.MediaStatus.StalledMedia)
+                try:
+                    cur_stamp = self._audio_clock.sample(self.player.position() / 1000, now, running, rate=self._playback_rate)
+                except AudioSeekTimeout:
+                    cur_stamp = self._state['positionSeconds']
+            else:
+                cur_stamp = self._clock_stamp + (now - self._clock_time) * self._playback_rate
+            self._clock_stamp = max(0.0, min(self.index.duration, cur_stamp))
+            self._clock_time = now
+            self._audio_clock.observed_at = now
+        self._playback_rate = r
+        self._state['playbackRate'] = r
+        self.player.setPlaybackRate(r)
+        self.changed.emit()
+
+    def step_playback_rate(self, direction: int):
+        cur = self._playback_rate
+        idx = min(range(len(PLAYBACK_RATES)), key=lambda i: abs(PLAYBACK_RATES[i] - cur))
+        nxt = max(0, min(len(PLAYBACK_RATES) - 1, idx + (1 if direction > 0 else -1)))
+        self.set_playback_rate(PLAYBACK_RATES[nxt])
+
+    def live_position_seconds(self) -> float:
+        """Return live audio-master clock during playback, or displayed frame stamp when paused."""
+        if self.index is None:
+            return 0.0
+        if self._state.get('playing'):
+            if self.metadata.get('has_audio') and not self._state.get('muted'):
+                running = (
+                    self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+                    and self.player.mediaStatus() != QMediaPlayer.MediaStatus.StalledMedia
+                )
+                try:
+                    stamp = self._audio_clock.sample(
+                        self.player.position() / 1000.0,
+                        time.perf_counter(),
+                        running,
+                        rate=self._playback_rate,
+                    )
+                    return max(0.0, min(float(self.index.duration), float(stamp)))
+                except AudioSeekTimeout:
+                    pass
+            else:
+                stamp = self._clock_stamp + (time.perf_counter() - self._clock_time) * self._playback_rate
+                return max(0.0, min(float(self.index.duration), float(stamp)))
+        return float(self._state.get('positionSeconds') or 0.0)
+
     def _request(self,frame):
         self._requested_generation=(self.epoch,self.transport)
         self.sequence+=1
@@ -509,11 +610,15 @@ class MediaController(QObject):
             self._state.update(displayedFrame=frame,positionSeconds=stamp,status='已定位')
             self.presented.emit(frame,stamp)
         else:
-            self.worker.seek(Request(self.epoch,self.transport,self.sequence,frame,time.monotonic(),scrubbing=bool(self._state.get('scrubbing',False))))
+            self.worker.seek(Request(
+                self.epoch, self.transport, self.sequence, frame, time.monotonic(),
+                scrubbing=bool(self._state.get('scrubbing',False)),
+                max_height=self._effective_max_height(),
+            ))
 
     def step(self,delta):
-        if type(delta) is not int or delta not in (-5,-1,1,5):
-            raise ValueError("仅支持 ±1 或 ±5 帧。")
+        if isinstance(delta, bool) or type(delta) is not int or delta == 0 or abs(delta) > 120:
+            raise ValueError("单次跳帧步长需为 ±1 至 ±120 帧之间的非零整数。")
         if self.index is None:raise ValueError("请先载入视频。")
         current=self._state['requestedFrame'] or self._state['displayedFrame'] or 1
         self.seek(max(1,min(len(self.index.stamps),current+delta)))
@@ -536,6 +641,8 @@ class MediaController(QObject):
         self.cursor_frame=float(current)
         self.cursorChanged.emit()
         if self.metadata.get('has_audio') and not self._state['muted']:
+            if abs(self.player.playbackRate() - self._playback_rate) > 1e-4:
+                self.player.setPlaybackRate(self._playback_rate)
             target_ms=round(self._clock_stamp*1000)
             issued=self._audio_seek==(self.epoch,self.transport,target_ms)
             if not issued and abs(self.player.position()-target_ms)>25:
@@ -563,9 +670,10 @@ class MediaController(QObject):
             self._state['scrubbing']=False;self.transport+=1;self._audio_clock.reset()
         if was_playing:
             self.transport+=1
-            # Preserve the actual displayed frame; an outstanding playback request
-            # cannot move the paused playhead after release.
+            # Preserve the actual displayed frame; request a crisp native-res frame if paused from scaled tier.
             self._state['requestedFrame']=self._state['displayedFrame']
+            if self._preview_quality != 'hd' and self.metadata.get('has_video', True) and self._state['displayedFrame'] > 0:
+                self._request(self._state['displayedFrame'])
             self.changed.emit()
         elif was_pending:self._state['status']='已暂停';self.changed.emit()
 
@@ -605,13 +713,13 @@ class MediaController(QObject):
         if self.metadata.get('has_audio') and not self._state['muted']:
             running=self.player.playbackState()==QMediaPlayer.PlaybackState.PlayingState and self.player.mediaStatus()!=QMediaPlayer.MediaStatus.StalledMedia
             try:
-                stamp=self._audio_clock.sample(self.player.position()/1000,time.perf_counter(),running)
+                stamp=self._audio_clock.sample(self.player.position()/1000,time.perf_counter(),running,rate=self._playback_rate)
             except AudioSeekTimeout:
                 self._state['audioStatus']='音频缓冲超时'
                 self._error(self.epoch,'音频定位超时，已自动暂停；请重新播放或切换为静音预览。')
                 return
         else:
-            stamp=self._clock_stamp+time.perf_counter()-self._clock_time
+            stamp=self._clock_stamp+(time.perf_counter()-self._clock_time)*self._playback_rate
         frame=self.index.current(stamp)
         end=self._range_end or len(self.index.stamps)
         if frame>end or stamp>=self.index.duration:

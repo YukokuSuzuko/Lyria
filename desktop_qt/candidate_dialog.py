@@ -309,9 +309,41 @@ class CandidateDialog(QDialog, AudioPreview):
                         return
                     if not self._current_session() or self.request is not request or self._selection()!=state:
                         raise ValueError('确认期间工程或勾选行已改变，请重新核对。')
+                k_policy = 'clip'
+                lost_entries = [
+                    e for e in plan['entries']
+                    if int(e.get('karaoke_lost_syllables') or 0) > 0
+                    or int(e.get('karaoke_lost_morae') or 0) > 0
+                    or bool(e.get('karaoke_ruby_changed'))
+                ]
+                if lost_entries:
+                    total_lost = sum(int(e.get('karaoke_lost_syllables') or 0) for e in lost_entries)
+                    total_morae = sum(int(e.get('karaoke_lost_morae') or 0) for e in lost_entries)
+                    detail_parts = []
+                    if total_lost > 0:
+                        detail_parts.append(f'{total_lost} 个音节')
+                    if total_morae > 0:
+                        detail_parts.append(f'{total_morae} 个假名拍')
+                    if not detail_parts:
+                        detail_parts.append('部分假名读音')
+                    detail_txt = '及'.join(detail_parts)
+                    box = QMessageBox(QMessageBox.Icon.Question, '已有逐字卡拉 OK 时间轴处理确认',
+                        f'所选句中有 {len(lost_entries)} 句已包含逐字卡拉 OK 音节（直接按新起止时间裁切将失去 {detail_txt}）。\n请选择音节时间处理方式（支持 Ctrl+Z 撤销）：',
+                        parent=self)
+                    btn_stretch = box.addButton('平移缩放至新时间区间（保留全部音节）', QMessageBox.ButtonRole.AcceptRole)
+                    btn_clip = box.addButton('按新区间直接裁切', QMessageBox.ButtonRole.DestructiveRole)
+                    btn_cancel = box.addButton('取消', QMessageBox.ButtonRole.RejectRole)
+                    box.setDefaultButton(btn_stretch)
+                    box.exec()
+                    if box.clickedButton() is btn_cancel:
+                        self.changed()
+                        return
+                    if not self._current_session() or self.request is not request or self._selection() != state:
+                        raise ValueError('确认期间工程或勾选行已改变，请重新核对。')
+                    k_policy = 'stretch' if box.clickedButton() is btn_stretch else 'clip'
                 if self.bridge._editor_active or self.bridge._editor_composing:
                     raise ValueError('请先完成当前编辑，再应用所选句。')
-                changed = self.bridge.candidate_apply(plan)
+                changed = self.bridge.candidate_apply(plan, karaoke_policy=k_policy)
                 self.bridge._message(f'已应用 {len(changed)} 句，可按 Ctrl+Z 撤销。')
                 self.accept()
             except (ValueError,RuntimeError) as exc:

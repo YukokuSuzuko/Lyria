@@ -9,7 +9,7 @@ ROOT=Path(__file__).resolve().parents[1]
 
 class VersionIdentityTests(unittest.TestCase):
     def test_main_version_matches_v032_test(self):
-        self.assertEqual(__version__, 'v0.7.1')
+        self.assertEqual(__version__, 'v0.7.2')
         self.assertEqual(__edition__, '测试版')
         self.assertEqual(__display_version__, __version__ + (' ' + __edition__ if __edition__ else ''))
 

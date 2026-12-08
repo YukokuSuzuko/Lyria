@@ -50,7 +50,27 @@ def _string(value):
 
 
 def _kana_string(value):
-    return _string(value) and all("ぁ" <= c <= "ゖ" or c == "ー" for c in hiragana(value))
+    return _string(value) and all("ぁ" <= c <= "ゖ" or c in "ーゝゞ" for c in hiragana(value))
+
+
+def _ruby_string(value):
+    """Allow kana, romaji, pinyin (with tone marks), and jyutping; forbid tags, newlines, and Hanzi."""
+    if not _string(value):
+        return False
+    if not value:
+        return True
+    if any(c in "{}\\\r\n\t" for c in value) or _has_han(value):
+        return False
+    for c in value:
+        if "ぁ" <= c <= "ゖ" or "ァ" <= c <= "ヺ" or c in "ーゝゞ・ '-’":
+            continue
+        if c.isascii() and (c.isalnum() or c in "'-"):
+            continue
+        cat = unicodedata.category(c)
+        if cat[0] in ("L", "M") and ("LATIN" in unicodedata.name(c, "") or cat.startswith("M")):
+            continue
+        return False
+    return bool(value.strip())
 
 
 def validate_karaoke_units(units):
@@ -62,7 +82,7 @@ def validate_karaoke_units(units):
     for i, u in enumerate(units):
         if not isinstance(u, dict) or set(u) != _FIELDS or type(u["index"]) is not int or u["index"] != i:
             raise ValueError("Invalid karaoke fields or index")
-        if (not _string(u["text"]) or not _kana_string(u["ruby"])
+        if (not _string(u["text"]) or not _ruby_string(u["ruby"])
                 or u["kind"] not in ("lyric", "rest") or not isinstance(u["origin"], str)
                 or u["origin"] not in _ORIGINS):
             raise ValueError("Invalid karaoke content or origin")
@@ -116,14 +136,14 @@ def _has_han(text):
 def _kana_parts(text):
     if not text:
         return []
-    h = hiragana(text)
-    if not all("ぁ" <= c <= "ゖ" or c == "ー" for c in h):
+    h = hiragana(text).replace("ヽ", "ゝ").replace("ヾ", "ゞ")
+    if not all("ぁ" <= c <= "ゖ" or c in "ーゝゞ" for c in h):
         raise ValueError("Karaoke ruby must be kana")
     # A leading length mark can be a syllable carried across a word boundary.
     small = "ゃゅょぁぃぅぇぉゎ"
     result = []
     for c in h:
-        if result and c in small and result[-1][-1] not in "っんー" + small:
+        if result and c in small and result[-1][-1] not in "っんーゝゞ" + small:
             result[-1] += c
         else:
             result.append(c)
@@ -538,17 +558,61 @@ def move_karaoke_boundary(units, boundary_index, new_time, *, min_unit_duration=
     t = min(hi, max(lo, _number(new_time, "boundary time")))
     _retime(a, a["start"], t)
     _retime(b, t, b["end"])
+    a["origin"] = "manual"
+    b["origin"] = "manual"
+    return _finish(out)
+
+
+def tap_karaoke_boundary(units, boundary_index, new_time, *, min_unit_duration=.03):
+    """Sequential rhythm tap at boundary_index, proportionally pushing right-hand syllables if late."""
+    out = deepcopy(validate_karaoke_units(units))
+    _offset(boundary_index, len(out)-1)
+    duration = _number(min_unit_duration, "minimum duration")
+    rem = len(out) - 1 - boundary_index
+    lo = out[boundary_index]["start"] + duration
+    hi = out[-1]["end"] - rem * duration
+    if duration <= 0 or lo > hi + 1e-12:
+        raise ValueError("Not enough room to tap karaoke boundary")
+    t = min(hi, max(lo, _number(new_time, "tap time")))
+    _retime(out[boundary_index], out[boundary_index]["start"], t)
+    out[boundary_index]["origin"] = "manual"
+    nxt = out[boundary_index + 1]
+    if t <= nxt["end"] - duration + 1e-12:
+        _retime(nxt, t, nxt["end"])
+        nxt["origin"] = "manual"
+    else:
+        right = out[boundary_index + 1:]
+        total_end = out[-1]["end"]
+        weights = [max(1e-6, u["end"] - u["start"]) for u in right]
+        w_sum = sum(weights)
+        extra = max(0.0, (total_end - t) - rem * duration)
+        cursor = t
+        for j, (u, w) in enumerate(zip(right, weights)):
+            nxt_end = total_end if j == len(right) - 1 else cursor + duration + extra * (w / w_sum)
+            _retime(u, cursor, nxt_end)
+            u["origin"] = "manual"
+            cursor = nxt_end
     return _finish(out)
 
 
 def update_unit_ruby(units, unit_index, new_ruby):
     out = deepcopy(validate_karaoke_units(units))
     _offset(unit_index, len(out))
-    if not _string(new_ruby) or out[unit_index]["kind"] != "lyric":
+    if not isinstance(new_ruby, str) or out[unit_index]["kind"] != "lyric":
+        raise ValueError("Invalid lyric or ruby")
+    cleaned = new_ruby.strip()
+    if cleaned and not _ruby_string(cleaned):
         raise ValueError("Invalid lyric or ruby")
     u = out[unit_index]
-    parts = _kana_parts(new_ruby)
-    u.update(ruby="".join(parts), morae=_morae(parts, u["start"], u["end"]), origin="manual")
+    if not cleaned:
+        u.update(ruby="", morae=[], origin="manual")
+        return _finish(out)
+    try:
+        parts = _kana_parts(cleaned)
+    except ValueError:
+        u.update(ruby=cleaned, morae=[], origin="manual")
+    else:
+        u.update(ruby="".join(parts), morae=_morae(parts, u["start"], u["end"]), origin="manual")
     return _finish(out)
 
 
@@ -581,11 +645,15 @@ def _split_text(u, offset, time):
         if u["ruby"]:
             part["ruby"] = "".join(m["kana"] for m in originals)
     if u["ruby"] and not ms:
-        # Unmeasured ruby: preserve the reading without implying character ownership.
-        rs = _kana_parts(u["ruby"])
-        n = round(len(rs)*(time-u["start"])/(u["end"]-u["start"]))
-        for p, ks in ((a, rs[:n]), (b, rs[n:])):
-            p["ruby"], p["morae"] = "".join(ks), _morae(ks, p["start"], p["end"])
+        # Unmeasured ruby: preserve the reading if kana, else keep on left half.
+        try:
+            rs = _kana_parts(u["ruby"])
+        except ValueError:
+            a["ruby"], b["ruby"] = u["ruby"], ""
+        else:
+            n = round(len(rs)*(time-u["start"])/(u["end"]-u["start"]))
+            for p, ks in ((a, rs[:n]), (b, rs[n:])):
+                p["ruby"], p["morae"] = "".join(ks), _morae(ks, p["start"], p["end"])
     return a, b
 
 
@@ -734,6 +802,416 @@ def merge_cue_karaoke(parts, *, start=None, end=None):
     return _finish(out)
 
 
+def stretch_karaoke_units(units, start, end):
+    """Proportionally shift and scale an existing syllable track into [start, end]."""
+    a, b = _interval(start, end)
+    out = deepcopy(validate_karaoke_units(units))
+    if not out:
+        return []
+    _stretch_track(out, a, b)
+    return _finish(out)
+
+
+_WS_TOKEN_RE = re.compile(r"[\s\u00a0\u3000]+")
+
+
+def rebind_karaoke_surface_whitespace(units, surface_text: str) -> list[dict] | None:
+    """Re-project whitespace edits onto karaoke_units when non-whitespace glyphs still match.
+
+    Returns rebound units preserving edited spaces/newlines (e.g. 'away' -> 'a way'),
+    a deepcopy of units if unchanged, or None if non-whitespace characters diverged
+    (or if an interior whitespace split falls inside a syllable carrying sub-morae).
+    """
+    if not units or not isinstance(surface_text, str):
+        return None
+    norm_nl = lambda s: s.replace("\r\n", "\n").replace("\r", "\n")
+    target = norm_nl(surface_text).strip()
+    if not target:
+        return None
+    lyric_pos = [idx for idx, u in enumerate(units) if u.get("kind") == "lyric"]
+    if not lyric_pos:
+        return None
+
+    compact = lambda s: _WS_TOKEN_RE.sub("", s)
+    raw_joined = "".join(str(units[i].get("text") or "") for i in lyric_pos)
+    if norm_nl(raw_joined).strip() == target:
+        return deepcopy(units)
+    if compact(raw_joined) != compact(target):
+        return None
+
+    # Parse target into non-whitespace chars and trailing whitespace gaps
+    chars: list[str] = []
+    gaps: list[str] = []
+    leading_ws = ""
+    pos = 0
+    n = len(target)
+    m_lead = _WS_TOKEN_RE.match(target, pos)
+    if m_lead:
+        leading_ws = m_lead.group(0)
+        pos = m_lead.end()
+    while pos < n:
+        ch = target[pos]
+        pos += 1
+        m_ws = _WS_TOKEN_RE.match(target, pos)
+        if m_ws:
+            ws_str = m_ws.group(0)
+            pos = m_ws.end()
+        else:
+            ws_str = ""
+        chars.append(ch)
+        gaps.append(ws_str)
+
+    unit_char_counts = [len(compact(str(units[i].get("text") or ""))) for i in lyric_pos]
+    if sum(unit_char_counts) != len(chars):
+        return None
+
+    char_cursor = 0
+    first_lyric_done = False
+    out = []
+    lyric_set = set(lyric_pos)
+    lyric_idx_to_count = dict(zip(lyric_pos, unit_char_counts))
+
+    for idx, u in enumerate(units):
+        if idx not in lyric_set:
+            out.append(deepcopy(u))
+            continue
+        cnt = lyric_idx_to_count[idx]
+        if cnt <= 0:
+            out.append(deepcopy(u))
+            continue
+        # Partition chars[char_cursor : char_cursor + cnt] along any internal non-empty gaps
+        pieces: list[str] = []
+        piece_weights: list[int] = []
+        cur_piece = leading_ws if not first_lyric_done else ""
+        first_lyric_done = True
+        cur_weight = 0
+        for offset in range(cnt):
+            ci = char_cursor + offset
+            is_last_in_unit = (offset == cnt - 1)
+            cur_piece += chars[ci] + gaps[ci]
+            cur_weight += 1
+            if gaps[ci] and not is_last_in_unit:
+                pieces.append(cur_piece)
+                piece_weights.append(cur_weight)
+                cur_piece = ""
+                cur_weight = 0
+        if cur_piece or cur_weight:
+            pieces.append(cur_piece)
+            piece_weights.append(max(1, cur_weight))
+        char_cursor += cnt
+
+        if len(pieces) == 1:
+            nu = deepcopy(u)
+            nu["text"] = pieces[0]
+            if pieces[0] != u["text"]:
+                nu["source_start"] = nu["source_end"] = None
+            out.append(nu)
+        else:
+            # Splitting inside a unit containing timed morae cannot preserve mora boundaries safely
+            if u.get("morae"):
+                return None
+            bounds = _bounds(float(u["start"]), float(u["end"]), piece_weights)
+            for p_txt, left, right in zip(pieces, bounds, bounds[1:]):
+                out.append(_unit(p_txt, left, right, None, None, u.get("origin") or "manual", ruby="", morae=[]))
+
+    return _finish(out)
+
+
+def karaoke_matches_surface(units, surface_text: str) -> bool:
+    """Return True iff lyric units cover surface_text without missing/stale words."""
+    if not units or not isinstance(surface_text, str):
+        return False
+    compact = lambda s: _WS_TOKEN_RE.sub("", s)
+    unit_text = compact("".join(u["text"] for u in units if u.get("kind") == "lyric"))
+    target_text = compact(surface_text)
+    return bool(unit_text) and unit_text == target_text
+
+
+_ASS_K_TAG_RE = re.compile(r"^(kf|ko|kt|k|K)\s*([-+]?\d+(?:\.\d+)?)$")
+_DUAL_HEADER_CONFLICT_RE = re.compile(
+    r"^(?:an\d|pos\s*\(.*\)|move\s*\(.*\)|q\d|fs\d+(?:\.\d+)?|fsc[xy]\d+(?:\.\d+)?|fsp[-+]?\d+(?:\.\d+)?|r(?![a-zA-Z]).*)$",
+    re.IGNORECASE,
+)
+
+
+def _sanitize_dual_extra_tags(extra_tags: str) -> str:
+    if not extra_tags or not isinstance(extra_tags, str):
+        return ""
+    from .subtitles import _top_tags
+    kept = []
+    for block in re.findall(r"\{([^}]*)\}", extra_tags) or [extra_tags.strip("{}")]:
+        for raw_tag in _top_tags(block):
+            t = raw_tag.strip()
+            if not t or _DUAL_HEADER_CONFLICT_RE.fullmatch(t):
+                continue
+            kept.append("\\" + t)
+    return "".join(kept)
+
+
+def parse_ass_karaoke_line(raw_text: str, event_start: float, event_end: float, *, lyria_escapes: bool = False) -> dict | None:
+    """Losslessly parse ASS \\k / \\kf / \\ko / \\K syllable tags into karaoke_units.
+
+    Preserves leading/internal/trailing silent rests (e.g. Aegisub's leading {\\kf351}),
+    karaskel furigana (漢字|<かんじ and #|<じ), dominant tag flavor, and clean visual prefix tags.
+    Returns None when the line has no karaoke timing tags.
+    """
+    if not isinstance(raw_text, str) or "{" not in raw_text:
+        return None
+    if type(event_start) not in (int, float) or type(event_end) not in (int, float) or not (0 <= event_start < event_end):
+        return None
+    from .subtitles import _top_tags
+
+    tokens = []  # list of ('k', tag_flavor, cs_float, is_kt) or ('text', str)
+    visual_prefix_tags = []
+    saw_any_k = False
+    saw_visible_text = False
+    tag_counts = {"kf": 0, "ko": 0, "k": 0}
+
+    i, n = 0, len(raw_text)
+    drawing = False
+    text_buf = []
+
+    def flush_text():
+        if text_buf:
+            tokens.append(("text", "".join(text_buf)))
+            text_buf.clear()
+
+    while i < n:
+        ch = raw_text[i]
+        if ch == "{":
+            end = raw_text.find("}", i + 1)
+            if end < 0:
+                if not drawing:
+                    text_buf.append(raw_text[i:])
+                break
+            block_tags = _top_tags(raw_text[i + 1:end])
+            non_k_in_block = []
+            for raw_t in block_tags:
+                t = raw_t.strip()
+                p_match = re.fullmatch(r"p\s*(\d+)", t, re.IGNORECASE)
+                if p_match:
+                    drawing = int(p_match.group(1)) > 0
+                    non_k_in_block.append(t)
+                    continue
+                if t.startswith("r") and (len(t) == 1 or not t[1].isalpha()):
+                    drawing = False
+                m_k = _ASS_K_TAG_RE.fullmatch(t)
+                if m_k and not drawing:
+                    flush_text()
+                    raw_kind, val_s = m_k.group(1), m_k.group(2)
+                    cs = float(val_s)
+                    if raw_kind == "kt":
+                        tokens.append(("k", "k", cs, True))
+                        saw_any_k = True
+                    else:
+                        flavor = "kf" if raw_kind in ("kf", "K") else ("ko" if raw_kind == "ko" else "k")
+                        if cs > 0:
+                            tag_counts[flavor] += 1
+                        tokens.append(("k", flavor, max(0.0, cs), False))
+                        saw_any_k = True
+                else:
+                    if t:
+                        non_k_in_block.append(t)
+            if non_k_in_block and not saw_visible_text and not drawing:
+                # Filter out \fscx100 spacer resets if they follow \k0 spacer
+                filtered = [t for t in non_k_in_block if not re.fullmatch(r"fscx\d+(?:\.\d+)?", t, re.IGNORECASE)]
+                if filtered:
+                    visual_prefix_tags.extend("\\" + t for t in filtered)
+            i = end + 1
+            continue
+        if ch == "\\" and i + 1 < n:
+            nxt = raw_text[i + 1]
+            if lyria_escapes and nxt == "\u2060":
+                if not drawing:
+                    text_buf.append("\\")
+                    saw_visible_text = True
+                i += 2
+                continue
+            if nxt in "Nnh{}\\":
+                if not drawing:
+                    mapped = {"N": "\n", "n": "\n", "h": "\u00a0"}.get(nxt, nxt)
+                    text_buf.append(mapped)
+                    if mapped.strip():
+                        saw_visible_text = True
+                i += 2
+                continue
+        if not drawing:
+            text_buf.append(ch)
+            if ch.strip():
+                saw_visible_text = True
+        i += 1
+    flush_text()
+
+    if not saw_any_k:
+        return None
+
+    # Walk tokens to build segments: (kind, text, start_sec, end_sec)
+    cursor_sec = float(event_start)
+    pending_k = None  # [start_sec, duration_sec]
+    raw_segments = []  # dicts with kind, text, start, end
+
+    idx = 0
+    while idx < len(tokens):
+        tok = tokens[idx]
+        if tok[0] == "k":
+            _, _flavor, cs, is_kt = tok
+            dur = cs / 100.0
+            if is_kt:
+                target_t = float(event_start) + dur
+                if pending_k is not None and pending_k[1] > 1e-6:
+                    raw_segments.append({"kind": "rest", "text": "", "start": pending_k[0], "end": pending_k[0] + pending_k[1]})
+                cursor_sec = max(float(event_start), target_t)
+                pending_k = None
+            else:
+                if pending_k is not None:
+                    if pending_k[1] > 1e-6:
+                        raw_segments.append({"kind": "rest", "text": "", "start": pending_k[0], "end": pending_k[0] + pending_k[1]})
+                    cursor_sec = pending_k[0] + pending_k[1]
+                pending_k = [cursor_sec, dur]
+            idx += 1
+            continue
+
+        # Text token
+        txt = tok[1]
+        idx += 1
+        # Ignore zero-duration non-breaking spacer from dual-furigana (\k0 + \h)
+        if pending_k is not None and pending_k[1] <= 1e-6 and txt == "\u00a0":
+            pending_k = None
+            continue
+        if not txt:
+            continue
+        if pending_k is None:
+            # Leading text before any \k tag: attach minimal 0.02s or merge into next if possible
+            seg_start = cursor_sec
+            seg_end = min(float(event_end), cursor_sec + 0.01)
+            raw_segments.append({"kind": "lyric", "text": txt, "start": seg_start, "end": seg_end})
+            cursor_sec = seg_end
+        else:
+            seg_start = pending_k[0]
+            dur = pending_k[1]
+            pending_k = None
+            if dur <= 1e-6:
+                # Zero-duration \k0 with real text: borrow tiny epsilon or merge into previous/next
+                if raw_segments and raw_segments[-1]["kind"] == "lyric":
+                    raw_segments[-1]["text"] += txt
+                    continue
+                dur = 0.01
+            seg_end = seg_start + dur
+            raw_segments.append({"kind": "lyric", "text": txt, "start": seg_start, "end": seg_end})
+            cursor_sec = seg_end
+
+    if pending_k is not None and pending_k[1] > 1e-6:
+        raw_segments.append({"kind": "rest", "text": "", "start": pending_k[0], "end": pending_k[0] + pending_k[1]})
+
+    if not any(s["kind"] == "lyric" and s["text"].strip() for s in raw_segments):
+        return None
+
+    # Check Aegisub karaskel ruby syntax: surface|<reading and #|<continuation
+    has_karaskel_ruby = any(
+        s["kind"] == "lyric" and re.search(r"[|｜][!！<＜]?[ぁ-ヿーゝゞ]+", s["text"])
+        for s in raw_segments
+    )
+
+    built = []
+    plain_parts = []
+    src_cursor = 0
+    for seg in raw_segments:
+        a, b = seg["start"], seg["end"]
+        if b <= a + 1e-7:
+            continue
+        if seg["kind"] == "rest":
+            if built and built[-1]["kind"] == "rest":
+                built[-1]["end"] = b
+            else:
+                built.append(_rest(a, b, "manual"))
+            continue
+        txt = seg["text"]
+        ruby = ""
+        morae = []
+        if has_karaskel_ruby and ("|" in txt or "｜" in txt):
+            pair = re.split(r"[|｜]", txt, maxsplit=1)
+            body_txt = pair[0]
+            rd = pair[1].lstrip("!！<＜").strip() if len(pair) > 1 else ""
+            if body_txt.lstrip().startswith(("#", "＃")):
+                if built and built[-1]["kind"] == "lyric":
+                    prev = built[-1]
+                    prev["end"] = b
+                    if rd:
+                        try:
+                            kp = _kana_parts(rd)
+                        except ValueError:
+                            prev["ruby"] = (prev["ruby"] + rd) if _ruby_string(prev["ruby"] + rd) else prev["ruby"]
+                        else:
+                            if not prev["morae"] and prev["ruby"]:
+                                try:
+                                    prev_kp = _kana_parts(prev["ruby"])
+                                    prev["morae"] = _morae(prev_kp, prev["start"], a)
+                                except ValueError:
+                                    pass
+                            prev["morae"].extend(_morae(kp, a, b))
+                            prev["ruby"] = "".join(m["kana"] for m in prev["morae"])
+                    continue
+            txt = body_txt
+            if rd and _ruby_string(rd):
+                try:
+                    kp = _kana_parts(rd)
+                    ruby = "".join(kp)
+                    morae = _morae(kp, a, b)
+                except ValueError:
+                    ruby = rd
+        if not txt:
+            if built and built[-1]["kind"] == "rest":
+                built[-1]["end"] = b
+            else:
+                built.append(_rest(a, b, "manual"))
+            continue
+        s_start = src_cursor
+        s_end = src_cursor + len(txt)
+        src_cursor = s_end
+        plain_parts.append(txt)
+        built.append(_unit(txt, a, b, s_start, s_end, "manual", ruby=ruby, morae=morae))
+
+    if not any(u["kind"] == "lyric" for u in built):
+        return None
+
+    # Ensure strictly monotonic times bounded inside [event_start, event_end]
+    raw_end = built[-1]["end"]
+    ev_start, ev_end = float(event_start), float(event_end)
+    if raw_end > ev_end + 1e-6 or built[0]["start"] < ev_start - 1e-6:
+        # Scale proportionally if total karaoke duration exceeds event duration, else clip
+        span_in = max(1e-6, raw_end - built[0]["start"])
+        span_out = ev_end - ev_start
+        if raw_end > ev_end + 1e-6 and span_out > 1e-4:
+            _stretch_track(built, max(ev_start, built[0]["start"]) if built[0]["start"] < ev_end else ev_start, ev_end)
+    units = _finish(built)
+    units = clip_karaoke_units(units, ev_start, ev_end)
+    if not any(u["kind"] == "lyric" for u in units):
+        return None
+
+    # Re-verify contiguous source_start..source_end after clipping
+    clean_text = "".join(u["text"] for u in units if u["kind"] == "lyric")
+    pos = 0
+    for u in units:
+        if u["kind"] == "lyric":
+            u["source_start"] = pos
+            u["source_end"] = pos + len(u["text"])
+            pos += len(u["text"])
+
+    dominant_tag = "kf"
+    if tag_counts["ko"] > tag_counts["kf"] and tag_counts["ko"] >= tag_counts["k"]:
+        dominant_tag = "ko"
+    elif tag_counts["k"] > tag_counts["kf"] and tag_counts["k"] > tag_counts["ko"]:
+        dominant_tag = "k"
+
+    prefix_str = ("{" + "".join(visual_prefix_tags) + "}") if visual_prefix_tags else ""
+    return {
+        "units": validate_karaoke_units(units),
+        "tag": dominant_tag,
+        "clean_text": clean_text,
+        "visual_prefix_tags": prefix_str,
+    }
+
+
 def clip_karaoke_units(units, start, end):
     """Intersect with one real media interval. Never invent extra duration."""
     a,b = _interval(start,end)
@@ -795,11 +1273,11 @@ def _render_tag(tag):
         raise ValueError("Only kf, k and ko are karaoke tags")
 
 
-def render_ass_inline_karaoke(units, *, tag="kf"):
+def render_ass_inline_karaoke(units, *, tag="kf", line_start=None, line_end=None):
     _render_tag(tag)
     validate_karaoke_units(units)
     parts = []
-    for u, a, b in _timings(units):
+    for u, a, b in _timings(units, line_start, line_end):
         if u is None or u["kind"] == "rest":
             parts.append(_marker("k",b-a))
         else:
@@ -824,18 +1302,21 @@ def _ruby_sequence(u, line_start):
         yield _ticks(u["end"],line_start)-_ticks(u["start"],line_start),u["ruby"] or None
 
 
-def render_ass_aegisub_templater(units, *, tag="kf", per_mora=False):
+def render_ass_aegisub_templater(units, *, tag="kf", per_mora=False, line_start=None, line_end=None):
     _render_tag(tag)
     validate_karaoke_units(units)
+    if not units:
+        return render_ass_inline_karaoke(units, tag=tag, line_start=line_start, line_end=line_end)
+    base_origin = units[0]["start"] if line_start is None else line_start
     parts = []
-    for u,a,b in _timings(units):
+    for u,a,b in _timings(units, line_start, line_end):
         if u is None or u["kind"] == "rest":
             parts.append(_marker("k",b-a))
         elif not per_mora or not u["ruby"] or not u["morae"] or u["ruby"] != "".join(m["kana"] for m in u["morae"]):
             parts.append(_marker(tag,b-a)+_escape(u["text"])+("|<"+_escape(u["ruby"]) if u["ruby"] else ""))
         else:
             first = True
-            for duration, kana in _ruby_sequence(u,units[0]["start"]):
+            for duration, kana in _ruby_sequence(u,base_origin):
                 if kana is None:
                     parts.append(_marker("k",duration))
                 else:
@@ -856,7 +1337,8 @@ def _approx_width(text, size):
 
 
 def render_ass_dual_furigana_events(units, style_spec, play_res, *, line_start, line_end,
-                                     margin_v, align=2, measure_width=None, tag="kf"):
+                                     margin_v, align=2, measure_width=None, tag="kf",
+                                     anchor_x=None, anchor_y=None, extra_tags=""):
     """Return exactly two serializable AssEvents, main and ruby, not templates.
 
     style_spec accepts a style mapping (name, font_size/size, ruby_size,
@@ -909,12 +1391,21 @@ def render_ass_dual_furigana_events(units, style_spec, play_res, *, line_start, 
     total = sum(cell[0] for cell in columns.values())
     col,row = (align-1)%3, (align-1)//3
     ml,mr = _number(opt("margin_l",0),"left margin"),_number(opt("margin_r",0),"right margin")
-    x = (ml,(width-total)/2,width-mr-total)[col]
+    if anchor_x is not None:
+        ax = _number(anchor_x, "anchor x")
+        x = (ax, ax - total / 2.0, ax - total)[col]
+    else:
+        x = (ml,(width-total)/2,width-mr-total)[col]
     block = size+ruby_size+gap_y
-    top = (height-margin-block,(height-block)/2,margin)[row]
+    if anchor_y is not None:
+        ay = _number(anchor_y, "anchor y")
+        top = (ay - block, ay - block / 2.0, ay)[row]
+    else:
+        top = (height-margin-block,(height-block)/2,margin)[row]
+    extra = _sanitize_dual_extra_tags(extra_tags)
 
     def head(y,fs):
-        return r"{\an7\q2\fscx100\fscy100\fsp0\pos("+_fmt(x)+","+_fmt(y)+r")\fs"+_fmt(fs)+"}"
+        return r"{\an7\q2\fscx100\fscy100\fsp0\pos("+_fmt(x)+","+_fmt(y)+r")\fs"+_fmt(fs)+extra+"}"
 
     main,ruby = [head(top+ruby_size+gap_y,size)],[head(top,ruby_size)]
     for u,a,b in _timings(units,start,end):

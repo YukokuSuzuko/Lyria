@@ -42,6 +42,8 @@ Panel {
             Layout.fillWidth: true; Layout.fillHeight: true
             contentWidth: availableWidth; clip: true
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            Component.onCompleted: { if (contentItem) contentItem.interactive = false }
+            SmoothWheelScroll { flickable: scroll.contentItem; scrollBar: scroll.ScrollBar.vertical }
             ColumnLayout {
                 width: scroll.availableWidth; spacing: 14
 
@@ -106,7 +108,7 @@ Panel {
                     RowLayout {
                         Layout.fillWidth: true; spacing: 8
                         Label { textFormat: Text.PlainText; text: page.task.statusText || "就绪"; color: page.task.error ? Theme.amber : Theme.ink; font.pixelSize: 12; Layout.fillWidth: true; wrapMode: Text.Wrap }
-                        ActionButton { visible: page.busy && page.task.action === "download"; text: "暂停"; compact: true; onClicked: page.cmd("models.pause") }
+                        ActionButton { visible: page.busy && (page.task.action === "download" || page.task.action === "nvidia_online" || page.task.action === "amd_online"); text: "暂停"; compact: true; onClicked: page.cmd("models.pause") }
                         ActionButton { visible: page.paused; text: "继续下载"; emphasized: true; compact: true; onClicked: page.cmd("models.resume") }
                         ActionButton { visible: page.busy; text: "取消"; compact: true; onClicked: page.cmd("models.cancel") }
                     }

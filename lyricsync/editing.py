@@ -417,10 +417,25 @@ def merge_mappings(project,ids, *, order=None):
     from .alignment_token_editing import merged_tokens
     combined.alignment_tokens=merged_tokens(rows)
     if any(row.karaoke_units for row in rows):
-        from .karaoke import merge_cue_karaoke
-        combined.karaoke_units = merge_cue_karaoke(
-            [(row.karaoke_units, mapping_text(project, row) if row.text_role != 'translation' else None)
-             for row in rows], start=combined.start, end=combined.end)
+        from .karaoke import build_even_karaoke_units, karaoke_matches_surface, merge_cue_karaoke
+        lyrics_lookup = {l.id: l.text for l in project.lyrics}
+        def _row_source_text(r):
+            return "\n".join(lyrics_lookup[i] for i in r.lyric_ids if i in lyrics_lookup)
+        sample_k_row = next(r for r in rows if r.karaoke_units)
+        sample_src = _row_source_text(sample_k_row)
+        use_src_track = bool(sample_src.strip() and karaoke_matches_surface(sample_k_row.karaoke_units, sample_src))
+        merge_parts = []
+        lang = project.settings.get('language')
+        for r in rows:
+            part_text = _row_source_text(r) if use_src_track else mapping_text(project, r)
+            part_units = list(r.karaoke_units)
+            if not part_units and part_text.strip() and valid_time(r.start, r.end):
+                try:
+                    part_units = build_even_karaoke_units(part_text, r.start, r.end, language=lang)
+                except Exception:
+                    part_units = []
+            merge_parts.append((part_units, part_text if (use_src_track or r.text_role != 'translation') else part_text))
+        combined.karaoke_units = merge_cue_karaoke(merge_parts, start=combined.start, end=combined.end)
     combined.confirmed=False;combined.locked=True;combined.human_edited=True;combined.method='human_merge'
     index=min(project.mappings.index(m) for m in rows)
     candidate=copy(project);candidate.settings=deepcopy(project.settings)

@@ -10,14 +10,19 @@ import json
 import msvcrt
 import os
 from pathlib import Path, PurePosixPath
+import re
 import shutil
+import socket
+import ssl
 import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import urllib.error
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener, getproxies
 import zipfile
 
 from . import shared_runtime as shared
@@ -33,6 +38,7 @@ SUPPORTED_AMD_SERIES = (
 LEGACY_AMD_SERIES = (
     'RX 6', 'RX 5', 'RX 4', 'VEGA', 'R9 ', 'R7 ', 'R5 ', 'HD ', '680M', '660M', '780M', '760M', '740M',
 )
+_FORCE_DIRECT = False
 
 
 def safe_url(url):
@@ -47,9 +53,43 @@ class TrustedRedirect(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, safe_url(newurl))
 
 
-def fetch(url):
-    request = Request(safe_url(url), headers={'Accept-Encoding': 'identity', 'User-Agent': 'Lyria/0.33'})
-    return build_opener(TrustedRedirect()).open(request, timeout=25)
+def _https_handlers():
+    paths = ssl.get_default_verify_paths()
+    if (paths.cafile and Path(paths.cafile).is_file()) or (paths.capath and Path(paths.capath).is_dir()):
+        return ()
+    try:
+        import certifi
+    except ImportError:
+        return ()
+    cafile = Path(certifi.where())
+    if cafile.is_file():
+        from urllib.request import HTTPSHandler
+        return (HTTPSHandler(context=ssl.create_default_context(cafile=str(cafile))),)
+    return ()
+
+
+def _build_request(url, start_byte=0):
+    headers = {'Accept-Encoding': 'identity', 'User-Agent': 'Lyria/0.7.2'}
+    if start_byte > 0:
+        headers['Range'] = f'bytes={start_byte}-'
+    return Request(safe_url(url), headers=headers)
+
+
+def fetch(url, start_byte=0):
+    global _FORCE_DIRECT
+    safe_url(url)
+    handlers = _https_handlers()
+    has_proxies = bool(getproxies())
+    if _FORCE_DIRECT or not has_proxies:
+        return build_opener(ProxyHandler({}), *handlers, TrustedRedirect()).open(_build_request(url, start_byte), timeout=35)
+    try:
+        return build_opener(*handlers, TrustedRedirect()).open(_build_request(url, start_byte), timeout=35)
+    except (OSError, urllib.error.URLError, http.client.HTTPException) as exc:
+        if isinstance(exc, urllib.error.HTTPError) and exc.code not in (407, 502, 503, 504):
+            raise
+        resp = build_opener(ProxyHandler({}), *handlers, TrustedRedirect()).open(_build_request(url, start_byte), timeout=35)
+        _FORCE_DIRECT = True
+        return resp
 
 
 def check(cancel):
@@ -121,6 +161,44 @@ def locked(base):
             msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
 
 
+@contextmanager
+def _cancel_read(response, cancel):
+    raw = getattr(getattr(response, 'fp', None), 'raw', None)
+    sock = getattr(raw, '_sock', None)
+    if sock is None:
+        yield
+        return
+    done = threading.Event()
+    def watch():
+        while not done.wait(0.05):
+            if cancel():
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                try:
+                    socket.close(sock.detach())
+                except (OSError, ValueError):
+                    pass
+                return
+    t = threading.Thread(target=watch, name='Lyria-amd-read-cancel', daemon=True)
+    t.start()
+    try:
+        yield
+    finally:
+        done.set()
+        t.join()
+
+
+def _open_wheel(url, offset):
+    if offset <= 0:
+        return fetch(url)
+    try:
+        return fetch(url, offset)
+    except TypeError:
+        return fetch(url)
+
+
 def acquire(key, cache, temp, cancel, progress, events):
     item = ROCM_WHEELS[key]
     filename, size, digest, url = item['filename'], item['bytes'], item['sha256'], item['url']
@@ -130,49 +208,90 @@ def acquire(key, cache, temp, cancel, progress, events):
         if cached.stat().st_size == size and shared._hash(cached, cancel) == digest:
             events.append(dict(wheel=filename, source='verified-cache', bytes=size, sha256=digest))
             return cached
-    part = temp / (filename + '.part')
-    check(cancel)
-    received = 0
-    try:
-        with fetch(url) as response, part.open('wb') as output:
-            final = safe_url(response.geturl())
-            reported = response.headers.get('Content-Length')
-            if response.status != 200 or (reported is not None and int(reported) != size):
-                raise ValueError('ROCm 安装包响应长度或状态不匹配')
-            h = hashlib.sha256()
-            last = -1.0
-            while True:
-                check(cancel)
-                data = response.read(CHUNK)
-                if not data:
-                    break
-                received += len(data)
-                if received > size:
-                    raise ValueError('ROCm 文件超出固定大小')
-                output.write(data)
-                h.update(data)
-                now = time.monotonic()
-                if now - last > 0.65:
-                    progress(round(65 * received / size), f'{filename} · {received // CHUNK} / {size // CHUNK} MiB')
-                    last = now
-        if received != size or h.hexdigest() != digest:
-            raise ValueError('AMD ROCm wheel 字节数或 SHA-256 校验未通过')
+    part = cache / (filename + '.part')
+    if part.exists():
+        shared._plain(part)
+        if part.stat().st_size > size:
+            part.unlink()
+    resumes = 0
+    final = url
+    while True:
         check(cancel)
-        os.replace(part, cached)
-        events.append(dict(wheel=filename, source=url, final=final, bytes=received, sha256=digest))
-        return cached
-    except InterruptedError:
-        raise
-    except (OSError, ValueError, http.client.HTTPException) as exc:
+        offset = part.stat().st_size if part.exists() else 0
+        if offset >= size:
+            break
+        attempt_start = offset
+        try:
+            with _open_wheel(url, offset) as response, _cancel_read(response, cancel):
+                final = safe_url(response.geturl())
+                status = getattr(response, 'status', None)
+                if status is None:
+                    status = response.getcode()
+                if offset > 0 and status == 206:
+                    cr = response.headers.get('Content-Range', '')
+                    m = re.fullmatch(r'bytes (\d+)-(\d+)/(\d+)', cr)
+                    if not m or int(m[1]) != offset or int(m[3]) != size or not offset <= int(m[2]) < size:
+                        raise ValueError('ROCm 服务器断点续传响应异常')
+                elif status == 200:
+                    reported = response.headers.get('Content-Length')
+                    if reported is not None and int(reported) != size:
+                        raise ValueError('ROCm 安装包响应长度或状态不匹配')
+                    offset = 0
+                else:
+                    raise ValueError(f'ROCm 安装包响应状态异常：HTTP {status}')
+                mode = 'ab' if (offset > 0 and status == 206) else 'wb'
+                last = -1.0
+                with part.open(mode) as output:
+                    while True:
+                        check(cancel)
+                        data = response.read(CHUNK)
+                        check(cancel)
+                        if not data:
+                            break
+                        offset += len(data)
+                        if offset > size:
+                            raise ValueError('ROCm 文件超出固定大小')
+                        output.write(data)
+                        now = time.monotonic()
+                        if now - last > 0.65:
+                            progress(round(65 * offset / size), f'{filename} · {offset // CHUNK} / {size // CHUNK} MiB')
+                            last = now
+            if offset < size:
+                raise OSError('连接提前结束，未传完完整文件')
+            break
+        except InterruptedError:
+            raise
+        except (OSError, ValueError, http.client.HTTPException) as exc:
+            current_size = part.stat().st_size if part.exists() else 0
+            if not isinstance(exc, ValueError) and current_size > attempt_start and resumes < 3:
+                resumes += 1
+                progress(round(65 * current_size / size), f'{filename} 传输中断，正在断点续传（第 {resumes}/3 次）…')
+                time.sleep(0.6)
+                continue
+            if isinstance(exc, ValueError):
+                part.unlink(missing_ok=True)
+            raise ValueError(f'{filename} 下载失败：{exc}') from exc
+    check(cancel)
+    if not part.is_file() or part.stat().st_size != size or shared._hash(part, cancel) != digest:
         part.unlink(missing_ok=True)
-        raise ValueError(f'{filename} 下载失败：{exc}') from exc
+        raise ValueError(f'{filename} 下载失败：AMD ROCm wheel 字节数或 SHA-256 校验未通过')
+    check(cancel)
+    os.replace(part, cached)
+    events.append(dict(wheel=filename, source=url, final=final, bytes=size, sha256=digest))
+    return cached
+
+
+def preflight_bundle(app):
+    app = shared._plain(app)
+    cpu_manifest = app.parent / 'shared-runtime' / shared.MANIFEST
+    if not cpu_manifest.is_file() or shared._hash(shared._plain(cpu_manifest)) != PINS['cpu']:
+        raise ValueError('基础 CPU 运行环境清单缺失或不匹配，无法组装 AMD ROCm 加速包。')
+    return cpu_manifest
 
 
 def assemble(app, stage, wheels, cancel, progress):
     cpu = app.parent / 'shared-runtime'
-    cpu_manifest_path = shared._plain(cpu / shared.MANIFEST)
-    if shared._hash(cpu_manifest_path) != PINS['cpu']:
-        raise ValueError('基础 CPU 运行环境清单校验不匹配')
+    cpu_manifest_path = preflight_bundle(app)
     cpu_rows = json.loads(cpu_manifest_path.read_bytes())['files']
     rt = stage / 'shared-runtime'
     rt.mkdir(parents=True)
@@ -283,7 +402,7 @@ def trial(app, rt):
     return json.loads(result.stdout.splitlines()[-1])
 
 
-def install(app, selected, cancel, progress):
+def install(app, selected, cancel, progress, *, source_mode='mirror'):
     app = shared._plain(app)
     base = app.parent
     hw = driver()
@@ -299,6 +418,7 @@ def install(app, selected, cancel, progress):
             set_preference('amd')
             activate_now('amd', cancel=cancel)
             return dict(status='existing-verified', device=result, target=str(prior))
+        preflight_bundle(app)
         container = directory(Path(selected) / 'Lyria-accelerators' if selected else prior.parent)
         dest = container / 'amd'
         if dest.exists():

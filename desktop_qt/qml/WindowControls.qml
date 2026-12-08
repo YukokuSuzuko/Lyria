@@ -7,6 +7,7 @@ Row {
     objectName: "windowControls"
     required property var targetWindow
     property var chrome: null
+    property string namePrefix: ""
     readonly property bool maximized: targetWindow.visibility === Window.Maximized
     spacing: 0
     // Geometry is in logical pixels. No animations delay native window actions.
@@ -15,7 +16,7 @@ Row {
         Button {
             id: button
             required property string modelData
-            objectName: "window" + (modelData === "minimize" ? "Minimize" : modelData === "maximize" ? "Maximize" : "Close")
+            objectName: controls.namePrefix + "window" + (modelData === "minimize" ? "Minimize" : modelData === "maximize" ? "Maximize" : "Close")
             width: 36; height: 31
             hoverEnabled: true
             // Keyboard traversal remains available, but clicking native-style

@@ -18,7 +18,9 @@
     "resources/ffmpeg.exe",
     "resources/fonts/NotoSansCJKjp-Regular.otf",
     "resources/libass/libass-9.dll",
-    "resources/libass/libass-manifest.json"
+    "resources/libass/libass-manifest.json",
+    "resources/nvidia-online-recipe.zip",
+    "resources/windows-runtime/liblzma-5.dll"
   ],
   "optional_downloadable_resources": [
     "ppocr-v4",

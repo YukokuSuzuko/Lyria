@@ -126,8 +126,8 @@ def test_simultaneous_1_to_3_lines_lossless_switch_and_lead_in(qt_app, tmp_path)
             Mapping("m1", ["t1"], start=4.5, end=6.5),
             Mapping("m2", ["t2"], start=7.0, end=9.0),
         ]
-        for m in p.mappings:
-            m.karaoke_units = build_even_karaoke_units("テスト文", m.start, m.end, language="ja")
+        for idx, m in enumerate(p.mappings):
+            m.karaoke_units = build_even_karaoke_units(p.translations[idx].text, m.start, m.end, language="ja")
         bridge._changed()
 
         # Switch to 2 simultaneous lines (KTV staggered dual row) with 1.5s lead-in

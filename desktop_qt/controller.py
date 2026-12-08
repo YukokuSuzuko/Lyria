@@ -271,13 +271,22 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             self._alignment_check_context=None;self._alignment_checked={};self._alignment_selection=None
             self._audio_revision=0;self._audio_analysis=dict(revision=0,status='idle',error='',durationSeconds=0.,waveform=[],spectrum=[],maxFrequency=4000);self._audio_job=None
             self._job_diagnostic_stages={};self._job_no_refresh=set();self._handlers={};self._save_pending=None;self._save_running=None;self._autosave_status='尚无更改'
+            self._after_explicit_save_callbacks=[]
+            self._recovery_session_id=uuid.uuid4().hex[:12]
+            self._recovery_primary_locks={}
             from lyricsync import ai_config
             self.api_settings=ai_config.load(self.storage_dir);self._api_key='';self._api_scope='';self._api_text_consents=set();self.api_state={'status':'首次调用前会询问授权','models':[]};self._api_resume=None
             self._last_autosaved_revision=-1
             self._manual_axis_mode=False;self._manual_start_frame=None;self._multi_selected=set();self._full_sort_mode='time'
+            self._karaoke_tap_cursor=('',0)
             self._collapse_fx_four_pane=True
             self._collapse_fx_full_width=False
             self._full_width_active=False
+            self._video_detached=False
+            from . import shortcut_registry
+            self._ui_prefs=shortcut_registry.load_ui_preferences(self.storage_dir)
+            self._resolved_shortcuts_cache=shortcut_registry.resolve_shortcuts(self._ui_prefs)
+            self.media_controller.set_preview_quality(self._ui_prefs.get('previewQuality','auto'))
             self._hardsub_encoders={'recommended':'auto','codec_family':'h264','encoders':[],'probed':False,'probing':False,'error':''}
             self._hardsub_cancel_event=None
             self._preview_stamps=[];self._preview_texts=[]
@@ -329,6 +338,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             time.sleep(.005)
         if media is not None:media.worker.thread.join(0)
         if jobs is not None:jobs.reap_threads()
+        self._release_recovery_locks()
 
     @Property('QVariantMap',notify=stateChanged)
     def state(self):return deepcopy(self._state)
@@ -389,12 +399,15 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         self._ime_window = None
         self._ime_hwnd = 0
         if win is not None:
+            import warnings
             for sig_name, slot in (
                 ('focusObjectChanged', self._on_ime_focus_changed),
                 ('activeChanged', self._on_ime_active_changed),
             ):
                 try:
-                    getattr(win, sig_name).disconnect(slot)
+                    with warnings.catch_warnings():
+                        warnings.simplefilter('ignore', RuntimeWarning)
+                        getattr(win, sig_name).disconnect(slot)
                 except (RuntimeError, TypeError):
                     pass
 
@@ -1032,7 +1045,10 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                   'karaokePerMora':bool(p.settings.get('karaoke_per_mora',False)),
                   'simultaneousLines':int(p.settings.get('simultaneous_lines',1) or 1),
                   'karaokeLeadInSeconds':float(p.settings.get('karaoke_lead_in_seconds',1.5) if p.settings.get('karaoke_lead_in_seconds') is not None else 1.5),
-                  'noWinIme':p.settings.get('no_win_ime',True)}
+                  'noWinIme':p.settings.get('no_win_ime',True),
+                  'previewQuality':str(self._ui_prefs.get('previewQuality','auto')),
+                  'dragScopeMode':str(self._ui_prefs.get('dragScopeMode','global')),
+                  'detachedAlwaysOnTop':bool(self._ui_prefs.get('detachedAlwaysOnTop',True))}
         from lyricsync.export import layout_entries,layout_anchor,placement_options
         try:
             vw,vh=p.video.get('width',1920) or 1920,p.video.get('height',1080) or 1080
@@ -1053,6 +1069,8 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         self._sync_effective_preview_ass()
         self._compute_ocr_ready()
         raw_position=self._row_positions.get(self.selected,-1)
+        if self._karaoke_tap_cursor[0] != self.selected:
+            self._karaoke_tap_cursor = (self.selected or '', 0)
         collapsed_hidden=max(0,len(items)-len(active_items))
         active_confirmed=sum(1 for r in active_items if r['confirmed'])
         self._state=dict(alignmentRetryAvailable=alignment_retry_available(self),startupVisible=self._startup_visible,onboardingOpen=self._onboarding_open,onboardingSeen=self._onboarding_seen,recentProjects=self._recent_snapshot,canResumeProject=bool(self._has_workspace or self.path or self.document.revision or self.document.project.inputs),audioAnalysis=self._audio_analysis,export={'omissions':self._omissions,'warnings':list(p.warnings),'warningsAcknowledged':bool(p.settings.get('parser_acknowledged',False)),
@@ -1064,7 +1082,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                          ),
                          pendingTextAction=self._pending_text_action(),
                          alignmentPreview={**alignment_state,'active':self._alignment_preview.active},
-                         manualTiming={'enabled':self._manual_axis_mode,'startFrame':self._manual_start_frame or 0},textAllocation=deepcopy(self._allocation),
+                         manualTiming={'enabled':self._manual_axis_mode,'startFrame':self._manual_start_frame or 0},karaokeTapIndex=int(self._karaoke_tap_cursor[1] if self._karaoke_tap_cursor[0]==self.selected else 0),textAllocation=deepcopy(self._allocation),
                          multiSelectedIds=sorted(self._multi_selected),reviewSpeakers=self._review_speakers,speakerSelection=selection_state(self,items,raw_position),reviewStyles=review_styles(p),
                          project=dict(id=self.document.id,name=Path(self.path).stem if self.path else '未命名工程',path=self.path,
                                       dirty=self.document.revision!=self.document.saved_revision,
@@ -1078,7 +1096,10 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                              'collapseFxActive':collapse_active,
                              'collapsedHiddenCount':collapsed_hidden,
                              'fullWidthActive':self._full_width_active,
+                             'videoDetached':bool(self._video_detached),
+                             'dragScopeMode':str(self._ui_prefs.get('dragScopeMode','global')),
                          },
+                         shortcuts=deepcopy(self._resolved_shortcuts_cache),
                          workspaceLayout=dict(self._workspace_layout),visibleCount=len(self.model.items),confirmedCount=self._confirmed_count,exportRowCount=self._export_row_count,exportReadyCount=self._export_ready_count,rowCount=len(items),
                          activeRowCount=len(active_items),activeConfirmedCount=active_confirmed,rows=active_items,selectedVisibleIndex=visible_position,selectedId=self.selected,selection=selection,
                          selectedTimelineIndex=position,timelineContext=timeline_context,timelineContextFirstIndex=context_first,timelineBounds=self._timeline_bounds,
@@ -1195,7 +1216,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                 stamps.append(stamp);rows.append(list(active.values()));boxes.append(list(active_boxes.values()))
             warning='部分字幕可能超出画面安全区，可按需调整字号或位置（不影响正常导出）。' if any(r.get('overflow') and not fx_studio_helper.is_vector_drawing_text(r['text']) for r in laid) else ''
             try:
-                preview_ass=render_project_ass(snapshot,frame_index=frame_index,content_mode=mode,measure_width=width_measurer)
+                preview_ass=render_project_ass(snapshot,frame_index=frame_index,content_mode=mode,measure_width=width_measurer,_preview_cue_tags=True)
             except Exception:
                 preview_ass=''
             return stamps,rows,boxes,warning,preview_ass
@@ -1305,12 +1326,14 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                 raise ValueError('请返回导入 / 识别页调整识别选区。')
             if self._alignment_preview.active and (name.startswith(('row.','style.','timeline.','marker.','export.','history.','input.','textAllocation.','ass.')) or name in ('ocr.start','project.rematch','subtitle.move','settings.subtitleStyle','roi.set','roi.auto','roi.multi','review.confirmSelected')) and name not in ('row.select','timeline.select','history.show'):
                 raise ValueError('当前正在预览 AI 建议，请先应用或切回主时间轴后再编辑、导出。')
-            if name in ('timeline.move','timeline.razor','row.edit','row.editSource','row.promptSource','row.setBoundary','row.setCurrent','row.split','row.merge','row.restoreDetected','row.fillGap','row.rescan','row.adoptRescan','row.pairing'):
-                identities=self._expand_target_ids(payload.get('ids') or [payload.get('id',self.selected)])
-                if any(i in self.document.project.settings.get('manual_locked_ids',[]) for i in identities):raise ValueError('当前句（或同组特效层）已锁定，请先解锁再修改。')
-            if name not in ('timeline.move','row.edit','row.setBoundary','editor.activity','history.begin','history.end') and not name.startswith('media.'):
+            if name in ('timeline.move','timeline.razor','timeline.razorAtPlayhead','row.edit','row.editSource','row.promptSource','row.promptMain','row.setBoundary','row.setCurrent','row.shiftToPlayhead','row.leadInOut','ass.adjustLayer','row.split','row.merge','row.restoreDetected','row.fillGap','row.rescan','row.adoptRescan','row.pairing'):
+                target_id = payload.get('id', self.selected)
+                if target_id:
+                    identities=self._expand_target_ids(payload.get('ids') or [target_id])
+                    if any(i in self.document.project.settings.get('manual_locked_ids',[]) for i in identities):raise ValueError('当前句（或同组特效层）已锁定，请先解锁再修改。')
+            if name not in ('timeline.move','row.edit','row.setBoundary','editor.activity','history.begin','history.end') and not name.startswith('media.') and not name.startswith('shortcuts.') and not name.startswith('view.'):
                 self.history.end()
-            if name in ('media.seek','media.scrubBegin','media.step','media.play','media.cueFirst','media.cueLast'):
+            if name in ('media.seek','media.scrubBegin','media.step','media.play','media.cueFirst','media.cueLast','media.jumpBoundary'):
                 self._hold_cue_selection=False
             _payload_handlers = {
                 'settings.set': '_settings',
@@ -1382,8 +1405,17 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                 'karaoke.splitUnit': '_karaoke_split_unit',
                 'karaoke.mergeUnits': '_karaoke_merge_units',
                 'karaoke.tapNextBoundary': '_karaoke_tap_next_boundary',
+                'karaoke.resetTapCursor': '_karaoke_reset_tap_cursor',
                 'karaoke.clear': '_karaoke_clear',
                 'karaoke.setExportMode': '_karaoke_set_export_mode',
+                'shortcuts.setConflict': '_shortcuts_set_conflict',
+                'shortcuts.setOverride': '_shortcuts_set_override',
+                'shortcuts.resetAll': '_shortcuts_reset_all',
+                'timeline.razorAtPlayhead': '_razor_at_playhead',
+                'row.shiftToPlayhead': '_shift_row_to_playhead',
+                'row.leadInOut': '_row_lead_in_out',
+                'ass.adjustLayer': '_ass_adjust_layer',
+                'row.promptMain': '_prompt_main',
             }
             _noarg_handlers = {
                 'roi.auto': '_auto_roi',
@@ -1442,6 +1474,8 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                     self._refresh(False)
                     break
                 if name=='view.layout':self._set_workspace_layout(payload);break
+                if name=='view.setDragScope':self._set_drag_scope(payload);break
+                if name=='view.setVideoDetached':self._set_video_detached(payload);break
                 if name=='view.timelineTextMode':self._set_workspace_layout({'timelineTextMode':payload.get('mode')});break
                 if name=='view.subtitleContentMode':self._set_subtitle_content_mode(payload);break
                 if name=='error.clear':self._error_text='';self._refresh(False);break
@@ -1499,7 +1533,15 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                     break
                 if name=='media.pause':self.media_controller.pause();break
                 if name=='media.mute':self.media_controller.mute(self._boolean(payload,'value',True));break
-                if name in ('media.cueFirst','media.cueLast','media.playCue'):self._cue_media(name);break
+                if name=='media.setRate':self.media_controller.set_playback_rate(payload.get('rate'));break
+                if name=='media.stepRate':
+                    raw_dir='direction' if 'direction' in payload else ('delta' if 'delta' in payload else 'direction')
+                    self.media_controller.step_playback_rate(self._integer(payload,raw_dir,1))
+                    break
+                if name=='media.resetRate':self.media_controller.set_playback_rate(1.0);break
+                if name=='media.setPreviewQuality':self._set_preview_quality(payload.get('quality'));break
+                if name=='media.jumpBoundary':self._jump_subtitle_boundary(self._integer(payload,'direction',1));break
+                if name in ('media.cueFirst','media.cueLast','media.playCue','media.playBeforeIn','media.playAfterOut','media.playBegin','media.playEnd'):self._cue_media(name);break
                 if name=='row.select':self._select_row(payload.get('id'));break
                 if name=='row.multiClear':self._multi_selected.clear();self._refresh(False);break
                 if name=='row.edit':
@@ -2143,10 +2185,280 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         row=self._display_row();index=self.media_controller.index
         if index is None or not valid_time(row.start,row.end):raise ValueError('当前句尚未设置完整的起止时间。')
         first,last=index.frame_span(row.start,row.end)
+        total=len(index.stamps)
         if name=='media.loopCue':
             self._hold_cue_selection=True;self._held_playback_ids=None;self.media_controller.play_range(first,last,loop=True)
-        elif name=='media.playCue':self._hold_cue_selection=True;self._held_playback_ids=None;self.media_controller.play_range(max(1,first-5),min(len(index.stamps),last+5))
-        else:self.media_controller.seek(first if name=='media.cueFirst' else last)
+        elif name=='media.playCue':
+            self._hold_cue_selection=True;self._held_playback_ids=None;self.media_controller.play_range(max(1,first-5),min(total,last+5))
+        elif name=='media.playBeforeIn':
+            a=index.current(max(0.0, row.start - 0.5))
+            b=max(a, first)
+            self._hold_cue_selection=True;self._held_playback_ids=None;self.media_controller.play_range(a, b)
+        elif name=='media.playAfterOut':
+            a=min(total, last)
+            b=max(a, index.current(min(index.duration, row.end + 0.5)))
+            self._hold_cue_selection=True;self._held_playback_ids=None;self.media_controller.play_range(a, b)
+        elif name=='media.playBegin':
+            b=max(first, min(last, index.current(min(row.end, row.start + 0.5))))
+            self._hold_cue_selection=True;self._held_playback_ids=None;self.media_controller.play_range(first, b)
+        elif name=='media.playEnd':
+            a=max(first, min(last, index.current(max(row.start, row.end - 0.5))))
+            self._hold_cue_selection=True;self._held_playback_ids=None;self.media_controller.play_range(a, last)
+        else:
+            self.media_controller.seek(first if name=='media.cueFirst' else last)
+
+    def _jump_subtitle_boundary(self, direction: int):
+        index = self.media_controller.index
+        if index is None:
+            raise ValueError('请先载入音视频。')
+        cur_frame = self.media_controller.snapshot()['requestedFrame'] or self.media_controller.snapshot()['displayedFrame'] or 1
+        boundaries = {1, len(index.stamps)}
+        for m in self._display_project().mappings:
+            if not m.ignored and valid_time(m.start, m.end):
+                f, l = index.frame_span(m.start, m.end)
+                boundaries.add(f)
+                boundaries.add(l)
+        ordered = sorted(boundaries)
+        if direction > 0:
+            nxt = next((f for f in ordered if f > cur_frame), ordered[-1])
+        else:
+            nxt = next((f for f in reversed(ordered) if f < cur_frame), ordered[0])
+        self.media_controller.seek(nxt)
+
+    def _razor_at_playhead(self, payload):
+        index = self.media_controller.index
+        if index is None:
+            raise ValueError('请先载入音视频。')
+        frame = self.media_controller.snapshot()['displayedFrame'] or self.media_controller.snapshot()['requestedFrame']
+        if not frame:
+            raise ValueError('播放指针尚未就绪。')
+        p = self.document.project
+        candidates = []
+        if self.selected:
+            try:
+                sel_row = self._row(self.selected)
+                candidates.append(sel_row)
+            except Exception:
+                pass
+        for m in p.mappings:
+            if not m.ignored and m not in candidates:
+                candidates.append(m)
+        target = None
+        for m in candidates:
+            if valid_time(m.start, m.end):
+                first, last = index.frame_span(m.start, m.end)
+                if first < frame <= last:
+                    target = m
+                    break
+        if target is None:
+            raise ValueError('当前播放指针未落在任何可切分的字幕片段内部。')
+        self._ensure_cue_unlocked(target.id, p)
+        return self._razor({'id': target.id, 'frame': frame})
+
+    def _shift_row_to_playhead(self, payload):
+        index = self.media_controller.index
+        if index is None:
+            raise ValueError('请先载入音视频。')
+        edge = str(payload.get('edge') or 'first')
+        if edge not in ('first', 'last'):
+            raise ValueError('请选择对齐入点或出点。')
+        row = self._row(payload.get('id', self.selected))
+        if not valid_time(row.start, row.end):
+            return self._boundary({'id': row.id, 'edge': edge}, current=True)
+        frame = self.media_controller.snapshot()['displayedFrame'] or self.media_controller.snapshot()['requestedFrame']
+        if not frame:
+            raise ValueError('播放指针尚未就绪。')
+        first, last = index.frame_span(row.start, row.end)
+        delta = (frame - first) if edge == 'first' else (frame - last)
+        if delta == 0:
+            return False
+        return self._move_frames_group(row.id, delta)
+
+    def _row_lead_in_out(self, payload):
+        index = self.media_controller.index
+        row = self._row(payload.get('id', self.selected))
+        if not valid_time(row.start, row.end):
+            raise ValueError('当前句尚未设置有效起止时间。')
+        edge = str(payload.get('edge') or 'in')
+        ms = float(payload.get('ms', 150) or 150) / 1000.0
+        dur = index.duration if index is not None else (self.document.project.video.get('duration') or 86400.0)
+        if edge == 'in':
+            new_start = max(0.0, row.start - ms)
+            if abs(new_start - row.start) < 1e-6:
+                return False
+            return self.editor.set_time(row.id, start=new_start, end=row.end)
+        new_end = min(dur, row.end + ms)
+        if abs(new_end - row.end) < 1e-6:
+            return False
+        return self.editor.set_time(row.id, start=row.start, end=new_end)
+
+    def _ass_adjust_layer(self, payload):
+        p = self.document.project
+        ids = self._target_cue_ids(payload)
+        delta = self._integer(payload, 'delta', 1)
+        changed = False
+        with self.history.transaction(p, '调整 ASS 图层层级') as draft:
+            fx_map = dict(draft.settings.get('cue_ass_effects') or {})
+            for cid in ids:
+                entry = dict(fx_map.get(cid) or {})
+                cur = int(entry.get('layer', 0) or 0)
+                nxt = max(0, min(999, cur + delta))
+                if nxt != cur:
+                    if nxt == 0:
+                        entry.pop('layer', None)
+                    else:
+                        entry['layer'] = nxt
+                    if not self._is_empty_cue_fx_entry(entry):
+                        fx_map[cid] = entry
+                    else:
+                        fx_map.pop(cid, None)
+                    changed = True
+            draft.settings['cue_ass_effects'] = fx_map
+        if changed:
+            self._changed(preview_dirty=True)
+        return changed
+
+    def _prompt_main(self, payload):
+        from PySide6.QtWidgets import QInputDialog
+        row = self._row(payload.get('id', self.selected))
+        document, revision = self.document, self.document.revision
+        cur_val = mapping_text(document.project, row)
+        text, accepted = QInputDialog.getMultiLineText(None, '编辑字幕正文', '字幕内容', cur_val)
+        if accepted:
+            if self.document is not document or document.revision != revision:
+                raise ValueError('工程已变化，请重新打开此句。')
+            self._sync_text_edit(row.id, text)
+
+    def _save_ui_prefs(self, patch: dict | None = None):
+        from . import shortcut_registry
+        if patch is None:
+            self._ui_prefs = shortcut_registry.save_ui_preferences(self.storage_dir, self._ui_prefs)
+        else:
+            self._ui_prefs = shortcut_registry.update_ui_preferences(self.storage_dir, patch)
+        self._resolved_shortcuts_cache = shortcut_registry.resolve_shortcuts(self._ui_prefs)
+
+    def _set_preview_quality(self, quality):
+        q = str(quality or 'auto').strip().lower()
+        if q not in ('auto', 'hd', '720p', '540p'):
+            raise ValueError('预览画质档位仅支持 auto / hd / 720p / 540p。')
+        self.media_controller.set_preview_quality(q)
+        if self._ui_prefs.get('previewQuality') != q:
+            self._save_ui_prefs({'previewQuality': q})
+            self._refresh(False)
+
+    def _set_drag_scope(self, payload):
+        scope = str(payload.get('scope') or payload.get('mode') or 'global').strip().lower()
+        if scope not in ('global', 'single', 'auto'):
+            raise ValueError('拖动范围仅支持 global / single / auto。')
+        if self._ui_prefs.get('dragScopeMode') != scope:
+            self._save_ui_prefs({'dragScopeMode': scope})
+            self._refresh(False)
+
+    def _set_video_detached(self, payload):
+        changed = False
+        if 'detached' in payload:
+            val = bool(payload.get('detached'))
+            if val != self._video_detached:
+                self._video_detached = val
+                changed = True
+        if 'alwaysOnTop' in payload:
+            top_val = bool(payload.get('alwaysOnTop'))
+            if self._ui_prefs.get('detachedAlwaysOnTop') != top_val:
+                self._save_ui_prefs({'detachedAlwaysOnTop': top_val})
+                changed = True
+        if changed:
+            self._refresh(False)
+
+    @Slot(str, str, result='QVariantList')
+    def checkShortcutConflicts(self, action_id, sequence):
+        from . import shortcut_registry
+        return shortcut_registry.find_binding_conflicts(self._ui_prefs, str(action_id or ''), str(sequence or ''))
+
+    def _shortcuts_set_conflict(self, payload):
+        from . import shortcut_registry
+        grp = str(payload.get('group') or '').strip()
+        side = str(payload.get('side') or payload.get('source') or '').strip().lower()
+        if side not in ('ae_pr', 'aegisub'):
+            raise ValueError('冲突键位归属仅支持 ae_pr 或 aegisub。')
+        disk_prefs = shortcut_registry.load_ui_preferences(self.storage_dir)
+        merged_prefs = dict(disk_prefs)
+        conf = dict(self._ui_prefs.get('shortcutConflicts') or disk_prefs.get('shortcutConflicts') or {})
+        overrides = dict(self._ui_prefs.get('shortcutOverrides') or disk_prefs.get('shortcutOverrides') or {})
+        valid_groups = {g['id'] for g in shortcut_registry.CONFLICT_GROUPS}
+        if grp == 'all':
+            for gid in valid_groups:
+                conf[gid] = side
+            merged_prefs['shortcutBasePreset'] = side
+        elif grp in valid_groups:
+            conf[grp] = side
+        else:
+            raise ValueError('未知的冲突快捷键分组。')
+        merged_prefs['shortcutConflicts'] = conf
+        merged_prefs['shortcutOverrides'] = overrides
+        cleaned, notices = shortcut_registry.reconcile_override_conflicts(merged_prefs)
+        self._save_ui_prefs({
+            'shortcutBasePreset': cleaned['shortcutBasePreset'],
+            'shortcutConflicts': cleaned['shortcutConflicts'],
+            'shortcutOverrides': cleaned['shortcutOverrides'],
+        })
+        self._refresh(False)
+        if notices:
+            self._message('；'.join(notices[:2]))
+        return True
+
+    def _shortcuts_set_override(self, payload):
+        from . import shortcut_registry
+        act = str(payload.get('action') or '').strip()
+        seq = str(payload.get('sequence') or '').strip()
+        replace_conflicts = bool(payload.get('replaceConflicts', True))
+        valid_actions = {r[0] for r in shortcut_registry.ACTION_DEFINITIONS}
+        if act not in valid_actions:
+            raise ValueError('未知的快捷键功能项。')
+        disk_prefs = shortcut_registry.load_ui_preferences(self.storage_dir)
+        base_prefs = dict(disk_prefs)
+        base_prefs['shortcutBasePreset'] = self._ui_prefs.get('shortcutBasePreset', disk_prefs.get('shortcutBasePreset', 'ae_pr'))
+        base_prefs['shortcutConflicts'] = dict(self._ui_prefs.get('shortcutConflicts') or disk_prefs.get('shortcutConflicts') or {})
+        overrides = dict(self._ui_prefs.get('shortcutOverrides') or disk_prefs.get('shortcutOverrides') or {})
+        if payload.get('reset') is True:
+            overrides.pop(act, None)
+        else:
+            if seq:
+                reserved_hits = [
+                    c for c in shortcut_registry.find_binding_conflicts(base_prefs, act, seq)
+                    if str(c.get('id', '')).startswith('reserved_')
+                ]
+                if reserved_hits:
+                    raise ValueError(f'按键 {seq} 属于固定热键「{reserved_hits[0]["label"]}」，不可占用。')
+                conflicts = shortcut_registry.find_binding_conflicts(base_prefs, act, seq)
+                if conflicts and not replace_conflicts:
+                    names = '、'.join(c['label'] for c in conflicts)
+                    raise ValueError(f'按键 {seq} 已被「{names}」占用。')
+                for c in conflicts:
+                    overrides[c['id']] = ''
+            overrides[act] = seq
+        base_prefs['shortcutOverrides'] = overrides
+        cleaned, notices = shortcut_registry.reconcile_override_conflicts(base_prefs)
+        self._save_ui_prefs({'shortcutOverrides': cleaned['shortcutOverrides']})
+        self._refresh(False)
+        if notices:
+            self._message('；'.join(notices[:2]))
+        return True
+
+    def _shortcuts_reset_all(self, payload):
+        from . import shortcut_registry
+        preset = str(payload.get('preset') or 'ae_pr').strip().lower()
+        if preset not in ('ae_pr', 'aegisub', 'classic'):
+            raise ValueError('预设方案仅支持 ae_pr / aegisub / classic。')
+        side = 'aegisub' if preset == 'aegisub' else 'ae_pr'
+        self._save_ui_prefs({
+            'shortcutBasePreset': preset,
+            'shortcutConflicts': {g['id']: side for g in shortcut_registry.CONFLICT_GROUPS},
+            'shortcutOverrides': {},
+        })
+        self._refresh(False)
+        label_map = {'ae_pr': 'AE + PR 标准', 'aegisub': 'Aegisub 字幕组', 'classic': 'Lyria 经典'}
+        self._message(f"已恢复为「{label_map[preset]}」默认快捷键配置。")
+        return True
 
     def _multi_toggle(self,payload):
         row=self._row(payload.get('id'));selected=self._boolean(payload,'selected',False)
@@ -2471,6 +2783,13 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             self._hold_playing_interval();self._message(('重做：' if redo else '撤销：')+label)
 
     def _settings(self,payload):
+        key=payload.get('key')
+        if key=='previewQuality':
+            self._set_preview_quality(payload.get('value'))
+            return
+        if key=='dragScopeMode':
+            self._set_drag_scope({'scope': payload.get('value')})
+            return
         allowed={
             'motion':'motion','subtitlePreview':'subtitle_preview','libassPreview':'libass_preview',
             'playerRounded':'player_rounded','playerGlass':'player_glass','apiEnabled':'api_auto_review',
@@ -3173,6 +3492,10 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             if not ids:raise ValueError('没有已打轴的有效句子可用于生成卡拉 OK。')
         else:
             ids=self._target_cue_ids(payload)
+            if len(ids) == 1:
+                self._ensure_cue_unlocked(ids[0], p)
+        overwrite_all = bool(payload.get('overwriteExisting', False))
+        locked_set = set(p.settings.get('manual_locked_ids') or ())
         updated=0
         skipped_measured=0
         with self.history.transaction(p,'全曲生成卡拉 OK 音节轴' if scope=='all' else '生成卡拉 OK 音节轴') as draft:
@@ -3181,10 +3504,16 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             rows_map={m.id:m for m in draft.mappings}
             targets=[]
             for cid in ids:
+                if cid in locked_set:
+                    skipped_measured+=1
+                    continue
                 m=rows_map.get(cid)
                 if m is None or not valid_time(m.start,m.end):
                     continue
                 existing=list(getattr(m,'karaoke_units',()))
+                if existing and scope == 'all' and not overwrite_all:
+                    skipped_measured+=1
+                    continue
                 if preserve_measured and existing and any(u.get('origin') in ('nextfire','qwen','manual') for u in existing):
                     skipped_measured+=1
                     continue
@@ -3208,9 +3537,42 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                 self._message(f'已保留 {skipped_measured} 句现有声学/人工逐字卡拉 OK 数据（未覆盖）。')
                 return True
             raise ValueError('目标句缺少有效起止时间或歌词正文，无法生成卡拉 OK。')
+        if self.selected in [m.id for m, _ in targets]:
+            self._karaoke_tap_cursor = (self.selected, 0)
         self._changed(preview_dirty=True)
-        extra=f'（已保留 {skipped_measured} 句声学/精修数据）' if skipped_measured else ''
+        extra=f'（已保留 {skipped_measured} 句既有/锁定数据）' if skipped_measured else ''
         self._message(f'已为 {updated} 句生成卡拉 OK 逐字音节轴{extra}（可一步撤销）。')
+        return True
+
+    @Slot(str, result='QVariantList')
+    def graphemeSplitOffsets(self, text):
+        from lyricsync.graphemes import character_gaps
+        s = str(text or '')
+        if not s:
+            return []
+        gaps = character_gaps(s)
+        if len(gaps) <= 2:
+            return []
+        out = []
+        for off in gaps[1:-1]:
+            left = s[:off]
+            right = s[off:]
+            if left and right:
+                out.append({'offset': int(off), 'label': f'{left} | {right}'})
+        return out
+
+    def _ensure_cue_unlocked(self, cue_id: str, project=None):
+        proj = project or self.document.project
+        if self._candidate_source != 'main' or self._alignment_preview.active:
+            raise ValueError('当前处于只读预览状态，请先切回可编辑主时间轴。')
+        if cue_id in (proj.settings.get('manual_locked_ids') or ()):
+            raise ValueError('此句已锁定，请先解锁再修改卡拉 OK 音节。')
+
+    def _karaoke_reset_tap_cursor(self, payload):
+        cid = str(payload.get('cueId') or self.selected or '')
+        idx = int(payload.get('index', 0) or 0)
+        self._karaoke_tap_cursor = (cid, max(0, idx))
+        self._refresh(False)
         return True
 
     def _karaoke_tap_next_boundary(self,payload):
@@ -3218,33 +3580,28 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         p=self.document.project
         cid=str(payload.get('cueId') or self.selected or '')
         if not cid:raise ValueError('请先选择要敲拍打点的字幕句。')
+        self._ensure_cue_unlocked(cid, p)
         m=self._row(cid)
         units=list(getattr(m,'karaoke_units',()))
         if len(units)<2:raise ValueError('当前句需至少包含 2 个音节，请先拆分音节或生成卡拉 OK 初稿。')
         raw_t=payload.get('timeSeconds')
-        t=float(raw_t) if raw_t is not None else float(self.media_controller.snapshot().get('positionSeconds') or 0.0)
+        t=float(raw_t) if raw_t is not None else float(self.media_controller.live_position_seconds())
+        max_b = len(units) - 2
         b_idx=payload.get('boundaryIndex')
         if b_idx is not None:
             idx=int(b_idx)
         else:
-            # Choose the nearest interior boundary ahead of / near current playhead inside valid room
-            idx=None
-            for i in range(len(units)-1):
-                if units[i]['start']+0.03<=t<=units[i+1]['end']-0.03 and units[i]['end']>=t-0.08:
-                    idx=i;break
-            if idx is None:
-                best_dist=float('inf')
-                for i in range(len(units)-1):
-                    if units[i]['start']+0.03<=t<=units[i+1]['end']-0.03:
-                        d=abs(units[i]['end']-t)
-                        if d<best_dist:best_dist=d;idx=i
-            if idx is None:
-                raise ValueError('当前播放位置不在任何可移动的字分界区间内，请先将播放头移入该句。')
-        updated=kmod.move_karaoke_boundary(units,idx,t)
+            cur_cid, cur_idx = self._karaoke_tap_cursor
+            idx = cur_idx if (cur_cid == cid and 0 <= cur_idx <= max_b) else 0
+        updated=kmod.tap_karaoke_boundary(units,idx,t)
         with self.history.transaction(p,'敲拍落定卡拉 OK 字分界') as draft:
             target=next(r for r in draft.mappings if r.id==cid)
             target.karaoke_units=updated
+        next_idx = idx + 1 if idx < max_b else 0
+        self._karaoke_tap_cursor = (cid, next_idx)
         self._changed(preview_dirty=True)
+        if idx >= max_b:
+            self._message('本句字拍已全部敲完（拍点游标已归零，可继续重敲或切至下一句）。')
         return True
 
     def _karaoke_move_boundary(self,payload):
@@ -3252,6 +3609,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         p=self.document.project
         cid=str(payload.get('cueId') or self.selected or '')
         if not cid:raise ValueError('请先选择要微调卡拉 OK 的字幕句。')
+        self._ensure_cue_unlocked(cid, p)
         boundary_idx=self._integer(payload,'boundaryIndex')
         new_t=float(payload.get('timeSeconds'))
         m=self._row(cid)
@@ -3260,6 +3618,8 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         with self.history.transaction(p,'调整卡拉 OK 音节边界') as draft:
             target=next(r for r in draft.mappings if r.id==cid)
             target.karaoke_units=updated
+        max_b = max(0, len(updated) - 2)
+        self._karaoke_tap_cursor = (cid, min(max_b, boundary_idx + 1))
         self._changed(preview_dirty=True)
         return True
 
@@ -3268,12 +3628,13 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         p=self.document.project
         cid=str(payload.get('cueId') or self.selected or '')
         if not cid:raise ValueError('请先选择字幕句。')
+        self._ensure_cue_unlocked(cid, p)
         unit_idx=self._integer(payload,'unitIndex')
         ruby=str(payload.get('ruby','') or '').strip()
         m=self._row(cid)
         if not getattr(m,'karaoke_units',()):raise ValueError('当前句尚无卡拉 OK 音节数据。')
         updated=kmod.update_unit_ruby(m.karaoke_units,unit_idx,ruby)
-        with self.history.transaction(p,'修改卡拉 OK 假名注音') as draft:
+        with self.history.transaction(p,'修改卡拉 OK 注音') as draft:
             target=next(r for r in draft.mappings if r.id==cid)
             target.karaoke_units=updated
         self._changed(preview_dirty=True)
@@ -3284,6 +3645,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         p=self.document.project
         cid=str(payload.get('cueId') or self.selected or '')
         if not cid:raise ValueError('请先选择字幕句。')
+        self._ensure_cue_unlocked(cid, p)
         unit_idx=self._integer(payload,'unitIndex')
         offset=self._integer(payload,'textOffset',1)
         m=self._row(cid)
@@ -3301,6 +3663,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         p=self.document.project
         cid=str(payload.get('cueId') or self.selected or '')
         if not cid:raise ValueError('请先选择字幕句。')
+        self._ensure_cue_unlocked(cid, p)
         unit_idx=self._integer(payload,'unitIndex')
         m=self._row(cid)
         if not getattr(m,'karaoke_units',()):raise ValueError('当前句尚无卡拉 OK 音节数据。')
@@ -3308,6 +3671,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         with self.history.transaction(p,'合并卡拉 OK 音节') as draft:
             target=next(r for r in draft.mappings if r.id==cid)
             target.karaoke_units=updated
+        self._karaoke_tap_cursor = (cid, min(max(0, len(updated) - 2), self._karaoke_tap_cursor[1]))
         self._changed(preview_dirty=True)
         return True
 
@@ -3315,12 +3679,18 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         p=self.document.project
         scope=str(payload.get('scope','selected') or 'selected')
         ids=[m.id for m in p.mappings] if scope=='all' else self._target_cue_ids(payload)
+        if scope != 'all' and len(ids) == 1:
+            self._ensure_cue_unlocked(ids[0], p)
+        locked_set = set(p.settings.get('manual_locked_ids') or ())
+        cleared = 0
         with self.history.transaction(p,'清空卡拉 OK 音节轴') as draft:
             for m in draft.mappings:
-                if m.id in ids and m.karaoke_units:
+                if m.id in ids and m.id not in locked_set and m.karaoke_units:
                     m.karaoke_units=[]
+                    cleared += 1
+        self._karaoke_tap_cursor = (self.selected or '', 0)
         self._changed(preview_dirty=True)
-        self._message(f'已清空 {len(ids)} 句卡拉 OK 音节数据（可撤销）。')
+        self._message(f'已清空 {cleared} 句卡拉 OK 音节数据（可撤销）。')
         return True
 
     def _karaoke_set_export_mode(self,payload):
@@ -3901,6 +4271,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
 
     def _reset_transient(self):
         self._review_new_context=None
+        self._release_recovery_locks()
         self._candidate_init()
         self._vocal_retry_options = None
         self._ocr_settings_pending=False;self._ocr_settings_job=None
@@ -3910,6 +4281,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         self._alignment_preview.clear()
         self._alignment_check_context=None;self._alignment_checked={};self._alignment_selection=None
         self._manual_axis_mode=False;self._manual_start_frame=None;self._multi_selected.clear()
+        self._karaoke_tap_cursor=('',0)
         self._alignment={};self._alignment_retry=None;self._api_resume=None;self._api_resume_context=None;self._qc=dict(inputPath='',mode='local',issues=[],summary={},status='尚未运行',available=True);self._qc_preview=None
         self.api_state={'status':'尚未调用 AI 接口','models':self.api_state.get('models',[])}
         self._unconfirmed_only=False;self._editor_active=False;self._editor_composing=False;self._editor_id='';self._ime_commit_pending=False;self._hold_cue_selection=False;self._close_dialog={}
@@ -3946,7 +4318,53 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             if self.selected in active and self._all_rows[self._row_positions[self.selected]]['firstFrame']==self._all_rows[self._row_positions[latest]]['firstFrame']:return
             if latest==self.selected:return
             self.selected=latest
-            self._timeline_selection=False;self._confirmed_selection='';self._refresh(False)
+            self._timeline_selection=False;self._confirmed_selection=''
+            if self.media_controller.snapshot().get('playing') and self._state and self._active_rows:
+                self._refresh_selection_fast()
+            else:
+                self._refresh(False)
+
+    def _refresh_selection_fast(self):
+        """Lightweight playback row-follow update without deep-copying unrelated project subsystems."""
+        if not self._state or not self._all_rows:
+            self._refresh(False)
+            return
+        active_items = self._active_rows
+        collapse_active = self._effective_collapse_fx()
+        position = self._active_positions.get(self.selected, -1)
+        if position < 0 and not collapse_active:
+            position = self._row_positions.get(self.selected, -1)
+        visible_position = self._visible_positions.get(self.selected, -1)
+        context_first = max(0, min(position - 2, len(active_items) - 5)) if position >= 0 else 0
+        timeline_context = active_items[context_first:context_first + 5] if position >= 0 else []
+        ordered = sorted(active_items, key=lambda row: row['number'])
+        display_position = next((n for n, row in enumerate(ordered) if row['id'] == self.selected), -1)
+        current_item = (active_items[position] if 0 <= position < len(active_items)
+                        else (self._all_rows[self._row_positions[self.selected]] if self.selected in self._row_positions else {}))
+        selection = dict(
+            current=current_item,
+            previous=ordered[display_position - 1] if display_position > 0 else {},
+            previousTimed=next((row for row in reversed(ordered[:max(0, display_position)])
+                                if row['firstFrame'] > 0 and row['lastFrame'] >= row['firstFrame']), {}),
+            next=ordered[display_position + 1] if 0 <= display_position < len(ordered) - 1 else {},
+            previousVisible=self.model.items[visible_position - 1] if visible_position > 0 else {},
+            nextVisible=self.model.items[visible_position + 1] if 0 <= visible_position < len(self.model.items) - 1 else {},
+        )
+        if self._karaoke_tap_cursor[0] != self.selected:
+            self._karaoke_tap_cursor = (self.selected or '', 0)
+        from .review_actions import selection_state
+        raw_position = self._row_positions.get(self.selected, -1)
+        self._state.update(
+            selectedId=self.selected,
+            selectedVisibleIndex=visible_position,
+            selectedTimelineIndex=position,
+            timelineContext=timeline_context,
+            timelineContextFirstIndex=context_first,
+            selection=selection,
+            speakerSelection=selection_state(self, self._all_rows, raw_position),
+            karaokeTapIndex=int(self._karaoke_tap_cursor[1] if self._karaoke_tap_cursor[0] == self.selected else 0),
+        )
+        self.stateChanged.emit()
 
     def _new_from_review(self):
         if self.stage != 'review' or self._startup_visible:
@@ -4032,10 +4450,122 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         if not skip_refresh:
             self._refresh(False)
 
-    def _replace_guard(self,callback):
+    def _has_pending_explicit_save(self) -> bool:
+        return bool((self._save_running and self._save_running[2]) or (self._save_pending and self._save_pending[2]))
+
+    def _run_after_explicit_saves(self, callback):
+        if self._has_pending_explicit_save():
+            self._after_explicit_save_callbacks.append(callback)
+        else:
+            callback()
+
+    def _release_recovery_locks(self):
+        import os
+        locks = getattr(self, '_recovery_primary_locks', None)
+        if not locks:
+            return
+        for _key, fd in list(locks.items()):
+            try:
+                if isinstance(fd, int) and fd >= 0:
+                    if os.name == 'nt':
+                        import msvcrt
+                        try:
+                            os.lseek(fd, 0, os.SEEK_SET)
+                            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                        except OSError:
+                            pass
+                    os.close(fd)
+            except Exception:
+                pass
+        locks.clear()
+
+    def _resolve_recovery_target(self, document_id: str) -> str:
+        import hashlib, os
+        from lyricsync.project_document import recovery_file_path, safe_document_file_key
+        from lyricsync.storage import canonical, confined_storage_file
+        doc_key = safe_document_file_key(document_id)
+        primary = recovery_file_path(self.storage_dir, document_id, None)
+        lock_id = hashlib.sha256((canonical(self.storage_dir) + '|' + doc_key).encode('utf-8')).hexdigest()[:32]
+        claimed_primary = lock_id in self._recovery_primary_locks
+        if not claimed_primary:
+            foreign_unrecovered = False
+            if primary.is_file():
+                try:
+                    raw_obj = json.loads(primary.read_text(encoding='utf-8-sig'))
+                    prev_sid = raw_obj.get('recovery_session')
+                    rev = raw_obj.get('revision', 0)
+                    saved_rev = raw_obj.get('saved_revision', -1)
+                    if isinstance(prev_sid, str) and prev_sid and prev_sid != self._recovery_session_id and rev != saved_rev:
+                        foreign_unrecovered = True
+                except Exception:
+                    foreign_unrecovered = True
+            if not foreign_unrecovered:
+                self.storage_dir.mkdir(parents=True, exist_ok=True)
+                lock_path = confined_storage_file(self.storage_dir, f'.{doc_key}.recovery.lock')
+                fd = -1
+                try:
+                    fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+                    if os.stat(fd).st_size == 0:
+                        os.write(fd, b'L')
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    if os.name == 'nt':
+                        import msvcrt
+                        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                    else:
+                        import fcntl
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    self._recovery_primary_locks[lock_id] = fd
+                    claimed_primary = True
+                except OSError:
+                    if fd >= 0:
+                        try:
+                            os.close(fd)
+                        except OSError:
+                            pass
+        if claimed_primary:
+            return str(primary)
+        return str(recovery_file_path(self.storage_dir, document_id, self._recovery_session_id))
+
+    def _replace_guard(self, callback):
+        req_doc = self.document
+        req_stamp = (req_doc.id, req_doc.revision)
+
+        def guarded_run(expected_doc, expected_stamp):
+            if self.document is not expected_doc:
+                return
+            if self._editor_active or self._editor_composing:
+                if self._has_close_reasons():
+                    self._continuation = lambda: self._run_after_explicit_saves(
+                        lambda d=self.document, st=(self.document.id, self.document.revision): guarded_run(d, st)
+                    )
+                    self._show_close()
+                else:
+                    self._error('等待保存期间正在输入字幕内容，已保留当前工程；请先完成输入并保存后再切换。')
+                    self._refresh(False)
+                return
+            if (self.document.id, self.document.revision) != expected_stamp:
+                # Document changed after the switch was queued or confirmed; re-guard cleanly!
+                self._replace_guard(callback)
+                return
+            callback()
+
+        if self._editor_active or self._editor_composing:
+            if self._has_close_reasons():
+                self._continuation = lambda: self._run_after_explicit_saves(
+                    lambda d=self.document, st=(self.document.id, self.document.revision): guarded_run(d, st)
+                )
+                self._show_close()
+            else:
+                raise ValueError('请先按 Esc 完成当前字幕编辑，再切换工程。')
+            return
+
         if self._has_close_reasons():
-            self._continuation=callback;self._show_close()
-        else:callback()
+            self._continuation = lambda: self._run_after_explicit_saves(
+                lambda d=self.document, st=(self.document.id, self.document.revision): guarded_run(d, st)
+            )
+            self._show_close()
+        else:
+            self._run_after_explicit_saves(lambda: guarded_run(req_doc, req_stamp))
 
     def _open_project(self,payload):
         path=self._path(payload,title='打开工程',filter='Lyria 工程 (*.lyria);;所有文件 (*)')
@@ -4044,9 +4574,8 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         def begin():
             original = self.document
             stamp = (original.id, original.revision)
-            def completed(document,error):
-                if error:raise error
-                if self.document is not original or (original.id, original.revision) != stamp:
+            def apply_opened(document):
+                if self.document is not original or (original.id, original.revision) != stamp or self._editor_active or self._editor_composing:
                     raise ValueError('加载期间当前工程已改变，已保留现有编辑。请保存后重新打开。')
                 # Only a successfully read replacement document may retire the old source.
                 # Missing/absent video must never leave the previous project's PTS usable.
@@ -4061,10 +4590,19 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                 elif video:self._error('找不到原音视频文件；工程已打开，请重新指定素材位置。')
                 elif (document.project.settings.get('editing_grid_seconds')==.01 and
                       document.project.timebase.get('frame_coordinates')=='one-based-10ms-editing-grid'):
-                    # Rehydrate only explicitly saved pure-editing transport.
-                    # Opening a document is not permission to migrate its data or
-                    # invalidate candidates by rewriting settings/timebase.
                     self.media_controller.open_virtual(document.project.settings.get('editing_duration',300.))
+            def completed(document,error):
+                if error:raise error
+                if self._has_pending_explicit_save():
+                    def deferred():
+                        try:
+                            apply_opened(document)
+                        except Exception as exc:
+                            self._error(str(exc))
+                            self._refresh(False)
+                    self._after_explicit_save_callbacks.append(deferred)
+                    return
+                apply_opened(document)
             self._start_job('打开工程',lambda cancel,progress:load_document(path,recover=recovering),completed)
         self._replace_guard(begin)
 
@@ -4083,7 +4621,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             protected=[p for p in self._protected_paths() if not self.path or canonical(p)!=canonical(self.path)]
             if self.path and canonical(path)!=canonical(self.path):protected.append(self.path)
             protect_output(path,protected)
-        target=str(path or self.storage_dir/(self.document.id+'.recovery.lyria'))
+        target=str(path) if path else self._resolve_recovery_target(self.document.id)
         if (explicit and self._save_running and self._save_pending and self._save_pending[2]
                 and canonical(target)!=canonical(self._save_pending[1])):
             raise ValueError('已有另一个另存为请求等待写入；本次未接受，请等待保存完成后再试。')
@@ -4107,11 +4645,15 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                 from lyricsync.storage import DocumentSizeError
                 from lyricsync.project_document import DocumentConflictError
                 self._autosave_status='保存失败';self._closing=False
+                if explicit:
+                    self._after_explicit_save_callbacks.clear()
                 self._error(str(error) if isinstance(error,(DocumentSizeError, DocumentConflictError)) else '工程保存失败：'+type(error).__name__)
             else:
                 if explicit:
                     if fork:
+                        old_doc_id = self.document.id
                         self.document.accept_saved_copy(snapshot)
+                        self._rebind_inflight_candidate_doc(old_doc_id, self.document.id)
                         self._entry_session['document'] = self.document.id
                         self._last_autosaved_revision = -1
                     self.path=target;self.document.mark_saved(revision);self._autosave_status='工程已保存'
@@ -4126,27 +4668,127 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
             if pending and pending[4]==self.epoch:
                 # Capture newest state for autosave; explicit intent preserves its path.
                 self._save(pending[2],pending[1] if pending[2] else None,new_context=pending[5])
-        identity=self._start_job('save',lambda cancel,progress:write_document(snapshot,target),completed,foreground=False)
+            elif not error and self._after_explicit_save_callbacks and not self._has_pending_explicit_save():
+                callbacks = list(self._after_explicit_save_callbacks)
+                self._after_explicit_save_callbacks.clear()
+                for cb in callbacks:
+                    cb()
+        session_tag = None if explicit else self._recovery_session_id
+        identity=self._start_job('save',lambda cancel,progress:write_document(snapshot,target,recovery_session=session_tag),completed,foreground=False)
         self._accepted_save_intents[identity]=intent
 
+    def _choose_recovery_branch(self, files: list[Path]) -> str:
+        from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton
+        from .native_theme import apply_dialog_theme
+        import datetime
+        dlg = QDialog(None)
+        dlg.setObjectName('recoveryBranchDialog')
+        dlg.setWindowTitle('选择要恢复的自动备份分支')
+        dlg.resize(620, 380)
+        lay = QVBoxLayout(dlg)
+        tip = QLabel('检测到多个自动备份点（包含不同窗口会话或历史快照）。请选择要恢复的分支，或点击「浏览其他备份文件…」：')
+        tip.setWordWrap(True)
+        lay.addWidget(tip)
+        lst = QListWidget()
+        lst.setObjectName('recoveryBranchList')
+        for idx, fp in enumerate(files):
+            mtime = datetime.datetime.fromtimestamp(fp.stat().st_mtime).strftime('%Y-%m-%d %H:%M:%S')
+            summary = fp.name
+            try:
+                raw_obj = json.loads(fp.read_text(encoding='utf-8-sig'))
+                proj = raw_obj.get('project') or {}
+                row_cnt = len(proj.get('mappings') or [])
+                sid = raw_obj.get('recovery_session') or '主会话'
+                media = (proj.get('inputs') or {}).get('video') or (proj.get('inputs') or {}).get('audio') or ''
+                media_name = Path(media).name if media else '无外部音视频'
+                summary = f"[{mtime}]  {media_name} · {row_cnt} 句字幕 · 会话 {sid}  ({fp.name})"
+            except Exception:
+                summary = f"[{mtime}]  {fp.name}"
+            item = QListWidgetItem(summary)
+            item.setData(Qt.ItemDataRole.UserRole, str(fp))
+            lst.addItem(item)
+            if idx == 0:
+                lst.setCurrentItem(item)
+        lay.addWidget(lst, 1)
+        chosen = {'path': ''}
+        lst.itemDoubleClicked.connect(lambda it: (chosen.update(path=str(it.data(Qt.ItemDataRole.UserRole))), dlg.accept()))
+        btns = QHBoxLayout()
+        browse_btn = QPushButton('浏览其他备份文件…')
+        def on_browse():
+            p, _ = QFileDialog.getOpenFileName(dlg, '选择自动备份文件', str(files[0]), 'Lyria 自动备份 (*.recovery.lyria *.lyria.bak *.pipeline.lyricsync.json)')
+            if p:
+                chosen['path'] = p
+                dlg.accept()
+        browse_btn.clicked.connect(on_browse)
+        btns.addWidget(browse_btn)
+        btns.addStretch(1)
+        cancel_btn = QPushButton('取消')
+        cancel_btn.clicked.connect(dlg.reject)
+        ok_btn = QPushButton('恢复所选分支')
+        ok_btn.setProperty('primary', True)
+        def on_ok():
+            cur = lst.currentItem()
+            if cur is not None:
+                chosen['path'] = str(cur.data(Qt.ItemDataRole.UserRole))
+                dlg.accept()
+        ok_btn.clicked.connect(on_ok)
+        btns.addWidget(cancel_btn)
+        btns.addWidget(ok_btn)
+        lay.addLayout(btns)
+        apply_dialog_theme(dlg)
+        dlg.exec()
+        return chosen['path']
+
     def _restore_recovery(self,payload):
+        if self._editor_active or self._editor_composing:
+            raise ValueError('请先完成当前文字输入，再恢复自动备份。')
         path=payload.get('path')
         if not path:
-            files=sorted(self.storage_dir.glob('*.recovery.lyria'),key=lambda p:p.stat().st_mtime,reverse=True)
-            initial=str(files[0]) if files else str(self.storage_dir)
-            path,_=QFileDialog.getOpenFileName(None,'选择自动备份文件',initial,'Lyria 自动备份 (*.recovery.lyria *.lyria.bak *.pipeline.lyricsync.json)')
+            files=sorted(
+                list(self.storage_dir.glob('*.recovery.lyria')) + list(self.storage_dir.glob('*.pipeline.lyricsync.json')),
+                key=lambda p:p.stat().st_mtime,
+                reverse=True,
+            )
+            if len(files) >= 2:
+                path = self._choose_recovery_branch(files)
+            else:
+                initial=str(files[0]) if files else str(self.storage_dir)
+                path,_=QFileDialog.getOpenFileName(None,'选择自动备份文件',initial,'Lyria 自动备份 (*.recovery.lyria *.lyria.bak *.pipeline.lyricsync.json)')
             if not path:return
         if str(path).endswith('.pipeline.lyricsync.json'):
             def begin():
+                if self._editor_active or self._editor_composing:
+                    raise ValueError('请先完成当前文字输入，再恢复自动备份。')
+                original = self.document
+                stamp = (original.id, original.revision)
                 from lyricsync.storage import load_project
-                def completed(project,error):
-                    if error:raise error
-                    self._new();self.document=ProjectDocument(project=project);self.editor=Editor(project,self.history,self._changed)
+                def apply_pipeline_project(project):
+                    if self.document is not original or (original.id, original.revision) != stamp or self._editor_active or self._editor_composing:
+                        raise ValueError('加载备份期间当前工程已发生新修改，已保留现有编辑。请先保存后再恢复备份。')
+                    self.media_controller.clear()
+                    self.epoch+=1;self.autosave_timer.stop();self.layout_timer.stop();self._layout_running=False;self._layout_pending=False;self._layout_revision=-1;self._last_valid_preview_ass='';self._layout_boxes=[];self._save_running=None;self._save_pending=None
+                    self.document=ProjectDocument(project=project);self._reset_transient()
                     from lyricsync.project_document import infer_entry_mode
                     self._entry_mode=self.document.entry_mode=infer_entry_mode(project)
                     self._entry_reset();self._entry_select_mode(self._entry_mode)
-                    self.stage='review';self._changed();self._message('已从备份恢复进度，请及时另存为工程文件。')
+                    self.path='';self.document.saved_revision=-1
+                    self.history=History(context=self._history_context)
+                    self.editor=Editor(self.document.project,self.history,self._changed)
+                    self.selected='';self.stage='review';self._startup_visible=False;self._has_workspace=True
+                    self._changed();self._message('已从备份恢复进度，请及时另存为工程文件。')
                     if project.inputs.get('video') and Path(project.inputs['video']).is_file():self.media_controller.open(project.inputs['video'])
+                def completed(project,error):
+                    if error:raise error
+                    if self._has_pending_explicit_save():
+                        def deferred():
+                            try:
+                                apply_pipeline_project(project)
+                            except Exception as exc:
+                                self._error(str(exc))
+                                self._refresh(False)
+                        self._after_explicit_save_callbacks.append(deferred)
+                        return
+                    apply_pipeline_project(project)
                 self._start_job('正在恢复备份',lambda cancel,progress:load_project(path,recover=True),completed)
             self._replace_guard(begin)
         else:self._open_project({'path':path,'recovery':True})
@@ -4438,7 +5080,8 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         detached=deepcopy(self.document);index=deepcopy(self.media_controller.index)
         from .local_alignment_settings import effective_cache_root
         ocr_cache_root=effective_cache_root(self.storage_dir)
-        checkpoint=self.storage_dir/(self.document.id+'.pipeline.lyricsync.json')
+        from lyricsync.project_document import pipeline_checkpoint_path
+        checkpoint=pipeline_checkpoint_path(self.storage_dir, self.document.id, self._recovery_session_id)
         def work(cancel,progress):
             captured=capture_source(detached,'ocr',index,cancel=cancel)
             project=Project.from_dict(detached.project.to_dict())
@@ -4647,6 +5290,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         snapshot.inputs.update({f'_protected_export_{n}':pt for n,pt in enumerate(self._protected_paths())})
         index=self.media_controller.index
         revision=self.document.revision
+        width_measurer=self._build_karaoke_width_measurer(snapshot)
         cancel_ev=threading.Event()
         self._hardsub_cancel_event=cancel_ev
         def work(cancel,progress):
@@ -4675,6 +5319,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                 progress_callback=on_progress,
                 cancel_event=cancel_ev,
                 content_mode=mode,
+                measure_width=width_measurer,
             )
         def completed(result,error):
             if self._hardsub_cancel_event is cancel_ev:
@@ -4994,7 +5639,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
                                {'cache_root': cache_root}, 'nvidia_online')
             elif vendor == 'amd':
                 from lyricsync.online_amd import install as install_amd
-                ok = svc.start(lambda cancel, progress: install_amd(app, target, cancel, progress),
+                ok = svc.start(lambda cancel, progress: install_amd(app, target, cancel, progress, source_mode=source_mode),
                                {'cache_root': cache_root}, 'amd_online')
             else:
                 raise ValueError('不支持的显卡安装厂商。')
@@ -5904,6 +6549,7 @@ class Bridge(AudioSourceAnalysis, CandidateWorkspace, QObject):
         if spec_mod is not None:
             spec_mod.shutdown_workers(timeout=0.,controller=self)
         self.media_controller.close()
+        self._release_recovery_locks()
         self._status='正在等待文件保存与后台任务结束…'
         self._refresh(False)
         self._shutdown_timer.start()

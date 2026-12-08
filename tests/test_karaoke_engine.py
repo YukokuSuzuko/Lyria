@@ -152,7 +152,7 @@ def test_legacy_project_with_stored_graph_and_projection_defaults_without_mutati
 
 @pytest.mark.parametrize("damage",[
     {"index":True}, {"index":1}, {"start":float("nan")}, {"end":float("inf")}, {"start":-.5},
-    {"start":1.}, {"source_end":3}, {"ruby":None}, {"ruby":"not kana"},
+    {"start":1.}, {"source_end":3}, {"ruby":None}, {"ruby":r"{\k10}"},
     {"morae":[dict(kana="漢",start=.1,end=.2)]}, {"kind":"other"}, {"origin":"vocal"},
     {"unknown":True}, {"text":""}, {"kind":"rest"}, {"morae":[dict(kana="き",start=.5,end=1.2)]},
     {"morae":[dict(kana="き",start=.3,end=.5,extra=1)]}, {"morae":[dict(kana="",start=.1,end=.4)]},
@@ -261,7 +261,7 @@ def test_edits_are_pure_clamped_and_rescale_morae():
     with pytest.raises(ValueError):
         k.move_karaoke_boundary(xs,1,.5)
     with pytest.raises(ValueError):
-        k.update_unit_ruby(xs,0,"fake1234")
+        k.update_unit_ruby(xs,0,"漢字注音")
 
 
 def test_splitting_and_merging_a_syllable_does_not_duplicate_kanji_or_ruby():

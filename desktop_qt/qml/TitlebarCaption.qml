@@ -9,6 +9,7 @@ Item {
     objectName: "titlebarCaption"
     required property var targetWindow
     required property var chrome
+    property bool externalDragHandled: false
     readonly property bool available: !!chrome && chrome.enabled
     Label {
         anchors.fill: parent
@@ -31,7 +32,7 @@ Item {
         property bool moveRequested: false
         onPressed: mouse => { pressPoint = Qt.point(mouse.x, mouse.y); moveRequested = false }
         onPositionChanged: mouse => {
-            if (!pressed || moveRequested) return
+            if (caption.externalDragHandled || !pressed || moveRequested) return
             if (Math.abs(mouse.x - pressPoint.x) + Math.abs(mouse.y - pressPoint.y) < Qt.styleHints.startDragDistance) return
             moveRequested = true
             caption.chrome.startMove(caption.targetWindow)

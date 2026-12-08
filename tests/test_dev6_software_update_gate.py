@@ -36,8 +36,8 @@ def test_pagination_network_limit_and_empty():
     calls=[]
     def pages(i):
         calls.append(i)
-        return [release('v0.3.4')]*100 if i==1 else [release('v0.7.2')]
-    assert updater.check_releases(fetch=pages).tag=='v0.7.2' and calls==[1,2]
+        return [release('v0.3.4')]*100 if i==1 else [release('v9.9.9')]
+    assert updater.check_releases(fetch=pages).tag=='v9.9.9' and calls==[1,2]
     for exc,expected in ((OSError(),'unavailable'),(PermissionError(),'rate_limited')):
         def fail(i):raise exc
         assert updater.check_releases(fetch=fail).state==expected

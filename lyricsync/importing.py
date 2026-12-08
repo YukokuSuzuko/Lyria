@@ -68,7 +68,7 @@ def apply_imported_appearance(project, ids=None):
     by_id = {row.id: row for row in candidate.mappings}
     for row in project.mappings:
         other = by_id[row.id]
-        for key in ('speaker_name', 'speaker_id', 'speaker_style', 'style_id', 'style_overrides'):
+        for key in ('speaker_name', 'speaker_id', 'speaker_style', 'style_id', 'style_overrides', 'karaoke_units'):
             setattr(row, key, deepcopy(getattr(other, key)))
     return applied
 
@@ -82,6 +82,8 @@ def _apply_imported_appearance(project, ids=None):
     """
     from .styles import validate_profiles, validate_overrides
     from .speakers import default_style, style_for
+    from .model import valid_time
+    from .karaoke import clip_karaoke_units
     translations = {row.id: row for row in project.translations}
     lyrics = {row.id: row for row in project.lyrics}
     wanted = set(ids) if ids is not None else {row.id for row in project.mappings}
@@ -89,12 +91,40 @@ def _apply_imported_appearance(project, ids=None):
     overflow_rows=[]
     profiles=validate_profiles(project.settings.get('subtitle_styles',{}))
     imported_styles={}
+    imported_k_tags = {"kf": 0, "ko": 0, "k": 0}
+    imported_any_karaoke = False
+    fx_map = dict(project.settings.get('cue_ass_effects') or {})
+    fx_changed = False
+
+    def _style_meta(meta):
+        return {k: v for k, v in meta.items() if k not in ('karaoke_units', 'karaoke_tag', 'karaoke_clean_text', 'ass_cue_fx')}
+
     for row in project.mappings:
-        if row.id not in wanted or row.speaker_name or row.speaker_id or row.style_id or row.speaker_style or row.style_overrides:
+        if row.id not in wanted:
             continue
         sources = [translations[key] for key in row.translation_ids if key in translations]
         if not sources: sources = [lyrics[key] for key in row.lyric_ids if key in lyrics]
-        evidence = [source.subtitle_metadata for source in sources if source.subtitle_metadata]
+        raw_evidence = [source.subtitle_metadata for source in sources if source.subtitle_metadata]
+        if len(raw_evidence) == 1 and not row.karaoke_units and valid_time(row.start, row.end):
+            k_units = raw_evidence[0].get('karaoke_units')
+            if k_units:
+                try:
+                    clipped = clip_karaoke_units(k_units, row.start, row.end)
+                except Exception:
+                    clipped = []
+                if clipped:
+                    row.karaoke_units = clipped
+                    imported_any_karaoke = True
+                    k_flv = str(raw_evidence[0].get('karaoke_tag') or 'kf')
+                    if k_flv in imported_k_tags:
+                        imported_k_tags[k_flv] += 1
+            ass_fx = raw_evidence[0].get('ass_cue_fx')
+            if isinstance(ass_fx, dict) and ass_fx and row.id not in fx_map:
+                fx_map[row.id] = deepcopy(ass_fx)
+                fx_changed = True
+        if row.speaker_name or row.speaker_id or row.style_id or row.speaker_style or row.style_overrides:
+            continue
+        evidence = [_style_meta(m) for m in raw_evidence if _style_meta(m)]
         if not evidence: continue
         if any(value != evidence[0] for value in evidence[1:]):
             project.warnings.append('导入行合并后包含不同的说话人或样式，请手动选择：'+row.id)
@@ -133,6 +163,17 @@ def _apply_imported_appearance(project, ids=None):
         if row.style_id or row.style_overrides: row.speaker_style = style_for(project, row, profiles=profiles)
         project.warnings.extend(metadata.get('warnings', []))
         applied.append(row.id)
+    if fx_changed:
+        project.settings['cue_ass_effects'] = fx_map
+    if imported_any_karaoke:
+        dom_tag = 'kf'
+        if imported_k_tags['ko'] > imported_k_tags['kf'] and imported_k_tags['ko'] >= imported_k_tags['k']:
+            dom_tag = 'ko'
+        elif imported_k_tags['k'] > imported_k_tags['kf'] and imported_k_tags['k'] > imported_k_tags['ko']:
+            dom_tag = 'k'
+        project.settings['karaoke_tag'] = dom_tag
+        if str(project.settings.get('karaoke_export_mode') or 'off') == 'off':
+            project.settings['karaoke_export_mode'] = 'inline_kf'
     if profiles:project.settings['subtitle_styles']=validate_profiles(profiles)
     if overflow_rows:
         project.warnings.append(f'本次导入有 {len(overflow_rows)} 句涉及超出工程 256 套命名样式容量的定义，'

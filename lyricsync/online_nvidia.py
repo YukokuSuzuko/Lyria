@@ -8,14 +8,19 @@ import json
 import msvcrt
 import os
 from pathlib import Path
+import re
 import shutil
+import socket
+import ssl
 import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import urllib.error
 from urllib.parse import urlsplit
-from urllib.request import Request, HTTPRedirectHandler, build_opener
+from urllib.request import Request, HTTPRedirectHandler, ProxyHandler, build_opener, getproxies
 import zipfile
 
 from . import shared_runtime as shared
@@ -41,20 +46,30 @@ def wheel_urls(owner, source_mode='mirror'):
                     'https://download-r2.pytorch.org/whl/cu128/' + TORCH_URL,
                     *official_urls)
         return official_urls
+    if owner == 'torch':
+        return (
+            'https://mirror.sjtu.edu.cn/pytorch-wheels/cu128/' + TORCH_URL,
+            'https://mirrors.aliyun.com/pytorch-wheels/cu128/' + TORCH_URL,
+            'https://mirror.nju.edu.cn/pytorch/whl/cu128/' + TORCH_URL,
+            'https://download-r2.pytorch.org/whl/cu128/' + TORCH_URL,
+            'https://download.pytorch.org/whl/cu128/' + TORCH_URL,
+        )
     if owner == 'onnxruntime-gpu':
         return (
-            'https://pypi.tuna.tsinghua.edu.cn/packages/87/da/2685c79e5ea587beddebe083601fead0bdf3620bc2f92d18756e7de8a636/' + ORT_FILE,
             'https://mirrors.aliyun.com/pypi/packages/87/da/2685c79e5ea587beddebe083601fead0bdf3620bc2f92d18756e7de8a636/' + ORT_FILE,
+            'https://mirrors.cloud.tencent.com/pypi/packages/87/da/2685c79e5ea587beddebe083601fead0bdf3620bc2f92d18756e7de8a636/' + ORT_FILE,
+            'https://mirror.nju.edu.cn/pypi/web/packages/87/da/2685c79e5ea587beddebe083601fead0bdf3620bc2f92d18756e7de8a636/' + ORT_FILE,
             *official_urls,
         )
     return official_urls
 
 
 HOSTS = {urlsplit(url).hostname for *_, urls in WHEELS.values() for url in urls} | {
-    's3.jcloud.sjtu.edu.cn', 'pypi.tuna.tsinghua.edu.cn', 'mirrors.aliyun.com', 'mirrors.bfsu.edu.cn',
+    's3.jcloud.sjtu.edu.cn', 'mirrors.aliyun.com', 'mirrors.cloud.tencent.com', 'mirror.nju.edu.cn',
 }
 CHUNK = 1024 * 1024
 RECIPE = 'c95ddfcfb6ccf528b431fbb52f71a0aa3084347748985ee7bcff76ef9bb264b7'
+_FORCE_DIRECT = False
 
 def safe_url(url):
     parts = urlsplit(url)
@@ -66,9 +81,41 @@ class TrustedRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return super().redirect_request(req, fp, code, msg, headers, safe_url(newurl))
 
-def fetch(url):
-    request = Request(safe_url(url), headers={'Accept-Encoding':'identity','User-Agent':'Lyria/0.33'})
-    return build_opener(TrustedRedirect()).open(request, timeout=20)
+def _https_handlers():
+    paths = ssl.get_default_verify_paths()
+    if (paths.cafile and Path(paths.cafile).is_file()) or (paths.capath and Path(paths.capath).is_dir()):
+        return ()
+    try:
+        import certifi
+    except ImportError:
+        return ()
+    cafile = Path(certifi.where())
+    if cafile.is_file():
+        from urllib.request import HTTPSHandler
+        return (HTTPSHandler(context=ssl.create_default_context(cafile=str(cafile))),)
+    return ()
+
+def _build_request(url, start_byte=0):
+    headers = {'Accept-Encoding': 'identity', 'User-Agent': 'Lyria/0.7.2'}
+    if start_byte > 0:
+        headers['Range'] = f'bytes={start_byte}-'
+    return Request(safe_url(url), headers=headers)
+
+def fetch(url, start_byte=0):
+    global _FORCE_DIRECT
+    safe_url(url)
+    handlers = _https_handlers()
+    has_proxies = bool(getproxies())
+    if _FORCE_DIRECT or not has_proxies:
+        return build_opener(ProxyHandler({}), *handlers, TrustedRedirect()).open(_build_request(url, start_byte), timeout=35)
+    try:
+        return build_opener(*handlers, TrustedRedirect()).open(_build_request(url, start_byte), timeout=35)
+    except (OSError, urllib.error.URLError, http.client.HTTPException) as exc:
+        if isinstance(exc, urllib.error.HTTPError) and exc.code not in (407, 502, 503, 504):
+            raise
+        resp = build_opener(ProxyHandler({}), *handlers, TrustedRedirect()).open(_build_request(url, start_byte), timeout=35)
+        _FORCE_DIRECT = True
+        return resp
 
 def check(cancel):
     if cancel():
@@ -108,52 +155,133 @@ def locked(base):
             lock.seek(0)
             msvcrt.locking(lock.fileno(),msvcrt.LK_UNLCK,1)
 
+@contextmanager
+def _cancel_read(response, cancel):
+    raw = getattr(getattr(response, 'fp', None), 'raw', None)
+    sock = getattr(raw, '_sock', None)
+    if sock is None:
+        yield
+        return
+    done = threading.Event()
+    def watch():
+        while not done.wait(0.05):
+            if cancel():
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                try:
+                    socket.close(sock.detach())
+                except (OSError, ValueError):
+                    pass
+                return
+    t = threading.Thread(target=watch, name='Lyria-nvidia-read-cancel', daemon=True)
+    t.start()
+    try:
+        yield
+    finally:
+        done.set()
+        t.join()
+
+def _open_wheel(url, offset):
+    if offset <= 0:
+        return fetch(url)
+    try:
+        return fetch(url, offset)
+    except TypeError:
+        return fetch(url)
+
 def acquire(owner, cache, temp, cancel, progress, events, source_mode='mirror'):
-    filename,size,digest,_=WHEELS[owner]
-    urls=wheel_urls(owner, source_mode)
-    cached=cache/filename
+    filename, size, digest, _ = WHEELS[owner]
+    urls = wheel_urls(owner, source_mode)
+    cached = cache / filename
     if cached.exists():
         shared._plain(cached)
-        if cached.stat().st_size==size and shared._hash(cached)==digest:
-            events.append(dict(wheel=filename,source='verified-cache',bytes=size,sha256=digest))
+        if cached.stat().st_size == size and shared._hash(cached, cancel) == digest:
+            events.append(dict(wheel=filename, source='verified-cache', bytes=size, sha256=digest))
             return cached
-    part=temp/(filename+'.part')
+    part = cache / (filename + '.part')
+    if part.exists():
+        shared._plain(part)
+        if part.stat().st_size > size:
+            part.unlink()
     for url in urls:
         check(cancel)
-        received=0
-        try:
-            with fetch(url) as response,part.open('wb') as output:
-                final=safe_url(response.geturl())
-                reported=response.headers.get('Content-Length')
-                if response.status!=200 or (reported is not None and int(reported)!=size):
-                    raise ValueError('响应长度或状态不匹配')
-                h=hashlib.sha256()
-                last=-1.
-                while True:
-                    check(cancel)
-                    data=response.read(CHUNK)
-                    if not data: break
-                    received+=len(data)
-                    if received>size: raise ValueError('文件超出固定大小')
-                    output.write(data)
-                    h.update(data)
-                    now=time.monotonic()
-                    if now-last>.65:
-                        progress(round(60*received/size),f'{owner} · {urlsplit(final).hostname} · {received//CHUNK} / {size//CHUNK} MiB')
-                        last=now
-            if received!=size or h.hexdigest()!=digest:
-                raise ValueError('wheel 字节数或 SHA-256 不匹配')
+        resumes = 0
+        while True:
             check(cancel)
-            os.replace(part,cached)
-            events.append(dict(wheel=filename,source=url,final=final,bytes=received,sha256=digest))
-            return cached
-        except InterruptedError:
-            raise
-        except (OSError,ValueError,http.client.HTTPException) as exc:
-            events.append(dict(wheel=filename,source=url,received=received,error=str(exc)))
-            progress(0,'下载未通过：'+str(exc)+'，检查其他固定来源…')
+            offset = part.stat().st_size if part.exists() else 0
+            if offset >= size:
+                break
+            attempt_start = offset
+            final = url
+            try:
+                with _open_wheel(url, offset) as response, _cancel_read(response, cancel):
+                    final = safe_url(response.geturl())
+                    status = getattr(response, 'status', None)
+                    if status is None:
+                        status = response.getcode()
+                    if offset > 0 and status == 206:
+                        cr = response.headers.get('Content-Range', '')
+                        m = re.fullmatch(r'bytes (\d+)-(\d+)/(\d+)', cr)
+                        if not m or int(m[1]) != offset or int(m[3]) != size or not offset <= int(m[2]) < size:
+                            raise ValueError('服务器断点续传响应异常')
+                    elif status == 200:
+                        reported = response.headers.get('Content-Length')
+                        if reported is not None and int(reported) != size:
+                            raise ValueError('响应长度或状态不匹配')
+                        offset = 0
+                    else:
+                        raise ValueError(f'响应状态异常：HTTP {status}')
+                    mode = 'ab' if (offset > 0 and status == 206) else 'wb'
+                    last = -1.0
+                    with part.open(mode) as output:
+                        while True:
+                            check(cancel)
+                            data = response.read(CHUNK)
+                            check(cancel)
+                            if not data:
+                                break
+                            offset += len(data)
+                            if offset > size:
+                                raise ValueError('文件超出固定大小')
+                            output.write(data)
+                            now = time.monotonic()
+                            if now - last > 0.65:
+                                progress(round(60 * offset / size), f'{owner} · {urlsplit(final).hostname} · {offset // CHUNK} / {size // CHUNK} MiB')
+                                last = now
+                if offset < size:
+                    raise OSError('连接提前结束，未传完完整文件')
+                break
+            except InterruptedError:
+                raise
+            except (OSError, ValueError, http.client.HTTPException) as exc:
+                current_size = part.stat().st_size if part.exists() else 0
+                if not isinstance(exc, ValueError) and current_size > attempt_start and resumes < 3:
+                    resumes += 1
+                    progress(round(60 * current_size / size), f'{owner} 传输中断，正在断点续传（第 {resumes}/3 次）…')
+                    time.sleep(0.6)
+                    continue
+                events.append(dict(wheel=filename, source=url, received=current_size, error=str(exc)))
+                progress(0, '下载未通过：' + str(exc) + '，检查其他固定来源…')
+                if isinstance(exc, ValueError):
+                    part.unlink(missing_ok=True)
+                final = None
+                break
+        if final is None:
+            continue
+        check(cancel)
+        if not part.is_file() or part.stat().st_size != size or shared._hash(part, cancel) != digest:
+            err = 'wheel 字节数或 SHA-256 不匹配'
+            events.append(dict(wheel=filename, source=url, received=part.stat().st_size if part.is_file() else 0, error=err))
+            progress(0, '下载未通过：' + err + '，检查其他固定来源…')
             part.unlink(missing_ok=True)
-    raise ValueError(owner+' 未能从固定来源取得完整文件。'+str(events[-1].get('error','')))
+            continue
+        check(cancel)
+        os.replace(part, cached)
+        events.append(dict(wheel=filename, source=url, final=final, bytes=size, sha256=digest))
+        return cached
+    raise ValueError(owner + ' 未能从固定来源取得完整文件。' + str(events[-1].get('error', '') if events else ''))
 
 def copy_checked(stream, dst, row, cancel):
     h=hashlib.sha256()
@@ -170,11 +298,23 @@ def copy_checked(stream, dst, row, cancel):
     if count!=row['bytes'] or h.hexdigest()!=row['sha256']:
         raise ValueError('运行时文件校验失败：'+row['path'])
 
+def preflight_bundle(app):
+    app = shared._plain(app)
+    recipe_path = app / '_internal/resources/nvidia-online-recipe.zip'
+    if not recipe_path.is_file():
+        raise ValueError('当前安装包缺少内置 NVIDIA 运行时配方文件（nvidia-online-recipe.zip），请升级或重新安装完整新版 Lyria。')
+    recipe = shared._plain(recipe_path)
+    if shared._hash(recipe) != RECIPE:
+        raise ValueError('内置 NVIDIA 运行时配方文件校验不匹配（nvidia-online-recipe.zip），请升级或重新安装完整新版 Lyria。')
+    cpu_manifest = app.parent / 'shared-runtime' / shared.MANIFEST
+    if not cpu_manifest.is_file() or shared._hash(shared._plain(cpu_manifest)) != PINS['cpu']:
+        raise ValueError('基础 CPU 运行环境清单缺失或不匹配，无法组装 NVIDIA 加速包。')
+    return recipe
+
+
 def assemble(app, stage, wheels, cancel, progress):
     cpu=app.parent/'shared-runtime'
-    recipe=shared._plain(app/'_internal/resources/nvidia-online-recipe.zip')
-    if shared._hash(recipe)!=RECIPE or shared._hash(shared._plain(cpu/shared.MANIFEST))!=PINS['cpu']:
-        raise ValueError('应用依赖清单签名摘要不匹配')
+    recipe=preflight_bundle(app)
     cpu_files={r['path']:r['sha256'] for r in json.loads((cpu/shared.MANIFEST).read_bytes())['files']}
     rt=stage/'shared-runtime'
     rt.mkdir(parents=True)
@@ -239,6 +379,7 @@ def install(app, selected, cancel, progress, *, source_mode='mirror'):
             set_preference('nvidia')
             activate_now('nvidia', cancel=cancel)
             return dict(status='existing-verified',device=result,target=str(prior))
+        preflight_bundle(app)
         container=directory(Path(selected)/'Lyria-accelerators' if selected else prior.parent)
         dest=container/'nvidia'
         if dest.exists():raise ValueError('所选位置已有扩展。原文件已保留。')

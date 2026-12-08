@@ -72,7 +72,7 @@ hidden = collect_submodules('rapidocr') + collect_submodules('av') + ['pytessera
     'lyricsync.ass_styles', 'lyricsync.ass_document', 'lyricsync.libass_renderer',
     'lyricsync.karaoke', 'lyricsync.ocr_preprocess',
     'lyricsync.mcp_protocol', 'lyricsync.mcp_server',
-    'desktop_qt.ass_overlay', 'desktop_qt.fx_studio_helper', 'desktop_qt.ime_guard', 'desktop_qt.mcp_bridge', 'desktop_qt.mcp_client_registrar', 'desktop_qt.mcp_dialog',
+    'desktop_qt.ass_overlay', 'desktop_qt.fx_studio_helper', 'desktop_qt.ime_guard', 'desktop_qt.mcp_bridge', 'desktop_qt.mcp_client_registrar', 'desktop_qt.mcp_dialog', 'desktop_qt.shortcut_registry',
     'PySide6.QtCore', 'PySide6.QtGui', 'PySide6.QtQml', 'PySide6.QtQuick',
     'PySide6.QtQuickControls2', 'PySide6.QtSvg', 'PySide6.QtMultimedia', 'PySide6.QtWidgets']
 for _opt_mod, _opt_rel in (

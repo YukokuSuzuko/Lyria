@@ -21,6 +21,8 @@ class CandidateWorkspace(EntryInitialization):
         self._candidate_source='main';self._candidate_project=None
         self._candidate_generation=getattr(self,'_candidate_generation',0)+1
         self._candidate_job=None;self._candidate_saved_selection='';self._candidate_rows=[];self._candidate_pending=None;self._candidate_projection_key=None
+        self._candidate_origin_doc_ids=set()
+        self._candidate_inflight_context=None
 
     def _candidate_record(self):
         from .timeline_views import current_candidate
@@ -122,8 +124,19 @@ class CandidateWorkspace(EntryInitialization):
         self.editor.project=self.document.project
         self.autosave_timer.start();self._refresh()
 
+    def _rebind_inflight_candidate_doc(self, old_id: str, new_id: str):
+        origins = getattr(self, '_candidate_origin_doc_ids', None)
+        if isinstance(origins, set) and old_id in origins:
+            origins.add(new_id)
+        ctx = getattr(self, '_candidate_inflight_context', None)
+        if isinstance(ctx, dict) and ctx.get('document') == old_id:
+            ctx['document'] = new_id
+
     def _candidate_install(self,record,*,initial_complete=True,on_initialized=None,on_result=None):
         try:
+            origins = getattr(self, '_candidate_origin_doc_ids', set())
+            if isinstance(record, dict) and record.get('document_id') != self.document.id and record.get('document_id') in origins:
+                record['document_id'] = self.document.id
             before_revision=self.document.revision
             if install_candidate(self.document,record):
                 self._candidate_changed()
@@ -307,14 +320,19 @@ class CandidateWorkspace(EntryInitialization):
     def _start_candidate_job(self,kind,source,function,callback):
         if self._candidate_job:raise ValueError('当前已有识别任务正在运行，请等待完成或先取消。')
         context=self._entry_capture_job(source)
+        self._candidate_origin_doc_ids={self.document.id}
+        self._candidate_inflight_context=context
         def completed(result,error):
             cancelled=self._candidate_task.get('cancelling',False)
             self._candidate_job=None
+            self._candidate_inflight_context=None
             self._candidate_task.update(running=False,id='',progress=1.,cancelling=False,cancelRequested=cancelled,
                                         label='已取消' if isinstance(error,InterruptedError) else '失败' if error else '识别完成')
             self._entry_completed_context=context if not error and not cancelled else None
             try:callback(result,error)
-            finally:self._entry_completed_context=None
+            finally:
+                self._entry_completed_context=None
+                self._candidate_origin_doc_ids=set()
         identity=self._start_job(kind,function,completed,foreground=False,diagnostic_stage='ocr' if source=='ocr' else 'alignment')
         self._candidate_job=identity
         self._candidate_task=dict(running=True,label=kind,progress=0.,id=identity,startedAt=time.time()*1000,source=source,cancelling=False)
@@ -460,11 +478,11 @@ class CandidateWorkspace(EntryInitialization):
         def work(cancel,progress):return prepare_apply(detached,record_id,ids,frame_index=index,bindings=bindings,add_unmapped=add_new,apply_text=apply_text,cancel=cancel,time_overrides=deepcopy(time_overrides),initial_asr_draft=explicit_source_draft,explicit_visual_regroup=explicit_visual_regroup)
         return self._start_job('candidate verification',work,lambda plan,error:callback(plan,error),foreground=False)
 
-    def candidate_apply(self,plan):
+    def candidate_apply(self,plan, *, karaoke_policy='clip'):
         from .timeline_views import current_candidate
         record=next((r for r in self.document.source_candidates if r['id']==plan.get('candidate_id')),None)
         if record is not None and not current_candidate(self.document,record):raise ValueError('历史会话结果不能应用到当前会话；原始证据仍已保留。')
-        changed=apply_plan(self.document,self.history,plan,frame_index=self.media_controller.index)
+        changed=apply_plan(self.document,self.history,plan,frame_index=self.media_controller.index,karaoke_policy=karaoke_policy)
         if changed:
             self._entry_session['eligible']=False
             if self._candidate_source!='main':self.switchCandidateSource('main')

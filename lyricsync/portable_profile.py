@@ -16,8 +16,17 @@ def is_museum_archive(install=None):
     base = Path(install) if install is not None else package_root()
     if base is None:
         return False
-    museum = base.parent
-    return (museum / "LYRIA_MUSEUM_ARCHIVE.json").is_file() or (museum / "evidence" / "archive-receipt.json").is_file()
+    try:
+        resolved = base.resolve()
+    except OSError:
+        resolved = base.absolute()
+    candidates = [resolved]
+    for parent in list(resolved.parents)[:3]:
+        candidates.append(parent)
+    for folder in candidates:
+        if (folder / "LYRIA_MUSEUM_ARCHIVE.json").is_file() or (folder / "evidence" / "archive-receipt.json").is_file():
+            return True
+    return False
 
 def external_museum_data_dir(install=None):
     base = Path(install) if install is not None else package_root()
@@ -31,6 +40,8 @@ def profiles_root(install=None):
     base = Path(install) if install is not None else package_root()
     if base is None:
         return None
+    if is_museum_archive(base):
+        return external_museum_data_dir(base) / "profiles"
     return base / "profiles"
 
 def default_portable_storage():
@@ -40,8 +51,10 @@ def default_portable_storage():
     override = os.environ.get("LYRIA_STORAGE_DIR", "").strip()
     if override:
         return override
+    base = package_root()
+    if base is not None and is_museum_archive(base):
+        return str(external_museum_data_dir(base) / "profiles" / application_name())
     if not os.environ.get("LYRIA_PROFILES_DIR", "").strip():
-        base = package_root()
         if base is not None and base.exists():
             try:
                 base.mkdir(parents=True, exist_ok=True)

@@ -711,11 +711,39 @@ def prepare_apply(document, candidate_id, sentence_ids, *, frame_index=None,
                 validate_boundaries(row['start'],row['end'],duration=getattr(frame_index,'duration',None))
         except ValueError as exc:
             reason = reason or '起止时间不完整、无效或超出音视频时长。'
+        karaoke_lost = 0
+        karaoke_lost_morae = 0
+        karaoke_ruby_changed = False
+        if record['source'] != 'vocal' and existing is not None and existing.karaoke_units:
+            old_lyrics = [u for u in existing.karaoke_units if u.get('kind') == 'lyric']
+            old_lyrics_cnt = len(old_lyrics)
+            old_morae_cnt = sum(len(u.get('morae') or ()) for u in old_lyrics)
+            old_rubies = [u.get('ruby') or '' for u in old_lyrics]
+            if row['start'] is not None and row['end'] is not None and row['end'] > row['start']:
+                from .karaoke import clip_karaoke_units
+                try:
+                    kept_units = clip_karaoke_units(existing.karaoke_units, row['start'], row['end'])
+                except Exception:
+                    kept_units = []
+                kept_lyrics = [u for u in kept_units if u.get('kind') == 'lyric']
+                karaoke_lost = max(0, old_lyrics_cnt - len(kept_lyrics))
+                kept_morae_cnt = sum(len(u.get('morae') or ()) for u in kept_lyrics)
+                karaoke_lost_morae = max(0, old_morae_cnt - kept_morae_cnt)
+                new_rubies = [u.get('ruby') or '' for u in kept_lyrics]
+                if not karaoke_lost and new_rubies != old_rubies:
+                    karaoke_ruby_changed = True
+            else:
+                karaoke_lost = old_lyrics_cnt
+                karaoke_lost_morae = old_morae_cnt
+                karaoke_ruby_changed = any(old_rubies)
         entries.append({'id': identity, 'target_id': target, 'new_id': 'cue-'+uuid.uuid4().hex if target is None else None,
                         'before': None if existing is None else {'text':mapping_text(document.project,existing,index['texts']),'start':existing.start,'end':existing.end},
                         'after': {'text': candidate_text if existing is None or apply_text else mapping_text(document.project,existing,index['texts']),
                                   'text_role': candidate_role if existing is None or apply_text else existing.text_role,
                                   'start':row['start'],'end':row['end']},
+                        'karaoke_lost_syllables': karaoke_lost,
+                        'karaoke_lost_morae': karaoke_lost_morae,
+                        'karaoke_ruby_changed': karaoke_ruby_changed,
                         'target_signature': _fingerprint(document.project,existing,index) if existing is not None else None,
                         'blocked': reason})
     plan = {'document_id':document.id,'candidate_id':candidate_id,'candidate_signature':_digest(record),
@@ -784,7 +812,7 @@ def check_pairing_source(document, candidate_id, token, frame_index):
         raise ValueError('识别素材已变更，请重新打开配对。')
 
 
-def apply_plan(document, history, plan, *, frame_index=None, current_provenance=None):
+def apply_plan(document, history, plan, *, frame_index=None, current_provenance=None, karaoke_policy='clip'):
     """Atomic single undo command. Any blocked/changed row rejects the batch."""
     body = deepcopy(plan)
     signature = body.pop('signature',None)
@@ -860,7 +888,7 @@ def apply_plan(document, history, plan, *, frame_index=None, current_provenance=
         target.text_role = entry['after'].get('text_role', 'translation')
         new_units = candidate_row.get('karaoke_units', []) if record['source'] == 'vocal' else []
         if new_units or target.karaoke_units:
-            from .karaoke import clip_karaoke_units, unknown_karaoke_source
+            from .karaoke import clip_karaoke_units, stretch_karaoke_units, unknown_karaoke_source
             units = new_units or target.karaoke_units
             refs = merge_indexes['lyrics'][0]
             source = (' '.join(refs[i].text for i in target.lyric_ids if i in refs)
@@ -869,8 +897,13 @@ def apply_plan(document, history, plan, *, frame_index=None, current_provenance=
                                  source[u['source_start']:u['source_end']] != u['text'] for u in units)
             if source_changed or (not new_units and prior_role != 'translation' and prior_text != target.text_override):
                 units = unknown_karaoke_source(units)
-            target.karaoke_units = (clip_karaoke_units(units, target.start, target.end)
-                                    if target.start is not None and target.end is not None else [])
+            if target.start is not None and target.end is not None:
+                if not new_units and karaoke_policy == 'stretch':
+                    target.karaoke_units = stretch_karaoke_units(units, target.start, target.end)
+                else:
+                    target.karaoke_units = clip_karaoke_units(units, target.start, target.end)
+            else:
+                target.karaoke_units = []
         if (record['source'] == 'ocr' and prior_role != 'translation' and
                 target.alignment_tokens and prior_text != target.text_override):
             from .alignment_token_editing import unknown

@@ -106,13 +106,15 @@ class WindowChromeController(QObject):
     @Slot(QObject, result=bool)
     def minimize(self, window):
         if self._native_frame and self._enabled:
-            return self._native_frame.system_command(0xF020)  # SC_MINIMIZE
+            target_hwnd = int(window.winId()) if isinstance(window, QWindow) else None
+            return self._native_frame.system_command(0xF020, hwnd=target_hwnd)  # SC_MINIMIZE
         return False
 
     @Slot(QObject, result=bool)
     def toggleMaximize(self, window):
         if self._native_frame and self._enabled and isinstance(window, QWindow):
-            return self._native_frame.system_command(0xF120 if window.visibility() == QWindow.Visibility.Maximized else 0xF030)
+            cmd = 0xF120 if window.visibility() == QWindow.Visibility.Maximized else 0xF030
+            return self._native_frame.system_command(cmd, hwnd=int(window.winId()))
         return False
 
     @Slot(QObject, result=bool)

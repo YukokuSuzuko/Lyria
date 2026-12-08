@@ -266,7 +266,7 @@ def guide(bridge,stage='settings'):
         target=prefs.get('online_directory')
         app=application_dir()
         def job(cancel,progress):
-            return install_amd(app,target,cancel,progress)
+            return install_amd(app,target,cancel,progress,source_mode=source_mode)
         start(job,'amd_online')
     def online_cancel():
         if work.action in ('nvidia_online','amd_online'):work.stop('cancel')
@@ -302,7 +302,7 @@ def guide(bridge,stage='settings'):
         paused=not busy and work.stop_reason=='pause' and work.resume_work is not None
         progressbar.setVisible(show);tasks.setVisible(show or paused)
         cancel.setVisible(show and action in ('nvidia_online','amd_online'));cancel_model.setVisible(show and action in ('download','verify','import_folder','import_zip'))
-        pause.setVisible(show and action=='download');resume.setVisible(paused)
+        pause.setVisible(show and action in ('download','nvidia_online','amd_online'));resume.setVisible(paused)
         install_button.setVisible(profiles.ACTIVE!='nvidia' and has_nvidia and not (show and action=='nvidia_online'))
         install_amd_button.setVisible(profiles.ACTIVE!='amd' and has_amd and not (show and action=='amd_online'))
         install_button.setEnabled(not busy);install_amd_button.setEnabled(not busy);menu.setEnabled(not busy);modelcard.parentWidget().setEnabled(not busy)

@@ -55,6 +55,8 @@ Panel {
     property real singleDragDx: 0
     property real singleDragDy: 0
     property string dragScopeMode: "global" // "global" | "single" | "auto"
+    property string _syncedRemoteScope: "global"
+    readonly property real playbackRate: Number(media.playbackRate || 1.0)
     readonly property var interactiveBoxes: media.interactiveCueBoxes || []
     readonly property bool useIndependentCueDrag: dragScopeMode === "single"
         ? (interactiveBoxes.length > 0)
@@ -286,7 +288,14 @@ Panel {
         if (typeof fallbackCaption !== "undefined" && fallbackCaption) fallbackCaption.update()
         if (typeof stage !== "undefined" && stage) stage.update()
     }
-    onStateChanged: syncMarkers()
+    onStateChanged: {
+        var rs = ((state.view || {}).dragScopeMode) || ""
+        if (rs && rs !== _syncedRemoteScope) {
+            _syncedRemoteScope = rs
+            dragScopeMode = rs
+        }
+        syncMarkers()
+    }
     onMediaChanged: syncSubtitles()
     Component.onCompleted: { syncMarkers(); syncSubtitles() }
     implicitHeight: 430
@@ -313,6 +322,13 @@ Panel {
                 ToolTip.visible: hintHover.hovered && hiddenCueHint.visible; ToolTip.text: text
                 HoverHandler { id: hintHover }
             }
+            ActionButton {
+                objectName: "previewDetachVideoBtn"
+                text: "独立窗"
+                compact: true; implicitHeight: 24; focusPolicy: Qt.NoFocus
+                tip: "拆出可跨屏拖拽、自由缩放与置顶的独立悬浮视频预览窗（Ctrl+Shift+W）"
+                onClicked: panel.cmd("view.setVideoDetached", {detached: true})
+            }
             Md3SegmentedPill {
                 id: previewDragScopePill
                 objectName: "previewDragScopePill"
@@ -330,7 +346,11 @@ Panel {
                     {id: "global", label: "全曲位置", tip: "在画面上拖动可调整全曲默认字幕位置（按住 Alt 拖动可临时单句微调）"},
                     {id: "single", label: "单句位置", tip: "在画面上拖动仅移动当前句 \\pos(x,y) 独立坐标（按住 Alt 可临时移动全曲）"}
                 ]
-                onSelected: value => { panel.dragScopeMode = value }
+                onSelected: value => {
+                    panel._syncedRemoteScope = value
+                    panel.dragScopeMode = value
+                    panel.cmd("view.setDragScope", {scope: value})
+                }
             }
             ActionButton {
                 objectName: "quickResetCuePosBtn"
@@ -539,7 +559,12 @@ Panel {
                 readonly property string activeAssScript: panel.controller ? (panel.controller.previewAssText || "") : (panel.media.previewAssText || "")
                 readonly property int srcRenderWidth: Math.max(1, panel.media.width || Math.round(width))
                 readonly property int srcRenderHeight: Math.max(1, panel.media.height || Math.round(height))
-                readonly property real hdRenderScale: Math.min(3840.0 / srcRenderWidth, Math.max(1.0, 1080.0 / srcRenderHeight))
+                readonly property string qualityTier: String((panel.settings.previewQuality) || "auto")
+                readonly property real hdRenderScale: qualityTier === "540p"
+                    ? Math.min(1.0, Math.min(960.0 / srcRenderWidth, 540.0 / srcRenderHeight))
+                    : (qualityTier === "720p"
+                        ? Math.min(1.0, Math.min(1280.0 / srcRenderWidth, 720.0 / srcRenderHeight))
+                        : Math.min(3840.0 / srcRenderWidth, Math.max(1.0, 1080.0 / srcRenderHeight)))
                 readonly property bool scrubFast: !!panel.media.scrubbing
                 readonly property real scrubScale: Math.min(1.0, Math.min(960.0 / srcRenderWidth, 540.0 / srcRenderHeight))
                 visible: panel.visible && panel.hasSubtitleStage && panel.settings.subtitlePreview !== false && panel.settings.libassPreview !== false && !panel.media.subtitleLayoutError && available && !!activeAssScript && !(subtitleRepeater.count > 0 && panel.hiddenRepeaterLabels >= subtitleRepeater.count)
@@ -619,19 +644,19 @@ Panel {
                         objectName: "dragScopeAutoAction"
                         text: "智能拖拽（默认）"
                         checkable: true; checked: panel.dragScopeMode === "auto"
-                        onTriggered: panel.dragScopeMode = "auto"
+                        onTriggered: { panel._syncedRemoteScope = "auto"; panel.dragScopeMode = "auto"; panel.cmd("view.setDragScope", {scope: "auto"}) }
                     }
                     MenuItem {
                         objectName: "dragScopeGlobalAction"
                         text: "始终拖动全曲统一位置"
                         checkable: true; checked: panel.dragScopeMode === "global"
-                        onTriggered: panel.dragScopeMode = "global"
+                        onTriggered: { panel._syncedRemoteScope = "global"; panel.dragScopeMode = "global"; panel.cmd("view.setDragScope", {scope: "global"}) }
                     }
                     MenuItem {
                         objectName: "dragScopeSingleAction"
                         text: "始终仅拖动当前单句"
                         checkable: true; checked: panel.dragScopeMode === "single"
-                        onTriggered: panel.dragScopeMode = "single"
+                        onTriggered: { panel._syncedRemoteScope = "single"; panel.dragScopeMode = "single"; panel.cmd("view.setDragScope", {scope: "single"}) }
                     }
                     MenuSeparator { }
                     MenuItem {
@@ -687,17 +712,18 @@ Panel {
                         subtitleContextMenu.popup(mouse.x, mouse.y)
                         return
                     }
+                    var rawHitBox = hitInteractiveBox(mouse.x, mouse.y)
                     var baseSingle = panel.useIndependentCueDrag
                     var useSingle = (mouse.modifiers & Qt.AltModifier) ? !baseSingle : baseSingle
-                    var hitBox = useSingle ? hitInteractiveBox(mouse.x, mouse.y) : null
+                    var hitBox = (useSingle || (rawHitBox && rawHitBox.isSvg)) ? rawHitBox : null
                     if (hitBox) {
                         panel.cancelSubtitleDrag()
                         startPoint = Qt.point(mouse.x, mouse.y)
                         var area = panel.stagePictureRect
                         panel.singleDragCueId = String(hitBox.cueId || "")
                         panel.singleDragLabel = String(hitBox.label || "")
-                        panel.singleDragAnchorX = Number(hitBox.anchorX || 960)
-                        panel.singleDragAnchorY = Number(hitBox.anchorY || 920)
+                        panel.singleDragAnchorX = (hitBox.anchorX !== undefined && hitBox.anchorX !== null && !isNaN(Number(hitBox.anchorX))) ? Number(hitBox.anchorX) : 960
+                        panel.singleDragAnchorY = (hitBox.anchorY !== undefined && hitBox.anchorY !== null && !isNaN(Number(hitBox.anchorY))) ? Number(hitBox.anchorY) : 920
                         panel.singleDragBoxX = area.x + hitBox.xNormalized * area.width
                         panel.singleDragBoxY = area.y + hitBox.yNormalized * area.height
                         panel.singleDragBoxW = Math.max(24, hitBox.widthNormalized * area.width)
@@ -728,7 +754,7 @@ Panel {
                             var vh = Math.max(1, panel.media.height || 1080)
                             var dxScript = (panel.singleDragDx / Math.max(1, panel.stagePictureRect.width)) * vw
                             var dyScript = (panel.singleDragDy / Math.max(1, panel.stagePictureRect.height)) * vh
-                            assSubtitleOverlay.setInteractiveDrag(panel.singleDragAnchorX, panel.singleDragAnchorY, dxScript, dyScript, false, panel.singleDragLabel)
+                            assSubtitleOverlay.setInteractiveDrag(panel.singleDragAnchorX, panel.singleDragAnchorY, dxScript, dyScript, false, panel.singleDragLabel, panel.singleDragCueId)
                         }
                         return
                     }
@@ -950,6 +976,49 @@ Panel {
                 TransportButton { implicitHeight: panel.playerButtonHeight; implicitWidth: transportSummary.width < 350 ? 28 : 32; objectName: "playCurrentCueButton"; glyph: "play-cue"; tip: "播放本句（前后各 5 帧）"; visible: panel.review; enabled: panel.ready && !!panel.selected.cueId; onClicked: panel.cmd("media.playCue") }
                 TransportButton { implicitHeight: panel.playerButtonHeight; implicitWidth: transportSummary.width < 350 ? 28 : 32; objectName: "muteButton"; glyph: panel.media.muted ? "volume-muted" : "volume"; tip: panel.media.audioStatus === "无音轨" ? "无音轨" : panel.media.muted ? "取消静音" : "静音"; checkable: true; checked: panel.media.muted === true; enabled: panel.ready && panel.media.audioStatus !== "无音轨"; Accessible.description: panel.media.audioStatus || ""; onClicked: panel.cmd("media.mute", {value: checked}) }
                 TransportButton { implicitHeight: panel.playerButtonHeight; implicitWidth: transportSummary.width < 350 ? 28 : 32; objectName: "addMarkerButton"; glyph: "bookmark"; enabled: panel.ready; tip: "在当前帧添加标记点（M）· 拖至歌词字间可切分句子"; onClicked: panel.cmd("marker.add", {frame: panel.frame}) }
+                ActionButton {
+                    id: previewSpeedBtn
+                    objectName: "previewPlaybackSpeedBtn"
+                    implicitHeight: panel.playerButtonHeight
+                    compact: true
+                    padding: 4
+                    horizontalPadding: 6
+                    focusPolicy: Qt.NoFocus
+                    enabled: panel.ready
+                    text: Number(panel.playbackRate).toFixed(2).replace(/\.00$/, ".0").replace(/(\.\d)0$/, "$1") + "x"
+                    emphasized: Math.abs(panel.playbackRate - 1.0) > 0.01
+                    quiet: Math.abs(panel.playbackRate - 1.0) <= 0.01
+                    tip: "播放倍速（慢速精修打轴 · 右键一键恢复 1.0x）"
+                    onClicked: previewSpeedMenu.showMenu()
+                    MouseArea {
+                        anchors.fill: parent
+                        acceptedButtons: Qt.RightButton
+                        onClicked: panel.cmd("media.resetRate", {})
+                    }
+                    MotionMenu {
+                        id: previewSpeedMenu
+                        y: -implicitHeight - 4
+                        ownerActive: panel.visible
+                        Repeater {
+                            model: [
+                                {rate: 0.25, label: "0.25x 逐音慢镜"},
+                                {rate: 0.5, label: "0.5x  卡拉OK精修"},
+                                {rate: 0.75, label: "0.75x 听音校对"},
+                                {rate: 1.0, label: "1.0x  正常原速"},
+                                {rate: 1.25, label: "1.25x 轻快浏览"},
+                                {rate: 1.5, label: "1.5x  快速审片"},
+                                {rate: 2.0, label: "2.0x  二倍速巡检"}
+                            ]
+                            MenuItem {
+                                required property var modelData
+                                text: modelData.label
+                                checkable: true
+                                checked: Math.abs(panel.playbackRate - modelData.rate) < 0.01
+                                onTriggered: panel.cmd("media.setRate", {rate: modelData.rate})
+                            }
+                        }
+                    }
+                }
                 ThemeDialog {
                     id: clearMarkersDialog; objectName: "clearMarkersDialog"
                     parent: Overlay.overlay; anchors.centerIn: parent; modal: true
@@ -972,7 +1041,8 @@ Panel {
                         MenuItem { objectName: "clearMarkersButton"; text: "清空标记点…"; enabled: (panel.state.markers || []).length > 0; onTriggered: clearMarkersDialog.open() }
                         MenuItem { text: "字幕预览"; checkable: true; checked: panel.settings.subtitlePreview !== false; onTriggered: panel.cmd("settings.set", {key:"subtitlePreview", value:checked}) }
                         MenuItem { objectName: "libassPreviewMenuItem"; text: "libass 特效实时渲染"; checkable: true; checked: panel.settings.libassPreview !== false; onTriggered: panel.cmd("settings.set", {key:"libassPreview", value:checked}) }
-                        MenuItem { objectName: "toggleDragScopeMenuItem"; text: panel.dragScopeMode === "single" ? "拖拽位置：当前仅单句（切换）" : (panel.dragScopeMode === "global" ? "拖拽位置：当前全曲统一（切换）" : "拖拽位置：智能自适应（切换）"); onTriggered: panel.dragScopeMode = panel.dragScopeMode === "auto" ? "single" : (panel.dragScopeMode === "single" ? "global" : "auto") }
+                        MenuItem { objectName: "toggleDragScopeMenuItem"; text: panel.dragScopeMode === "single" ? "拖拽位置：当前仅单句（切换）" : (panel.dragScopeMode === "global" ? "拖拽位置：当前全曲统一（切换）" : "拖拽位置：智能自适应（切换）"); onTriggered: { var nextScope = panel.dragScopeMode === "auto" ? "single" : (panel.dragScopeMode === "single" ? "global" : "auto"); panel._syncedRemoteScope = nextScope; panel.dragScopeMode = nextScope; panel.cmd("view.setDragScope", {scope: nextScope}) } }
+                        MenuItem { objectName: "detachVideoMenuItem"; text: "拆出独立悬浮视频窗（Ctrl+Shift+W）"; onTriggered: panel.cmd("view.setVideoDetached", {detached: true}) }
                         MenuItem { text: "字幕位置与排版"; enabled: !(panel.state.alignmentPreview || {}).active; onTriggered: panel.cmd("settings.subtitleStyle") }
                         MenuItem { visible: panel.showRoiTools; height: visible ? implicitHeight : 0; text: panel.roiSelecting ? "取消框选" : "设置选区"; enabled: panel.ready && !panel.nonVideo && !(panel.state.candidateTask || {}).running; onTriggered: { if (panel.roiSelecting) panel.roiSelecting = false; else panel.beginRoiSetup() } }
                         MenuItem { visible: panel.showRoiTools; height: visible ? implicitHeight : 0; text: "显示 OCR 选区"; enabled: !panel.nonVideo; checkable: true; checked: panel.cropVisible; onTriggered: panel.cropVisible = checked }

@@ -15,6 +15,7 @@ API_BASE = 'https://' + HOST
 TAG = re.compile(r'v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?', re.ASCII)
 MAX_BYTES = 4 * 1024 * 1024
 _INCREMENTAL_ASSETS = frozenset({'manifest.json', 'app.zip', 'runtime.zip'})
+_SHA256_DIGEST = re.compile(r'^sha256:([0-9a-fA-F]{64})$')
 
 
 def version_key(tag):
@@ -66,6 +67,9 @@ class UpdateStatus:
     manifest_url: str = ''
     app_zip_url: str = ''
     runtime_zip_url: str = ''
+    manifest_sha256: str = ''
+    app_zip_sha256: str = ''
+    runtime_zip_sha256: str = ''
 
 
 def select_release(rows, current=__version__):
@@ -81,6 +85,7 @@ def select_release(rows, current=__version__):
         if key is None or not isinstance(row.get('assets'), list):
             continue
         verified_assets = {}
+        verified_digests = {}
         setup_asset = None
         for asset in row['assets']:
             if not isinstance(asset, dict) or asset.get('state') != 'uploaded':
@@ -90,6 +95,11 @@ def select_release(rows, current=__version__):
             if not url or asset.get('browser_download_url') != url:
                 continue
             verified_assets[name] = url
+            raw_digest = asset.get('digest')
+            if isinstance(raw_digest, str):
+                m_dig = _SHA256_DIGEST.fullmatch(raw_digest.strip())
+                if m_dig:
+                    verified_digests[name] = m_dig.group(1).lower()
             if installer_url(tag, name):
                 setup_asset = name
         if setup_asset is None:
@@ -101,19 +111,23 @@ def select_release(rows, current=__version__):
             manifest_url = verified_assets.get('manifest.json', '')
             app_zip_url = verified_assets.get('app.zip', '')
             runtime_zip_url = verified_assets.get('runtime.zip', '')
+            manifest_sha = verified_digests.get('manifest.json', '')
+            app_zip_sha = verified_digests.get('app.zip', '')
+            runtime_zip_sha = verified_digests.get('runtime.zip', '')
             if not (manifest_url and app_zip_url):
                 manifest_url = app_zip_url = runtime_zip_url = ''
-            best = rank, tag, setup_asset, clean_notes, manifest_url, app_zip_url, runtime_zip_url
+                manifest_sha = app_zip_sha = runtime_zip_sha = ''
+            best = rank, tag, setup_asset, clean_notes, manifest_url, app_zip_url, runtime_zip_url, manifest_sha, app_zip_sha, runtime_zip_sha
     if best is None:
         return UpdateStatus('no_release', '暂无可用的 Windows 发行版', '官方列表中没有可验证的 Windows x64 完整安装包。', current_version=current)
-    rank, tag, name, notes, mf_url, app_url, rt_url = best
+    rank, tag, name, notes, mf_url, app_url, rt_url, mf_sha, app_sha, rt_sha = best
     if rank[0] <= current_key:
         return UpdateStatus('current', '未发现更高的公开版本', f'官方可用的最高 Windows 版本为 {tag}。', current_version=current)
     if mf_url and app_url:
         detail = f'当前 {current}。支持应用内原地增量一键更新，也可在浏览器下载完整安装包。'
     else:
         detail = f'当前 {current}。点击按钮可在浏览器打开官方 Windows x64 安装包。'
-    return UpdateStatus('available', f'发现新版本 {tag}', detail, tag, name, notes, current, mf_url, app_url, rt_url)
+    return UpdateStatus('available', f'发现新版本 {tag}', detail, tag, name, notes, current, mf_url, app_url, rt_url, mf_sha, app_sha, rt_sha)
 
 
 def _page(page, *, opener=None):
@@ -125,7 +139,15 @@ def _page(page, *, opener=None):
     )
     active_opener = opener or urllib.request.build_opener(urllib.request.ProxyHandler())
     try:
-        with active_opener.open(req, timeout=6) as response:
+        try:
+            response_ctx = active_opener.open(req, timeout=6)
+        except (OSError, urllib.error.URLError, http.client.HTTPException) as exc:
+            if opener is not None or not urllib.request.getproxies():
+                raise
+            if isinstance(exc, urllib.error.HTTPError) and exc.code not in (407, 502, 503, 504):
+                raise
+            response_ctx = urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=6)
+        with response_ctx as response:
             status = getattr(response, 'status', 200)
             if status in (403, 429):
                 raise PermissionError('GitHub 暂时限制访问，请稍后重试。')

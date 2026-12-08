@@ -8,6 +8,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -253,6 +254,7 @@ EVALUATED_MODELS = ({
     "source": "https://huggingface.co/NextFire/mms-300m-ForcedAligner-karaoke-ja-Latn",
 },)
 MODEL_SCOPE_REVISION = "053506a54ad1c9deea6105050330d7c500b9f098"
+ASR_MODEL_SCOPE_REVISION = "005b749cd1566dc579fe0238316087e2fc1945c0"
 DOWNLOAD_SOURCES = {
     "mirror": {"label": "国内镜像源（推荐 · HF-Mirror / 魔搭 / GitHub 加速）", "revision": QWEN.revision,
                "page": "https://hf-mirror.com"},
@@ -327,7 +329,7 @@ _TESSERACT_PATCHED_LZMA = "liblzma-5.dll"
 def _tesseract_upstream_urls(raw_url, source="mirror"):
     _source(source)
     if source == "mirror":
-        if raw_url.startswith("https://github.com/"):
+        if raw_url.startswith(("https://github.com/", "https://raw.githubusercontent.com/")):
             return ["https://gh-proxy.com/" + raw_url, "https://ghfast.top/" + raw_url, raw_url]
         return ["https://gh-proxy.com/" + raw_url, raw_url]
     if source in ("official", "uvr", "huggingface"):
@@ -362,6 +364,8 @@ def download_urls(spec, item, source="mirror"):
         urls = [hf_mirror_url]
         if spec.id == QWEN.id and spec.repo == QWEN.repo and spec.revision == QWEN.revision:
             urls.append(f"https://modelscope.cn/models/{spec.repo}/resolve/{MODEL_SCOPE_REVISION}/{quoted}")
+        elif spec.id == ASR.id and spec.repo == ASR.repo and spec.revision == ASR.revision:
+            urls.append(f"https://modelscope.cn/models/{spec.repo}/resolve/{ASR_MODEL_SCOPE_REVISION}/{quoted}")
         urls.append(hf_url)
         return urls
     if source == "official":
@@ -476,6 +480,31 @@ def _https_handlers():
     if cafile.is_file():
         return (urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=str(cafile))),)
     return ()
+
+
+class _ResilientOpener:
+    """Use configured system proxy first, falling back to direct connection on proxy failure."""
+
+    def __init__(self, *, policy=None, archive_url=None):
+        handlers = _https_handlers()
+        redirect = _ArchiveRedirect(archive_url) if archive_url else _TrustedRedirect(policy)
+        self._default = urllib.request.build_opener(*handlers, redirect)
+        self._direct = urllib.request.build_opener(urllib.request.ProxyHandler({}), *handlers, redirect)
+        self._prefer_direct = False
+
+    def open(self, request, timeout=DOWNLOAD_READ_TIMEOUT):
+        if self._prefer_direct:
+            return self._direct.open(request, timeout=timeout)
+        if not urllib.request.getproxies():
+            return self._default.open(request, timeout=timeout)
+        try:
+            return self._default.open(request, timeout=timeout)
+        except (OSError, urllib.error.URLError, http.client.HTTPException) as exc:
+            if isinstance(exc, urllib.error.HTTPError) and exc.code not in (407, 502, 503, 504):
+                raise
+            response = self._direct.open(request, timeout=timeout)
+            self._prefer_direct = True
+            return response
 
 def _change_stamp(path, stat):
     """Windows st_ctime is creation time; use NTFS ChangeTime for cache reuse.
@@ -1191,7 +1220,7 @@ class ModelManager:
         if not _https_origin(url):
             raise ModelError("请在「模型下载与加速中心」配置 Tesseract ZIP 的 HTTPS 归档地址，或直接导入本地 ZIP。")
         check_cancel(cancel)
-        client = opener or urllib.request.build_opener(*_https_handlers(), _ArchiveRedirect(url))
+        client = opener or _ResilientOpener(archive_url=url)
         request = urllib.request.Request(url, headers={"User-Agent": "Lyria-local-model-manager/1", "Accept-Encoding": "identity"})
         with self._lock(spec), tempfile.TemporaryFile(dir=self.root) as stream:
             try:
@@ -1221,7 +1250,9 @@ class ModelManager:
             if offset > item.size:
                 part.unlink()
                 offset = 0
-            if offset < item.size:
+            resumes = 0
+            while offset < item.size:
+                attempt_start = offset
                 headers = {"User-Agent": "Lyria-local-model-manager/1", "Accept-Encoding": "identity"}
                 if offset:
                     headers["Range"] = f"bytes={offset}-"
@@ -1229,7 +1260,7 @@ class ModelManager:
                     policy = policy_fn(url)
                     client = opener or clients.get(policy)
                     if client is None:
-                        client = clients[policy] = urllib.request.build_opener(*_https_handlers(), _TrustedRedirect(policy))
+                        client = clients[policy] = _ResilientOpener(policy=policy)
                     response = client.open(urllib.request.Request(url, headers=headers), timeout=DOWNLOAD_READ_TIMEOUT)
                     with response, _cancel_response_read(response, cancel):
                         if not _trusted_url(response.geturl(), policy):
@@ -1264,18 +1295,31 @@ class ModelManager:
                                     pct = min(scale_pct, round((done_before + offset) * scale_pct / total_bytes))
                                     progress(pct, f"{source_info['label']} | {item.name}\n" + meter.update(done_before + offset))
                                     last_progress = now
-                except (OSError, urllib.error.URLError, ModelError) as exc:
+                        if offset < item.size:
+                            raise OSError("模型连接提前结束，等待断点续传")
+                except (OSError, urllib.error.URLError, http.client.HTTPException, ModelError) as exc:
                     if isinstance(exc, InterruptedError):
                         raise
                     check_cancel(cancel)
                     last_exc = exc
                     if isinstance(exc, ModelError) and '206' in str(exc):
                         raise
-                    if candidate_index + 1 < len(candidates):
+                    is_http_client_err = isinstance(exc, urllib.error.HTTPError) and exc.code not in (408, 429, 500, 502, 503, 504)
+                    if not isinstance(exc, ModelError) and not is_http_client_err and offset > attempt_start and resumes < 3:
+                        resumes += 1
                         pct = min(scale_pct, round((done_before + offset) * scale_pct / total_bytes))
-                        progress(pct, f"{source_info['label']} 当前节点连接受阻，自动切换备用线路…")
+                        progress(pct, f"{source_info['label']} 传输中断，正在自动续传（第 {resumes}/3 次）…")
+                        time.sleep(0.5)
                         continue
-                    raise ModelError(f"{source_info['label']} 下载中断，已保留下载进度，可点击重试、切换下载源或离线导入。") from exc
+                    break
+            else:
+                last_exc = None
+            if offset < item.size:
+                if candidate_index + 1 < len(candidates):
+                    pct = min(scale_pct, round((done_before + offset) * scale_pct / total_bytes))
+                    progress(pct, f"{source_info['label']} 当前节点连接受阻，自动切换备用线路…")
+                    continue
+                raise ModelError(f"{source_info['label']} 下载中断，已保留下载进度，可点击重试、切换下载源或离线导入。") from last_exc
             try:
                 _hash_file(part, item, cancel)
                 last_exc = None

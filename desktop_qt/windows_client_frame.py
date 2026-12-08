@@ -29,7 +29,7 @@ class MSG(ctypes.Structure):
 
 class WindowsClientFrame(QAbstractNativeEventFilter):
     def __init__(self):
-        super().__init__();self.hwnd=0
+        super().__init__();self.hwnd=0;self.hwnds=set()
         self.user32=ctypes.WinDLL('user32',use_last_error=True)
         self.get_style=getattr(self.user32,'GetWindowLongPtrW',self.user32.GetWindowLongW)
         self.set_style=getattr(self.user32,'SetWindowLongPtrW',self.user32.SetWindowLongW)
@@ -42,29 +42,34 @@ class WindowsClientFrame(QAbstractNativeEventFilter):
         self.user32.PostMessageW.argtypes=[wintypes.HWND,wintypes.UINT,wintypes.WPARAM,wintypes.LPARAM]
 
     def apply(self,hwnd):
-        self.hwnd=int(hwnd)
-        style=self.get_style(self.hwnd,GWL_STYLE)
+        target=int(hwnd or 0)
+        if not target:return False
+        self.hwnd=target;self.hwnds.add(target)
+        style=self.get_style(target,GWL_STYLE)
         wanted=native_frame_style(style)
         if style!=wanted:
             ctypes.set_last_error(0)
-            previous=self.set_style(self.hwnd,GWL_STYLE,wanted)
+            previous=self.set_style(target,GWL_STYLE,wanted)
             if not previous and ctypes.get_last_error():return False
             # Recompute non-client area, but never move, resize, activate or reorder.
-            if not self.user32.SetWindowPos(self.hwnd,None,0,0,0,0,0x0001|0x0002|0x0004|0x0010|0x0020):return False
+            if not self.user32.SetWindowPos(target,None,0,0,0,0,0x0001|0x0002|0x0004|0x0010|0x0020):return False
         return True
 
-    def system_command(self,command):
-        return bool(self.hwnd and self.user32.PostMessageW(self.hwnd,0x0112,command,0))
+    def system_command(self,command,hwnd=None):
+        target=int(hwnd or self.hwnd or 0)
+        return bool(target and self.user32.PostMessageW(target,0x0112,command,0))
 
     def nativeEventFilter(self,event_type,message):
-        if event_type not in (b'windows_generic_MSG',b'windows_dispatcher_MSG') or not self.hwnd:return False,0
+        if event_type not in (b'windows_generic_MSG',b'windows_dispatcher_MSG') or (not self.hwnd and not self.hwnds):return False,0
         msg=MSG.from_address(int(message))
-        if int(msg.hwnd or 0)!=self.hwnd or msg.message!=0x0083:return False,0
+        msg_hwnd=int(msg.hwnd or 0)
+        tracked=self.hwnds if self.hwnds else ({self.hwnd} if self.hwnd else set())
+        if msg_hwnd not in tracked or msg.message!=0x0083:return False,0
         # lParam starts with the first proposed RECT for either NCCALCSIZE form.
         if not msg.lParam:return False,0
-        if self.user32.IsZoomed(self.hwnd):
+        if self.user32.IsZoomed(msg_hwnd):
             info=MONITORINFO();info.cbSize=ctypes.sizeof(info)
-            monitor=self.user32.MonitorFromWindow(self.hwnd,2)
+            monitor=self.user32.MonitorFromWindow(msg_hwnd,2)
             if self.user32.GetMonitorInfoW(monitor,ctypes.byref(info)):
                 rect=RECT.from_address(msg.lParam)
                 rect.left,rect.top,rect.right,rect.bottom=info.rcWork.left,info.rcWork.top,info.rcWork.right,info.rcWork.bottom

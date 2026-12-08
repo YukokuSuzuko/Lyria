@@ -37,7 +37,8 @@ Rectangle {
     property real panY: 0.0
 
     // Direct cue / SVG / global subtitle dragging state (when gizmoMode === "none")
-    property string dragScopeMode: "global" // "global" | "single"
+    readonly property string dragScopeMode: ((state.view || {}).dragScopeMode) || ((state.settings || {}).dragScopeMode) || "global" // "global" | "single"
+    readonly property real playbackRate: Number(media.playbackRate || 1.0)
     property string hoveredBoxId: ""
     property string draggingBoxId: ""
     property string draggingBoxLabel: ""
@@ -245,28 +246,6 @@ Rectangle {
                 Layout.fillWidth: true
             }
 
-            Md3SegmentedPill {
-                id: fullStageDragScopePill
-                objectName: "fullStageDragScopePill"
-                compact: true
-                visible: stage.gizmoMode === "none"
-                currentId: stage.dragScopeMode
-                model: [
-                    {id: "global", label: "全曲位置", tip: "直接拖动调整全曲默认位置（按住 Alt 可临时拖单句）"},
-                    {id: "single", label: "单句位置", tip: "直接拖动调整当前句 \\pos(x,y) 独立坐标（按住 Alt 可临时拖全曲）"}
-                ]
-                onSelected: value => { stage.dragScopeMode = value }
-            }
-
-            ActionButton {
-                objectName: "fullStageResetCuePosBtn"
-                visible: !!stage.currentCue.hasPositionOverride && stage.editable
-                text: "恢复跟随全曲"
-                compact: true; implicitHeight: 24; focusPolicy: Qt.NoFocus
-                tip: "清除当前句独立 \\pos 坐标，回到全曲默认位置"
-                onClicked: if (stage.controller && stage.controller.command) stage.controller.command("subtitle.resetCuePosition", {cueId: stage.currentCue.cueId})
-            }
-
             ActionButton {
                 objectName: "fullStageCheckerBtn"
                 text: "棋盘底"
@@ -281,11 +260,39 @@ Rectangle {
 
             ActionButton {
                 objectName: "fullStagePopoutBtn"
-                text: "放大预览"
+                text: "独立窗"
                 compact: true; implicitHeight: 24
                 focusPolicy: Qt.NoFocus
-                tip: "以更大尺寸独立弹窗预览特效"
-                onClicked: enlargedModal.open()
+                tip: "拆出可跨屏自由缩放、置顶的独立悬浮视频预览窗（Ctrl+Shift+W）"
+                onClicked: {
+                    if (stage.controller && stage.controller.command)
+                        stage.controller.command("view.setVideoDetached", {detached: true})
+                }
+            }
+
+            Md3SegmentedPill {
+                id: fullStageDragScopePill
+                objectName: "fullStageDragScopePill"
+                compact: true
+                visible: stage.gizmoMode === "none"
+                currentId: stage.dragScopeMode === "single" ? "single" : "global"
+                model: [
+                    {id: "global", label: "全曲位置", tip: "直接拖动调整全曲默认位置（按住 Alt 可临时拖单句）"},
+                    {id: "single", label: "单句位置", tip: "直接拖动调整当前句 \\pos(x,y) 独立坐标（按住 Alt 可临时拖全曲）"}
+                ]
+                onSelected: value => {
+                    if (stage.controller && stage.controller.command)
+                        stage.controller.command("view.setDragScope", {scope: value})
+                }
+            }
+
+            ActionButton {
+                objectName: "fullStageResetCuePosBtn"
+                visible: !!stage.currentCue.hasPositionOverride && stage.editable
+                text: "恢复跟随全曲"
+                compact: true; implicitHeight: 24; focusPolicy: Qt.NoFocus
+                tip: "清除当前句独立 \\pos 坐标，回到全曲默认位置"
+                onClicked: if (stage.controller && stage.controller.command) stage.controller.command("subtitle.resetCuePosition", {cueId: stage.currentCue.cueId})
             }
         }
 
@@ -362,8 +369,15 @@ Rectangle {
                     objectName: "fullPreviewOverlay"
                     anchors.fill: parent
                     readonly property string activeAssScript: stage.controller ? (stage.controller.previewAssText || "") : (stage.media.previewAssText || "")
-                    readonly property real minHdScale: Math.max(1.0, 1080.0 / Math.max(1, stage.videoHeight))
-                    readonly property real stageTargetScale: Math.max(minHdScale, (Math.max(1, stageBox.width) / Math.max(1, stage.videoWidth)) * stage.stageDpr * stage.zoomScale)
+                    readonly property string qualityTier: String((stage.previewSettings.previewQuality) || "auto")
+                    readonly property real qualityCapH: qualityTier === "540p" ? 540.0 : (qualityTier === "720p" ? 720.0 : 2160.0)
+                    readonly property real minHdScale: (qualityTier === "540p" || qualityTier === "720p")
+                        ? Math.min(1.0, qualityCapH / Math.max(1, stage.videoHeight))
+                        : Math.max(1.0, 1080.0 / Math.max(1, stage.videoHeight))
+                    readonly property real stageTargetScale: Math.min(
+                        qualityCapH / Math.max(1, stage.videoHeight),
+                        Math.max(minHdScale, (Math.max(1, stageBox.width) / Math.max(1, stage.videoWidth)) * stage.stageDpr * stage.zoomScale)
+                    )
                     readonly property real clampedScale: Math.min(3840.0 / Math.max(1, stage.videoWidth), Math.min(2160.0 / Math.max(1, stage.videoHeight), stageTargetScale))
                     readonly property bool scrubFast: !!stage.media.scrubbing
                     readonly property real scrubScale: Math.min(1.0, Math.min(960.0 / Math.max(1, stage.videoWidth), 540.0 / Math.max(1, stage.videoHeight)))
@@ -455,7 +469,7 @@ Rectangle {
                             if (fullPreviewOverlay.visible && fullPreviewOverlay.setInteractiveDrag) {
                                 var dvx = (stage.dragDeltaCanvasX / Math.max(1, stageBox.width)) * stage.videoWidth
                                 var dvy = (stage.dragDeltaCanvasY / Math.max(1, stageBox.height)) * stage.videoHeight
-                                fullPreviewOverlay.setInteractiveDrag(stage.dragBaseVideoX, stage.dragBaseVideoY, dvx, dvy, false, stage.draggingBoxLabel)
+                                fullPreviewOverlay.setInteractiveDrag(stage.dragBaseVideoX, stage.dragBaseVideoY, dvx, dvy, false, stage.draggingBoxLabel, stage.draggingBoxId)
                             }
                             return
                         }
@@ -484,8 +498,8 @@ Rectangle {
                             stage.draggingBoxLabel = String(hit.label || "")
                             stage.dragStartMouseX = mouse.x
                             stage.dragStartMouseY = mouse.y
-                            stage.dragBaseVideoX = Number(hit.anchorX || 960)
-                            stage.dragBaseVideoY = Number(hit.anchorY || 920)
+                            stage.dragBaseVideoX = (hit.anchorX !== undefined && hit.anchorX !== null && !isNaN(Number(hit.anchorX))) ? Number(hit.anchorX) : 960
+                            stage.dragBaseVideoY = (hit.anchorY !== undefined && hit.anchorY !== null && !isNaN(Number(hit.anchorY))) ? Number(hit.anchorY) : 920
                             stage.dragBoxCanvasX = hit.xNormalized * stageBox.width
                             stage.dragBoxCanvasY = hit.yNormalized * stageBox.height
                             stage.dragBoxCanvasW = Math.max(28, hit.widthNormalized * stageBox.width)
@@ -892,6 +906,52 @@ Rectangle {
                 focusPolicy: Qt.NoFocus
                 enabled: !!stage.media.ready && (stage.currentCue.lastFrame || 0) > 0
                 onClicked: stage.controller.command("media.cueLast", {})
+            }
+            ActionButton {
+                objectName: "fullStagePlayCueBtn"
+                text: "播本句"; compact: true; tip: "按当前倍速试听本句"
+                focusPolicy: Qt.NoFocus
+                enabled: !!stage.media.ready && !!stage.currentCue.cueId
+                onClicked: stage.controller.command("media.playCue", {})
+            }
+            ActionButton {
+                id: fullStageSpeedBtn
+                objectName: "fullStageSpeedBtn"
+                text: Number(stage.playbackRate).toFixed(2).replace(/\.00$/, ".0").replace(/(\.\d)0$/, "$1") + "x"
+                compact: true
+                focusPolicy: Qt.NoFocus
+                emphasized: Math.abs(stage.playbackRate - 1.0) > 0.01
+                quiet: Math.abs(stage.playbackRate - 1.0) <= 0.01
+                tip: "播放倍速（慢速精修卡拉 OK 字界 · 右键一键恢复 1.0x）"
+                onClicked: fullStageSpeedMenu.showMenu()
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.RightButton
+                    onClicked: stage.controller.command("media.resetRate", {})
+                }
+                MotionMenu {
+                    id: fullStageSpeedMenu
+                    y: -implicitHeight - 4
+                    ownerActive: stage.visible
+                    Repeater {
+                        model: [
+                            {rate: 0.25, label: "0.25x 逐音慢镜"},
+                            {rate: 0.5, label: "0.5x  卡拉OK精修"},
+                            {rate: 0.75, label: "0.75x 听音校对"},
+                            {rate: 1.0, label: "1.0x  正常原速"},
+                            {rate: 1.25, label: "1.25x 轻快浏览"},
+                            {rate: 1.5, label: "1.5x  快速审片"},
+                            {rate: 2.0, label: "2.0x  二倍速巡检"}
+                        ]
+                        MenuItem {
+                            required property var modelData
+                            text: modelData.label
+                            checkable: true
+                            checked: Math.abs(stage.playbackRate - modelData.rate) < 0.01
+                            onTriggered: stage.controller.command("media.setRate", {rate: modelData.rate})
+                        }
+                    }
+                }
             }
             Item { Layout.fillWidth: true }
             Label {

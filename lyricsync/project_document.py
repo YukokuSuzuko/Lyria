@@ -17,7 +17,43 @@ from pathlib import Path
 import uuid
 
 from .model import Project
-from .storage import atomic_json, canonical, protect_output, protected_project_inputs
+from .storage import atomic_bytes, atomic_json, canonical, confined_storage_file, protect_output, protected_project_inputs
+import re
+
+_SAFE_DOC_TOKEN_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$')
+_WIN_RESERVED_NAMES = frozenset({
+    'con', 'prn', 'aux', 'nul',
+    *(f'com{i}' for i in range(1, 10)),
+    *(f'lpt{i}' for i in range(1, 10)),
+})
+
+
+def safe_document_file_key(document_id: str) -> str:
+    """Map any document_id to a traversal-proof single-token local file stem."""
+    raw = str(document_id or '')
+    if _SAFE_DOC_TOKEN_RE.fullmatch(raw) and raw.casefold() not in _WIN_RESERVED_NAMES:
+        return raw
+    return 'doc-' + hashlib.sha256(raw.encode('utf-8')).hexdigest()[:32]
+
+
+def recovery_file_path(storage_dir, document_id: str, session_id: str | None = None) -> Path:
+    key = safe_document_file_key(document_id)
+    if session_id:
+        sid = re.sub(r'[^A-Za-z0-9_-]', '', str(session_id))[:24]
+        if not sid:
+            raise ValueError('无效的恢复会话编号。')
+        return confined_storage_file(storage_dir, f'{key}.s-{sid}.recovery.lyria')
+    return confined_storage_file(storage_dir, f'{key}.recovery.lyria')
+
+
+def pipeline_checkpoint_path(storage_dir, document_id: str, session_id: str | None = None) -> Path:
+    key = safe_document_file_key(document_id)
+    if session_id:
+        sid = re.sub(r'[^A-Za-z0-9_-]', '', str(session_id))[:24]
+        if not sid:
+            raise ValueError('无效的恢复会话编号。')
+        return confined_storage_file(storage_dir, f'{key}.s-{sid}.pipeline.lyricsync.json')
+    return confined_storage_file(storage_dir, f'{key}.pipeline.lyricsync.json')
 
 FORMAT = "org.lyria.project"
 FORMAT_VERSION = 4
@@ -131,6 +167,8 @@ def _write_lock(target):
             call.argtypes = (wintypes.HANDLE,)
             call.restype = wintypes.BOOL
         handle = create(None, False, 'Global\\Lyria.DocumentSave.' + key)
+        if not handle and ctypes.get_last_error() == 5:  # ERROR_ACCESS_DENIED
+            handle = create(None, False, 'Local\\Lyria.DocumentSave.' + key)
         if not handle:
             raise ctypes.WinError(ctypes.get_last_error())
         try:
@@ -376,7 +414,7 @@ def infer_entry_mode(project):
     return 'edit' if project.mappings or project.lyrics or project.translations or project.settings.get('editing_grid_seconds') else 'ocr'
 
 
-def write_document(snapshot, path):
+def write_document(snapshot, path, *, recovery_session: str | None = None):
     """Atomic compare-and-save. Only the disk binding advances on success."""
     binding = getattr(snapshot, 'binding', None)
     explicit = getattr(snapshot, 'explicit', False)
@@ -385,6 +423,8 @@ def write_document(snapshot, path):
     if getattr(snapshot, 'timeline_initialized_once', False) is True:
         doc.project.settings['timeline_initialized_once'] = True
     safe = doc.snapshot(explicit_save=False)
+    if recovery_session and not explicit:
+        safe['recovery_session'] = str(recovery_session)
     protected = document_inputs(doc.project)
     target = protect_output(path, protected)
     key = canonical(target)
@@ -400,10 +440,29 @@ def write_document(snapshot, path):
         if expected is not None and found != expected:
             raise DocumentConflictError('原工程已被另一个实例或外部程序修改；请另存为新文件。')
         try:
-            previous = _validate_snapshot(json.loads(raw.decode('utf-8-sig')))
+            raw_obj = json.loads(raw.decode('utf-8-sig'))
+            previous = _validate_snapshot(raw_obj)
         except (ValueError, TypeError):
             return
-        atomic_json(target.with_name(target.name + ".bak"), previous.snapshot(),
+        old_ver = raw_obj.get('format_version') if isinstance(raw_obj, dict) else None
+        if explicit and type(old_ver) is int and old_ver < FORMAT_VERSION:
+            legacy_bak = target.with_name(f"{target.name}.v{old_ver}.bak")
+            if not legacy_bak.exists():
+                atomic_bytes(legacy_bak, raw, protected, max_bytes=MAX_DOCUMENT_BYTES)
+            else:
+                try:
+                    existing_raw = legacy_bak.read_bytes()
+                except OSError:
+                    existing_raw = None
+                if existing_raw != raw:
+                    digest8 = hashlib.sha256(raw).hexdigest()[:8]
+                    alt_bak = target.with_name(f"{target.name}.v{old_ver}.{digest8}.bak")
+                    if not alt_bak.exists():
+                        atomic_bytes(alt_bak, raw, protected, max_bytes=MAX_DOCUMENT_BYTES)
+        prev_snap = previous.snapshot()
+        if isinstance(raw_obj, dict) and isinstance(raw_obj.get('recovery_session'), str) and not explicit:
+            prev_snap['recovery_session'] = raw_obj['recovery_session']
+        atomic_json(target.with_name(target.name + ".bak"), prev_snap,
                     protected, max_bytes=MAX_DOCUMENT_BYTES)
 
     with _write_lock(target):

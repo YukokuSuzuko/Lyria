@@ -29,6 +29,8 @@ Panel {
         id: scroll
         anchors.fill: parent; anchors.margins: 26
         contentWidth: availableWidth; contentHeight: exportContent.height; clip: true
+        Component.onCompleted: { if (contentItem) contentItem.interactive = false }
+        SmoothWheelScroll { flickable: scroll.contentItem; scrollBar: scroll.ScrollBar.vertical }
     Item {
         id: exportContent
         width: scroll.availableWidth; height: Math.max(page.height - 52, exportCol.implicitHeight + 24)
@@ -133,6 +135,56 @@ Panel {
                             compact: true
                             checked: ((page.state.settings || {}).karaokeTag || "kf") === modelData.id
                             onClicked: page.cmd("karaoke.setExportMode", {tag: modelData.id})
+                        }
+                    }
+                }
+                Flow {
+                    Layout.fillWidth: true; spacing: 8
+                    Label {
+                        textFormat: Text.PlainText
+                        text: "同屏歌词排版："
+                        color: Theme.label
+                        font.pixelSize: 12
+                        height: 28
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    Repeater {
+                        model: [
+                            {lines: 1, label: "1 句标准单行"},
+                            {lines: 2, label: "2 句 KTV 上下交替"},
+                            {lines: 3, label: "3 句同屏滚动"}
+                        ]
+                        ActionButton {
+                            required property var modelData
+                            objectName: "exportSimLines_" + modelData.lines
+                            text: modelData.label
+                            compact: true
+                            checked: Number(((page.state.settings || {}).simultaneousLines) || 1) === modelData.lines
+                            onClicked: page.cmd("settings.set", {key: "simultaneousLines", value: modelData.lines})
+                        }
+                    }
+                }
+                Flow {
+                    visible: Number(((page.state.settings || {}).simultaneousLines) || 1) >= 2
+                    Layout.fillWidth: true; spacing: 8
+                    Label {
+                        textFormat: Text.PlainText
+                        text: "KTV 提前预显："
+                        color: Theme.label
+                        font.pixelSize: 12
+                        height: 28
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    Repeater {
+                        model: [0.5, 1.0, 1.5, 2.5]
+                        ActionButton {
+                            required property real modelData
+                            objectName: "exportLeadIn_" + String(modelData).replace(".", "_")
+                            text: modelData.toFixed(1) + " 秒"
+                            compact: true
+                            readonly property real curLead: Number(((page.state.settings || {}).karaokeLeadInSeconds !== undefined) ? page.state.settings.karaokeLeadInSeconds : 1.5)
+                            checked: Math.abs(curLead - modelData) < 0.05
+                            onClicked: page.cmd("settings.set", {key: "karaokeLeadInSeconds", value: modelData})
                         }
                     }
                 }

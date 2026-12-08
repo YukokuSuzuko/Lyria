@@ -8,6 +8,7 @@ Item {
     objectName: "windowResizeFrame"
     required property var targetWindow
     required property var chrome
+    property string namePrefix: ""
     readonly property real borderSize: 6
     enabled: !!chrome && chrome.enabled && targetWindow.visibility === Window.Windowed
     visible: enabled
@@ -23,7 +24,7 @@ Item {
             readonly property bool edgeTop: (modelData & Qt.TopEdge) !== 0
             readonly property bool edgeBottom: (modelData & Qt.BottomEdge) !== 0
             readonly property bool corner: (edgeLeft || edgeRight) && (edgeTop || edgeBottom)
-            objectName: "windowResize_" + modelData
+            objectName: frame.namePrefix + "windowResize_" + modelData
             x: edgeLeft ? 0 : edgeRight ? frame.width - frame.borderSize : frame.borderSize
             y: edgeTop ? 0 : edgeBottom ? frame.height - frame.borderSize : frame.borderSize
             width: edgeLeft || edgeRight ? frame.borderSize : Math.max(0, frame.width - 2 * frame.borderSize)

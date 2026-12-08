@@ -31,6 +31,8 @@ Panel {
         anchors.fill: parent; anchors.margins: 14
         clip: true; contentWidth: availableWidth
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+        Component.onCompleted: { if (contentItem) contentItem.interactive = false }
+        SmoothWheelScroll { flickable: importScroll.contentItem; scrollBar: importScroll.ScrollBar.vertical }
         ColumnLayout {
             width: importScroll.availableWidth; spacing: 10
             RowLayout {

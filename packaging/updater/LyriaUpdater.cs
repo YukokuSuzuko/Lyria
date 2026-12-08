@@ -6,6 +6,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
@@ -18,13 +19,13 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyProduct("Lyria STUDIO")]
 #if PATCH_FROM_064
-[assembly: System.Reflection.AssemblyTitle("Lyria v0.7.1 一次性原地升级补丁（适用于 v0.6.4）")]
+[assembly: System.Reflection.AssemblyTitle("Lyria v0.7.2 离线增量更新器（支持 v0.6.4 / v0.7.x）")]
 #else
 [assembly: System.Reflection.AssemblyTitle("Lyria STUDIO 原地增量更新器")]
 #endif
-[assembly: System.Reflection.AssemblyVersion("0.7.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.7.1.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("v0.7.1 测试版")]
+[assembly: System.Reflection.AssemblyVersion("0.7.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.7.2.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("v0.7.2 测试版")]
 
 namespace LyriaUpdater {
     internal sealed class ManifestEntry {
@@ -76,18 +77,32 @@ namespace LyriaUpdater {
         private static readonly Regex GitHubInitialUrlRe = new Regex(
             @"^https://github\.com/YukokuSuzuko/Lyria/releases/download/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$",
             RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+        private static readonly string[] DomesticMirrorPrefixes = new[] { "https://gh-proxy.com/", "https://ghfast.top/" };
         private static readonly byte[] PatchMagic = new byte[] {
             (byte)'L',(byte)'Y',(byte)'R',(byte)'I',(byte)'A',(byte)'0',(byte)'7',(byte)'0',
             (byte)'P',(byte)'A',(byte)'T',(byte)'C',(byte)'H', 0, 0, 0
         };
 
         public static string NormalizeCleanVersion(string raw) {
-            if (string.IsNullOrWhiteSpace(raw)) return "0.7.1";
+            if (string.IsNullOrWhiteSpace(raw)) return "0.7.2";
             string s = raw.Trim();
             if (s.StartsWith("v", StringComparison.OrdinalIgnoreCase)) s = s.Substring(1);
             int sp = s.IndexOf(' ');
             if (sp > 0) s = s.Substring(0, sp);
             return s;
+        }
+
+        public static void AssertNotMuseumArchive(string installRoot) {
+            string cur = installRoot;
+            while (!string.IsNullOrEmpty(cur)) {
+                if (File.Exists(Path.Combine(cur, "LYRIA_MUSEUM_ARCHIVE.json"))
+                    || File.Exists(Path.Combine(cur, @"evidence\archive-receipt.json"))) {
+                    throw new InvalidOperationException("检测到馆藏只读归档目录（LYRIA_MUSEUM_ARCHIVE.json），禁止在馆藏内执行原地更新。请先复制到独立目录后再更新。");
+                }
+                string parent = Path.GetDirectoryName(cur);
+                if (string.Equals(parent, cur, StringComparison.OrdinalIgnoreCase)) break;
+                cur = parent;
+            }
         }
 
         public static string Sha256File(string path) {
@@ -235,7 +250,7 @@ namespace LyriaUpdater {
             return digests;
         }
 
-        public static bool IsRuntimeUpToDate(string installRoot, UpdateManifest manifest, bool allowLegacy064 = false) {
+        public static bool IsRuntimeUpToDate(string installRoot, UpdateManifest manifest, bool allowLegacy064 = false, Action<int, string> progress = null) {
             var runtimeFiles = manifest.Files.Values.Where(f => f.Group == "runtime").ToList();
             if (runtimeFiles.Count == 0) return true;
             try {
@@ -250,7 +265,10 @@ namespace LyriaUpdater {
                         string dmlManifest = Path.Combine(installRoot, @"accelerators\directml\manifest.json");
                         if (!pins.HasFile(dmlManifest) || Sha256File(dmlManifest) != manifest.DirectMlPinSha256) return false;
                     }
+                    int total = runtimeFiles.Count;
+                    int idx = 0;
                     foreach (var item in runtimeFiles) {
+                        idx++;
                         string full = Path.Combine(installRoot, item.Path.Replace('/', '\\'));
                         if (pins.HasFile(full)) {
                             if (new FileInfo(full).Length != item.Bytes) return false;
@@ -258,6 +276,13 @@ namespace LyriaUpdater {
                             if (installedDigests.TryGetValue(item.Path, out prevSha)
                                 && !string.Equals(prevSha, item.Sha256, StringComparison.OrdinalIgnoreCase)) {
                                 return false;
+                            }
+                            if (!string.Equals(Sha256File(full), item.Sha256, StringComparison.OrdinalIgnoreCase)) {
+                                return false;
+                            }
+                            if (progress != null && (idx % 400 == 0 || idx == total)) {
+                                progress(36 + (int)(10.0 * idx / Math.Max(1, total)),
+                                    string.Format("正在实盘校验本地共享运行库 ({0}/{1})…", idx, total));
                             }
                             continue;
                         }
@@ -310,43 +335,71 @@ namespace LyriaUpdater {
             }
         }
 
-        private static bool IsAllowedRedirectHost(Uri uri) {
+        private static bool IsAllowedRedirectHost(Uri uri, bool allowMirrorHost) {
             if (uri.Scheme != Uri.UriSchemeHttps) return false;
             string host = uri.Host.ToLowerInvariant();
-            return host == "github.com" || host.EndsWith(".github.com") || host.EndsWith(".githubusercontent.com");
+            if (host == "github.com" || host.EndsWith(".github.com") || host.EndsWith(".githubusercontent.com")) {
+                return true;
+            }
+            if (allowMirrorHost) {
+                return host == "gh-proxy.com" || host.EndsWith(".gh-proxy.com")
+                    || host == "ghfast.top" || host.EndsWith(".ghfast.top");
+            }
+            return false;
         }
 
-        public static void DownloadWithSystemProxy(string url, string destination, Action<int, string> progress, int pctStart, int pctEnd, string label) {
-            if (!GitHubInitialUrlRe.IsMatch(url ?? "")) {
-                throw new InvalidDataException("拒绝从非官方来源下载更新：" + url);
-            }
-            try {
-                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | (SecurityProtocolType)12288;
-            } catch {
-                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
-            }
-
-            string currentUrl = url;
+        private static void DownloadSingleCandidate(
+            string candidateUrl,
+            bool allowMirrorHost,
+            string destination,
+            Action<int, string> progress,
+            int pctStart,
+            int pctEnd,
+            string label)
+        {
+            string currentUrl = candidateUrl;
+            bool forceDirect = false;
             for (int hop = 0; hop < 8; hop++) {
-                var req = (HttpWebRequest)WebRequest.Create(currentUrl);
-                req.Method = "GET";
-                req.AllowAutoRedirect = false;
-                req.Timeout = 20000;
-                req.ReadWriteTimeout = 30000;
-                req.UserAgent = "Lyria-STUDIO-Updater/0.7.1";
-                IWebProxy proxy = WebRequest.DefaultWebProxy;
-                if (proxy != null) {
-                    proxy.Credentials = CredentialCache.DefaultCredentials;
-                    req.Proxy = proxy;
+                HttpWebResponse resp = null;
+                try {
+                    var req = (HttpWebRequest)WebRequest.Create(currentUrl);
+                    req.Method = "GET";
+                    req.AllowAutoRedirect = false;
+                    req.Timeout = 20000;
+                    req.ReadWriteTimeout = 30000;
+                    req.UserAgent = "Lyria-STUDIO-Updater/0.7.2";
+                    if (forceDirect) {
+                        req.Proxy = null;
+                    } else {
+                        IWebProxy proxy = WebRequest.DefaultWebProxy;
+                        if (proxy != null) {
+                            proxy.Credentials = CredentialCache.DefaultCredentials;
+                            req.Proxy = proxy;
+                        }
+                    }
+                    resp = (HttpWebResponse)req.GetResponse();
+                } catch (WebException) {
+                    if (!forceDirect && WebRequest.DefaultWebProxy != null) {
+                        forceDirect = true;
+                        var directReq = (HttpWebRequest)WebRequest.Create(currentUrl);
+                        directReq.Method = "GET";
+                        directReq.AllowAutoRedirect = false;
+                        directReq.Timeout = 20000;
+                        directReq.ReadWriteTimeout = 30000;
+                        directReq.UserAgent = "Lyria-STUDIO-Updater/0.7.2";
+                        directReq.Proxy = null;
+                        resp = (HttpWebResponse)directReq.GetResponse();
+                    } else {
+                        throw;
+                    }
                 }
-
-                using (var resp = (HttpWebResponse)req.GetResponse()) {
+                using (resp) {
                     int code = (int)resp.StatusCode;
                     if (code >= 300 && code < 400) {
                         string loc = resp.Headers["Location"];
                         if (string.IsNullOrWhiteSpace(loc)) throw new IOException("更新重定向地址为空。");
                         Uri nextUri = new Uri(new Uri(currentUrl), loc);
-                        if (!IsAllowedRedirectHost(nextUri)) {
+                        if (!IsAllowedRedirectHost(nextUri, allowMirrorHost)) {
                             throw new InvalidDataException("禁止重定向至非官方域名：" + nextUri.Host);
                         }
                         currentUrl = nextUri.AbsoluteUri;
@@ -377,6 +430,52 @@ namespace LyriaUpdater {
             throw new IOException("下载重定向次数过多：" + label);
         }
 
+        public static void DownloadWithSystemProxy(string url, string destination, Action<int, string> progress, int pctStart, int pctEnd, string label, string expectedSha256 = null) {
+            if (!GitHubInitialUrlRe.IsMatch(url ?? "")) {
+                throw new InvalidDataException("拒绝从非官方来源下载更新：" + url);
+            }
+            try {
+                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | (SecurityProtocolType)12288;
+            } catch {
+                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+            }
+
+            string cleanSha = (expectedSha256 ?? "").Trim().ToLowerInvariant();
+            bool hasPinnedSha = !string.IsNullOrEmpty(cleanSha) && ShaRe.IsMatch(cleanSha);
+
+            var candidates = new List<KeyValuePair<string, bool>>();
+            candidates.Add(new KeyValuePair<string, bool>(url, false));
+            if (hasPinnedSha) {
+                foreach (string prefix in DomesticMirrorPrefixes) {
+                    candidates.Add(new KeyValuePair<string, bool>(prefix + url, true));
+                }
+            }
+
+            Exception lastError = null;
+            for (int idx = 0; idx < candidates.Count; idx++) {
+                var item = candidates[idx];
+                if (idx > 0) {
+                    progress(pctStart, string.Format("官方源连接受阻，正通过国内加速镜像下载 {0}…", label));
+                }
+                try {
+                    DownloadSingleCandidate(item.Key, item.Value, destination, progress, pctStart, pctEnd, label);
+                    if (hasPinnedSha) {
+                        string actualSha = Sha256File(destination);
+                        if (!string.Equals(actualSha, cleanSha, StringComparison.OrdinalIgnoreCase)) {
+                            try { if (File.Exists(destination)) File.Delete(destination); } catch { }
+                            throw new InvalidDataException(string.Format("{0} SHA-256 校验失败（已丢弃损坏文件）。", label));
+                        }
+                    }
+                    return;
+                } catch (Exception ex) {
+                    lastError = ex;
+                    try { if (File.Exists(destination)) File.Delete(destination); } catch { }
+                }
+            }
+            if (lastError != null) throw lastError;
+            throw new IOException("无法下载更新组件：" + label);
+        }
+
         private static void EnsureParentDirs(string root, string relPath, List<string> createdDirs, HashSet<string> existingOrCreated) {
             string dir = Path.GetDirectoryName(Path.Combine(root, relPath.Replace('/', '\\')));
             var toCreate = new Stack<string>();
@@ -404,6 +503,7 @@ namespace LyriaUpdater {
             CancellationToken stop)
         {
             string installRoot = Fs.Local(rawInstallRoot);
+            AssertNotMuseumArchive(installRoot);
             string installFull = installRoot.TrimEnd('\\') + "\\";
 
             using (var rootPins = new Pins()) {
@@ -429,6 +529,7 @@ namespace LyriaUpdater {
             string runId = Guid.NewGuid().ToString("N").Substring(0, 12);
             string stageDir = Path.Combine(installRoot, ".lyria-update-stage-" + runId);
             string backupDir = Path.Combine(installRoot, ".lyria-update-backup-" + runId);
+            bool preserveBackupOnFailure = false;
 
             try {
                 Fs.NewDirectory(stageDir);
@@ -492,7 +593,13 @@ namespace LyriaUpdater {
                             rtIdx++;
                             string existing = Path.GetFullPath(Path.Combine(installRoot, meta.Path.Replace('/', '\\')));
                             uint? exAttr = Fs.Attributes(existing);
-                            if (exAttr.HasValue && (exAttr.Value & 0x410) == 0 && new FileInfo(existing).Length == meta.Bytes) {
+                            if (exAttr.HasValue && (exAttr.Value & 0x410) == 0
+                                && new FileInfo(existing).Length == meta.Bytes
+                                && string.Equals(Sha256File(existing), meta.Sha256, StringComparison.OrdinalIgnoreCase)) {
+                                if (rtIdx % 400 == 0 || rtIdx == rtTotal) {
+                                    progress(70 + (int)(10.0 * rtIdx / Math.Max(1, rtTotal)),
+                                        string.Format("正在核验复用本地运行库 ({0}/{1})…", rtIdx, rtTotal));
+                                }
                                 continue;
                             }
                             if (meta.Path.StartsWith("app/", StringComparison.OrdinalIgnoreCase)) {
@@ -588,10 +695,16 @@ namespace LyriaUpdater {
                     string finalManifest = Path.Combine(installRoot, "manifest.json");
                     File.Move(stagedManifest, finalManifest);
                     installedFiles.Add(finalManifest);
-                } catch {
+                } catch (Exception commitEx) {
                     progress(90, "更新提交发生异常，正在自动回滚至更新前状态…");
+                    int rollbackFailures = 0;
                     for (int i = installedFiles.Count - 1; i >= 0; i--) {
-                        try { if (File.Exists(installedFiles[i])) File.Delete(installedFiles[i]); } catch { }
+                        try {
+                            if (File.Exists(installedFiles[i])) File.Delete(installedFiles[i]);
+                            if (File.Exists(installedFiles[i])) rollbackFailures++;
+                        } catch {
+                            rollbackFailures++;
+                        }
                     }
                     for (int i = createdDirs.Count - 1; i >= 0; i--) {
                         try {
@@ -607,7 +720,17 @@ namespace LyriaUpdater {
                             Directory.CreateDirectory(Path.GetDirectoryName(orig));
                             if (File.Exists(orig)) File.Delete(orig);
                             File.Move(bak, orig);
-                        } catch { }
+                        } catch {
+                            rollbackFailures++;
+                        }
+                    }
+                    bool remainingBackups = Directory.Exists(backupDir)
+                        && Directory.EnumerateFiles(backupDir, "*", SearchOption.AllDirectories).Any();
+                    if (rollbackFailures > 0 || remainingBackups) {
+                        preserveBackupOnFailure = true;
+                        throw new IOException(string.Format(
+                            "更新失败且有 {0} 个旧版文件未自动移回原位，已保留完整恢复备份目录：{1}（原错误：{2}）",
+                            Math.Max(1, rollbackFailures), backupDir, commitEx.Message), commitEx);
                     }
                     throw;
                 }
@@ -640,7 +763,9 @@ namespace LyriaUpdater {
                 progress(98, "更新已就绪！");
             } finally {
                 try { if (Directory.Exists(stageDir)) Directory.Delete(stageDir, true); } catch { }
-                try { if (Directory.Exists(backupDir)) Directory.Delete(backupDir, true); } catch { }
+                if (!preserveBackupOnFailure) {
+                    try { if (Directory.Exists(backupDir)) Directory.Delete(backupDir, true); } catch { }
+                }
             }
         }
 
@@ -708,6 +833,7 @@ namespace LyriaUpdater {
         public static int RunInAppUpdate(Options opts, Action<int, string> progress, CancellationToken stop) {
             WaitForProcessExit(opts.WaitPid, progress);
             string installRoot = Fs.Local(opts.InstallRoot);
+            AssertNotMuseumArchive(installRoot);
             if (!IsAdministrator() && !opts.Elevated) {
                 bool writable = false;
                 try { writable = CanWriteDirectory(installRoot); } catch (UnauthorizedAccessException) { writable = false; }
@@ -724,7 +850,7 @@ namespace LyriaUpdater {
                 string rtZip = null;
 
                 progress(5, "正在获取版本更新清单…");
-                DownloadWithSystemProxy(opts.ManifestUrl, mfFile, progress, 5, 10, "manifest.json");
+                DownloadWithSystemProxy(opts.ManifestUrl, mfFile, progress, 5, 10, "manifest.json", opts.ManifestSha256);
                 if (!string.IsNullOrEmpty(opts.ManifestSha256)) {
                     if (!string.Equals(Sha256File(mfFile), opts.ManifestSha256, StringComparison.OrdinalIgnoreCase)) {
                         throw new InvalidDataException("更新清单 SHA-256 校验失败。");
@@ -736,9 +862,9 @@ namespace LyriaUpdater {
                 string appShaOverride = !string.IsNullOrEmpty(opts.AppSha256) ? opts.AppSha256 : manifest.AppSha256;
                 manifest.AppSha256 = (appShaOverride ?? "").ToLowerInvariant();
                 if (!ShaRe.IsMatch(manifest.AppSha256)) throw new InvalidDataException("更新清单缺少 app.zip SHA-256 校验值。");
-                DownloadWithSystemProxy(opts.AppUrl, appZip, progress, 12, 36, "app.zip");
+                DownloadWithSystemProxy(opts.AppUrl, appZip, progress, 12, 36, "app.zip", manifest.AppSha256);
 
-                bool needRuntime = !IsRuntimeUpToDate(installRoot, manifest);
+                bool needRuntime = !IsRuntimeUpToDate(installRoot, manifest, allowLegacy064: false, progress: progress);
                 if (needRuntime) {
                     if (string.IsNullOrEmpty(opts.RuntimeUrl)) {
                         throw new InvalidDataException("本地运行库需要同步更新，但未提供 runtime.zip 下载地址。");
@@ -747,7 +873,7 @@ namespace LyriaUpdater {
                     string rtShaOverride = !string.IsNullOrEmpty(opts.RuntimeSha256) ? opts.RuntimeSha256 : manifest.RuntimeSha256;
                     manifest.RuntimeSha256 = (rtShaOverride ?? "").ToLowerInvariant();
                     if (!ShaRe.IsMatch(manifest.RuntimeSha256)) throw new InvalidDataException("更新清单缺少 runtime.zip SHA-256 校验值。");
-                    DownloadWithSystemProxy(opts.RuntimeUrl, rtZip, progress, 36, 47, "runtime.zip");
+                    DownloadWithSystemProxy(opts.RuntimeUrl, rtZip, progress, 36, 47, "runtime.zip", manifest.RuntimeSha256);
                 } else {
                     progress(47, "共享运行库已为最新，已自动跳过大包下载！");
                 }
@@ -764,6 +890,7 @@ namespace LyriaUpdater {
         public static int RunLocalUpdate(Options opts, Action<int, string> progress, CancellationToken stop) {
             WaitForProcessExit(opts.WaitPid, progress);
             string installRoot = Fs.Local(opts.InstallRoot);
+            AssertNotMuseumArchive(installRoot);
             if (!IsAdministrator() && !opts.Elevated) {
                 bool writable = false;
                 try { writable = CanWriteDirectory(installRoot); } catch (UnauthorizedAccessException) { writable = false; }
@@ -774,7 +901,7 @@ namespace LyriaUpdater {
             string mfText = File.ReadAllText(opts.ManifestPath, Encoding.UTF8);
             UpdateManifest manifest = ParseManifest(mfText);
             string rtZip = null;
-            if (!string.IsNullOrEmpty(opts.RuntimeZipPath) && File.Exists(opts.RuntimeZipPath) && !IsRuntimeUpToDate(installRoot, manifest)) {
+            if (!string.IsNullOrEmpty(opts.RuntimeZipPath) && File.Exists(opts.RuntimeZipPath) && !IsRuntimeUpToDate(installRoot, manifest, allowLegacy064: false, progress: progress)) {
                 rtZip = opts.RuntimeZipPath;
             }
             ApplyInPlace(installRoot, manifest, mfText, opts.AppZipPath, rtZip, opts.RegistrySubkey, progress, stop);
@@ -783,14 +910,88 @@ namespace LyriaUpdater {
             return 0;
         }
 
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetShellWindow();
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr h);
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool OpenProcessToken(IntPtr proc, uint desiredAccess, out IntPtr token);
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool DuplicateTokenEx(IntPtr existingToken, uint desiredAccess, IntPtr tokenAttrs, int impersonationLevel, int tokenType, out IntPtr newToken);
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct STARTUPINFOW {
+            public int cb;
+            public string lpReserved, lpDesktop, lpTitle;
+            public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+            public short wShowWindow, cbReserved2;
+            public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PROCESS_INFORMATION {
+            public IntPtr hProcess, hThread;
+            public uint dwProcessId, dwThreadId;
+        }
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool CreateProcessWithTokenW(
+            IntPtr hToken, int dwLogonFlags, string lpApplicationName, string lpCommandLine,
+            int dwCreationFlags, IntPtr lpEnvironment, string lpCurrentDirectory,
+            ref STARTUPINFOW lpStartupInfo, out PROCESS_INFORMATION lpProcessInformation);
+
+        public static void StartProcessDeElevated(string exePath, string workingDir) {
+            if (!File.Exists(exePath)) return;
+            if (IsAdministrator()) {
+                IntPtr shellProc = IntPtr.Zero, shellToken = IntPtr.Zero, primaryToken = IntPtr.Zero;
+                try {
+                    IntPtr hwnd = GetShellWindow();
+                    uint pid;
+                    if (hwnd != IntPtr.Zero && GetWindowThreadProcessId(hwnd, out pid) != 0 && pid != 0) {
+                        shellProc = OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+                        if (shellProc != IntPtr.Zero && OpenProcessToken(shellProc, 0x0002, out shellToken)) { // TOKEN_DUPLICATE
+                            // MAXIMUM_ALLOWED=0x02000000, SecurityImpersonation=2, TokenPrimary=1
+                            if (DuplicateTokenEx(shellToken, 0x02000000, IntPtr.Zero, 2, 1, out primaryToken)) {
+                                var si = new STARTUPINFOW();
+                                si.cb = Marshal.SizeOf(typeof(STARTUPINFOW));
+                                PROCESS_INFORMATION pi;
+                                string cmdLine = "\"" + exePath + "\"";
+                                if (CreateProcessWithTokenW(primaryToken, 0, exePath, cmdLine, 0, IntPtr.Zero, workingDir, ref si, out pi)) {
+                                    if (pi.hThread != IntPtr.Zero) CloseHandle(pi.hThread);
+                                    if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                } catch {
+                } finally {
+                    if (primaryToken != IntPtr.Zero) CloseHandle(primaryToken);
+                    if (shellToken != IntPtr.Zero) CloseHandle(shellToken);
+                    if (shellProc != IntPtr.Zero) CloseHandle(shellProc);
+                }
+            }
+            Process.Start(new ProcessStartInfo(exePath) { WorkingDirectory = workingDir });
+        }
+
         private static void LaunchAfterSuccess(Options opts, string installRoot, UpdateManifest manifest) {
             if (opts.Silent) return;
-            string restart = !string.IsNullOrEmpty(opts.RestartExe)
-                ? opts.RestartExe
-                : Path.Combine(installRoot, manifest.EntryExe.Replace('/', '\\'));
+            string defaultExe = Path.GetFullPath(Path.Combine(installRoot, manifest.EntryExe.Replace('/', '\\')));
+            string restart = defaultExe;
+            if (!string.IsNullOrEmpty(opts.RestartExe)) {
+                try {
+                    string cand = Fs.Local(opts.RestartExe);
+                    if (Fs.Within(cand, installRoot) && cand.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) {
+                        restart = cand;
+                    }
+                } catch {
+                    restart = defaultExe;
+                }
+            }
             try {
                 if (File.Exists(restart)) {
-                    Process.Start(new ProcessStartInfo(restart) { WorkingDirectory = Path.GetDirectoryName(restart) });
+                    StartProcessDeElevated(restart, Path.GetDirectoryName(restart));
                 }
             } catch { }
         }
@@ -815,7 +1016,7 @@ namespace LyriaUpdater {
                 using (var br = new BinaryReader(fs, Encoding.UTF8, true)) {
                     magic = br.ReadBytes(16);
                     for (int i = 0; i < 16; i++) {
-                        if (magic[i] != PatchMagic[i]) throw new InvalidDataException("无效的 Lyria 0.6.4->0.7.1 补丁签名。");
+                        if (magic[i] != PatchMagic[i]) throw new InvalidDataException("无效的 Lyria 离线增量更新包签名。");
                     }
                     mfOff = br.ReadInt64();
                     mfLen = br.ReadInt64();
@@ -872,19 +1073,77 @@ namespace LyriaUpdater {
             }
         }
 
-        public static string Normalize064InstallRoot(string selectedPath) {
+        public static string NormalizeExistingInstallRoot(string selectedPath) {
             string local = Fs.Local(selectedPath);
-            if (Path.GetFileName(local).Equals("v0.6.4", StringComparison.OrdinalIgnoreCase)) {
+            string leaf = Path.GetFileName(local);
+            if (leaf.Equals("v0.6.4", StringComparison.OrdinalIgnoreCase)) {
                 return Fs.Local(Path.GetDirectoryName(local));
+            }
+            if (leaf.Equals("app", StringComparison.OrdinalIgnoreCase)) {
+                string parent = Path.GetDirectoryName(local);
+                if (!string.IsNullOrEmpty(parent) && (
+                    File.Exists(Path.Combine(local, "Lyria.exe"))
+                    || File.Exists(Path.Combine(parent, "manifest.json"))
+                    || Directory.Exists(Path.Combine(parent, "shared-runtime"))
+                )) {
+                    return Fs.Local(parent);
+                }
             }
             return local;
         }
 
-        public static List<string> Find064Installs() {
+        public static string Normalize064InstallRoot(string selectedPath) {
+            return NormalizeExistingInstallRoot(selectedPath);
+        }
+
+        public static string DetectExistingInstallVersion(string installRoot) {
+            if (string.IsNullOrWhiteSpace(installRoot)) return "";
+            try {
+                string root = NormalizeExistingInstallRoot(installRoot);
+                if (!File.Exists(Path.Combine(root, @"shared-runtime\lyria-shared-runtime.json"))) {
+                    return "";
+                }
+                if (File.Exists(Path.Combine(root, @"app\Lyria.exe"))) {
+                    string mfPath = Path.Combine(root, "manifest.json");
+                    if (File.Exists(mfPath)) {
+                        try {
+                            var js = new JavaScriptSerializer { MaxJsonLength = 64 * 1024 * 1024 };
+                            var doc = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(mfPath, Encoding.UTF8));
+                            if (doc != null) {
+                                string disp = doc.ContainsKey("display_version") ? Convert.ToString(doc["display_version"]) : "";
+                                string ver = doc.ContainsKey("version") ? Convert.ToString(doc["version"]) : "";
+                                string picked = !string.IsNullOrWhiteSpace(disp) ? disp : ver;
+                                if (!string.IsNullOrWhiteSpace(picked)) return picked.Trim();
+                            }
+                        } catch { }
+                    }
+                    return "v0.7.x";
+                }
+                if (File.Exists(Path.Combine(root, @"v0.6.4\Lyria.exe"))) {
+                    string oldMf = Path.Combine(root, "base-files.json");
+                    if (File.Exists(oldMf)) {
+                        try {
+                            var js = new JavaScriptSerializer { MaxJsonLength = 64 * 1024 * 1024 };
+                            var doc = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(oldMf, Encoding.UTF8));
+                            if (doc != null && doc.ContainsKey("version")) {
+                                string oldVer = (Convert.ToString(doc["version"]) ?? "").Trim();
+                                if (!string.IsNullOrEmpty(oldVer)) {
+                                    return "v" + oldVer.TrimStart('v', 'V');
+                                }
+                            }
+                        } catch { }
+                    }
+                    return "v0.6.4";
+                }
+            } catch { }
+            return "";
+        }
+
+        public static List<string> FindUpdatableInstalls() {
             var candidates = new List<string>();
             Action<string> add = p => {
                 if (!string.IsNullOrWhiteSpace(p)) {
-                    try { candidates.Add(Normalize064InstallRoot(p)); } catch { }
+                    try { candidates.Add(NormalizeExistingInstallRoot(p)); } catch { }
                 }
             };
 
@@ -897,11 +1156,13 @@ namespace LyriaUpdater {
                             using (var sub = root.OpenSubKey(subName, false)) {
                                 if (sub == null) continue;
                                 string name = Convert.ToString(sub.GetValue("DisplayName") ?? "");
-                                string ver = Convert.ToString(sub.GetValue("DisplayVersion") ?? "");
-                                if (name.IndexOf("Lyria", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                                    (name.Contains("0.6.4") || ver.StartsWith("0.6.4"))) {
+                                if (subName.IndexOf("Lyria", StringComparison.OrdinalIgnoreCase) >= 0
+                                    || name.IndexOf("Lyria", StringComparison.OrdinalIgnoreCase) >= 0) {
                                     add(Convert.ToString(sub.GetValue("InstallLocation") ?? ""));
-                                    add(Path.GetDirectoryName(Convert.ToString(sub.GetValue("DisplayIcon") ?? "").Split(',')[0].Trim('"')));
+                                    string iconRaw = Convert.ToString(sub.GetValue("DisplayIcon") ?? "").Split(',')[0].Trim('"');
+                                    if (!string.IsNullOrWhiteSpace(iconRaw)) {
+                                        add(Path.GetDirectoryName(iconRaw));
+                                    }
                                 }
                             }
                         }
@@ -911,8 +1172,17 @@ namespace LyriaUpdater {
 
             string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (!string.IsNullOrEmpty(localApp)) {
-                add(Path.Combine(localApp, @"Programs\Lyria-v0.6.4-Beta"));
-                add(Path.Combine(localApp, @"Programs\Lyria"));
+                string progs = Path.Combine(localApp, "Programs");
+                add(Path.Combine(progs, "Lyria"));
+                add(Path.Combine(progs, "Lyria STUDIO"));
+                add(Path.Combine(progs, "Lyria-v0.6.4-Beta"));
+                add(Path.Combine(progs, "Lyria-v0.7.0-Beta"));
+                add(Path.Combine(progs, "Lyria-v0.7.1-Beta"));
+                try {
+                    if (Directory.Exists(progs)) {
+                        foreach (string d in Directory.GetDirectories(progs, "Lyria*")) add(d);
+                    }
+                } catch { }
             }
             string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
             if (!string.IsNullOrEmpty(pf)) {
@@ -925,24 +1195,63 @@ namespace LyriaUpdater {
                 add(Path.Combine(selfDir, "package"));
                 add(Path.Combine(selfDir, "Lyria-v0.6.4-Portable"));
                 add(Path.Combine(selfDir, "Lyria-v0.6.4-Portable-Windows-x64"));
+                try {
+                    foreach (string d in Directory.GetDirectories(selfDir, "Lyria*")) add(d);
+                } catch { }
             }
 
             var verified = new List<string>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (string root in candidates) {
                 if (!seen.Add(root)) continue;
-                string exe = Path.Combine(root, @"v0.6.4\Lyria.exe");
-                if (File.Exists(exe) && File.Exists(Path.Combine(root, @"shared-runtime\lyria-shared-runtime.json"))) {
+                try {
+                    AssertNotMuseumArchive(root);
+                } catch {
+                    continue;
+                }
+                if (!string.IsNullOrEmpty(DetectExistingInstallVersion(root))) {
                     verified.Add(root);
                 }
             }
             return verified;
         }
 
+        public static List<string> Find064Installs() {
+            return FindUpdatableInstalls();
+        }
+
+        private static void AssertNoRunningLyriaInRoot(string installRoot) {
+            string rootPrefix = installRoot.TrimEnd('\\') + "\\";
+            Process[] procs = Process.GetProcessesByName("Lyria");
+            foreach (Process p in procs) {
+                try {
+                    if (!p.HasExited && p.MainModule != null) {
+                        string exePath = p.MainModule.FileName;
+                        if (!string.IsNullOrEmpty(exePath) && exePath.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase)) {
+                            throw new IOException("检测到目标目录中的 Lyria 正在运行，请先保存工程并关闭软件后再执行升级。");
+                        }
+                    }
+                } catch (IOException) {
+                    throw;
+                } catch {
+                } finally {
+                    try { p.Dispose(); } catch { }
+                }
+            }
+        }
+
         public static int RunPatchFrom064(Options opts, Action<int, string> progress, CancellationToken stop) {
-            string installRoot = Normalize064InstallRoot(opts.PatchDir ?? opts.InstallRoot);
-            if (!File.Exists(Path.Combine(installRoot, @"v0.6.4\Lyria.exe"))) {
-                throw new DirectoryNotFoundException("所选目录未包含有效的 v0.6.4\\Lyria.exe：" + installRoot);
+            string installRoot = NormalizeExistingInstallRoot(opts.PatchDir ?? opts.InstallRoot);
+            AssertNotMuseumArchive(installRoot);
+            bool hasAppExe = File.Exists(Path.Combine(installRoot, @"app\Lyria.exe"));
+            bool has064Exe = File.Exists(Path.Combine(installRoot, @"v0.6.4\Lyria.exe"));
+            if (!hasAppExe && !has064Exe) {
+                throw new DirectoryNotFoundException("所选目录未包含有效的 Lyria 安装或便携版（未找到 app\\Lyria.exe 或 v0.6.4\\Lyria.exe）：" + installRoot);
+            }
+            if (opts.WaitPid > 0) {
+                WaitForProcessExit(opts.WaitPid, progress);
+            } else {
+                AssertNoRunningLyriaInRoot(installRoot);
             }
             if (!IsAdministrator() && !opts.Elevated) {
                 bool writable = false;
@@ -955,17 +1264,17 @@ namespace LyriaUpdater {
             string tmp = Path.Combine(Path.GetTempPath(), "lyria-064-patch-" + Guid.NewGuid().ToString("N").Substring(0, 12));
             Directory.CreateDirectory(tmp);
             try {
-                progress(10, "正在校验内置升级补丁载荷…");
+                progress(10, "正在校验内置增量更新包载荷…");
                 string mfFile = Path.Combine(tmp, "manifest.json");
                 string appZip = Path.Combine(tmp, "app.zip");
                 ExtractEmbeddedPatchPayload(Application.ExecutablePath, mfFile, appZip);
                 string mfText = File.ReadAllText(mfFile, Encoding.UTF8);
                 UpdateManifest manifest = ParseManifest(mfText);
-                if (!IsRuntimeUpToDate(installRoot, manifest, allowLegacy064: true)) {
-                    throw new IOException("当前 v0.6.4 共享运行库不完整或已变动，请下载完整 v0.7.1 安装包进行修复安装。");
+                if (!IsRuntimeUpToDate(installRoot, manifest, allowLegacy064: true, progress: progress)) {
+                    throw new IOException("当前目录共享运行库不完整或已与新版不再兼容，请下载完整 v0.7.2 安装包进行安装。");
                 }
                 ApplyInPlace(installRoot, manifest, mfText, appZip, null, opts.RegistrySubkey, progress, stop);
-                progress(100, "已成功将 v0.6.4 原地升级至 " + manifest.DisplayVersion + "！");
+                progress(100, "已成功将 Lyria 原地升级至 " + manifest.DisplayVersion + "！");
                 LaunchAfterSuccess(opts, installRoot, manifest);
                 return 0;
             } finally {
@@ -1043,7 +1352,7 @@ namespace LyriaUpdater {
         private bool running = false;
 
         public PatchForm(Options opts) {
-            Text = "Lyria v0.7.1 测试版原地升级向导（从 v0.6.4）";
+            Text = "Lyria v0.7.2 测试版 · 离线增量更新向导";
             Width = 600;
             Height = 320;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -1054,25 +1363,25 @@ namespace LyriaUpdater {
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
             var title = new Label {
-                Text = "Lyria v0.6.4 → v0.7.1 原地增量升级",
+                Text = "Lyria 离线增量升级（支持 v0.6.4 / v0.7.x → v0.7.2）",
                 Location = new Point(22, 18),
                 AutoSize = true,
                 Font = new Font("Microsoft YaHei UI", 13.5f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(46, 36, 61)
             };
             var sub = new Label {
-                Text = "仅替换应用程序文件并清理旧版 v0.6.4 目录，完整保留您的配置、工程与共享运行库。",
+                Text = "无需重下 600 MB 运行库，原地更新主程序并完整保留配置、工程、模型与显卡加速扩展。",
                 Location = new Point(22, 50),
                 Size = new Size(540, 22),
                 ForeColor = Color.FromArgb(108, 96, 123)
             };
             var dirLabel = new Label {
-                Text = "请选择本机 v0.6.4 安装或便携版根目录（含 v0.6.4 与 shared-runtime）：",
+                Text = "请选择本机已有的 Lyria 安装目录或便携版根目录（支持 v0.6.4 / v0.7.0 / v0.7.1）：",
                 Location = new Point(22, 86),
                 AutoSize = true
             };
             dirBox = new ComboBox { Location = new Point(22, 112), Size = new Size(444, 26), DropDownStyle = ComboBoxStyle.DropDown };
-            var detected = UpdateCore.Find064Installs();
+            var detected = UpdateCore.FindUpdatableInstalls();
             foreach (string d in detected) dirBox.Items.Add(d);
             if (!string.IsNullOrEmpty(opts.PatchDir)) dirBox.Text = opts.PatchDir;
             else if (detected.Count > 0) dirBox.SelectedIndex = 0;
@@ -1083,14 +1392,29 @@ namespace LyriaUpdater {
                     if (fbd.ShowDialog(this) == DialogResult.OK) dirBox.Text = fbd.SelectedPath;
                 }
             };
-            launchBox = new CheckBox { Text = "升级完成后启动 Lyria v0.7.1 测试版", Checked = true, Location = new Point(22, 152), AutoSize = true };
+            launchBox = new CheckBox { Text = "升级完成后启动 Lyria v0.7.2 测试版", Checked = true, Location = new Point(22, 152), AutoSize = true };
             bar = new ProgressBar { Location = new Point(22, 186), Size = new Size(540, 22) };
             statusLabel = new Label {
-                Text = detected.Count > 0 ? "已自动检测到本机 v0.6.4 目录，点击下方按钮立即升级。" : "未自动发现 v0.6.4 安装目录，请点击「浏览…」手动选择。",
+                Text = "未自动发现现有安装目录，请点击「浏览…」手动选择。",
                 Location = new Point(22, 214),
                 Size = new Size(540, 22),
                 ForeColor = Color.FromArgb(98, 64, 141)
             };
+            Action refreshDetectedStatus = () => {
+                string rawText = dirBox.Text.Trim();
+                if (string.IsNullOrEmpty(rawText)) {
+                    statusLabel.Text = "未自动发现现有安装目录，请点击「浏览…」手动选择。";
+                    return;
+                }
+                string detectedVer = UpdateCore.DetectExistingInstallVersion(rawText);
+                if (!string.IsNullOrEmpty(detectedVer)) {
+                    statusLabel.Text = "已识别目标目录当前版本：" + detectedVer + "，点击下方按钮即可离线升级至 v0.7.2 测试版。";
+                } else {
+                    statusLabel.Text = "未在该目录识别到有效的 Lyria 安装或便携版，请确认选择了含 app 或 v0.6.4 与 shared-runtime 的根目录。";
+                }
+            };
+            dirBox.TextChanged += (s, e) => refreshDetectedStatus();
+            refreshDetectedStatus();
             runBtn = new Button {
                 Text = "立即原地升级",
                 Location = new Point(442, 242),
@@ -1103,7 +1427,7 @@ namespace LyriaUpdater {
                 if (running) return;
                 string selected = dirBox.Text.Trim();
                 if (string.IsNullOrWhiteSpace(selected)) {
-                    MessageBox.Show(this, "请先选择有效的 v0.6.4 目录。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(this, "请先选择有效的 Lyria 安装目录或便携版根目录。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
                 running = true;
@@ -1126,10 +1450,10 @@ namespace LyriaUpdater {
                             statusLabel.Text = msg;
                         }));
                     }, CancellationToken.None));
-                    MessageBox.Show(this, "Lyria 已原地升级至 v0.7.1 测试版！", "升级完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show(this, "Lyria 已原地升级至 v0.7.2 测试版！", "升级完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     if (launch) {
-                        string exe = Path.Combine(UpdateCore.Normalize064InstallRoot(selected), @"app\Lyria.exe");
-                        if (File.Exists(exe)) Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = Path.GetDirectoryName(exe) });
+                        string exe = Path.Combine(UpdateCore.NormalizeExistingInstallRoot(selected), @"app\Lyria.exe");
+                        if (File.Exists(exe)) UpdateCore.StartProcessDeElevated(exe, Path.GetDirectoryName(exe));
                     }
                     Close();
                 } catch (Exception ex) {

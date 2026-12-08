@@ -120,38 +120,68 @@ class UpdateController(QObject):
         self.dialog.raise_()
         self.dialog.activateWindow()
 
-    def can_in_app_update(self) -> bool:
+    def _target_install_root(self, install_root=None) -> Path:
+        if install_root is not None:
+            return Path(install_root).resolve()
+        if getattr(sys, 'frozen', False):
+            return Path(sys.executable).resolve().parent.parent
+        return Path(__file__).resolve().parents[1]
+
+    def is_museum_install(self, install_root=None) -> bool:
+        from lyricsync.portable_profile import is_museum_archive
+        return is_museum_archive(self._target_install_root(install_root))
+
+    def can_in_app_update(self, *, install_root=None) -> bool:
         value = self.status
         return (
             value.state == 'available'
             and bool(value.manifest_url and value.app_zip_url)
             and self._locate_updater() is not None
+            and not self.is_museum_install(install_root)
         )
 
-    def apply_in_place_update(self, *, install_root=None, exit_after_launch=True) -> bool:
+    def apply_in_place_update(self, *, install_root=None, exit_after_launch=True, _confirmed_discard=False) -> bool:
         value = self.status
         if value.state != 'available' or not value.manifest_url or not value.app_zip_url:
+            return False
+        root_path = self._target_install_root(install_root)
+        if self.is_museum_install(root_path):
+            err = getattr(self.bridge, '_error', None)
+            if callable(err):
+                err('当前程序位于博物馆只读归档目录，已禁止原位覆盖更新；请点击「前往下载页面」获取独立新版副本。')
             return False
         updater = self._locate_updater()
         if updater is None or not Path(updater).is_file():
             return False
         has_pending = getattr(self.bridge, '_has_close_reasons', None)
-        save_running = bool(getattr(self.bridge, '_save_running', False))
-        if (callable(has_pending) and has_pending()) or save_running:
-            if hasattr(self.bridge, '_show_close'):
-                self.bridge._continuation = lambda: self.apply_in_place_update(
+        save_running = bool(getattr(self.bridge, '_save_running', False) or getattr(self.bridge, '_save_pending', False))
+        if _confirmed_discard and save_running:
+            runner = getattr(self.bridge, '_run_after_explicit_saves', None)
+            if callable(runner):
+                runner(lambda: self.apply_in_place_update(
                     install_root=install_root,
                     exit_after_launch=exit_after_launch,
-                )
+                    _confirmed_discard=True,
+                ))
+            return False
+        if save_running or (not _confirmed_discard and callable(has_pending) and has_pending()):
+            if hasattr(self.bridge, '_show_close'):
+                def _resume_update():
+                    if getattr(self.bridge, '_save_running', False) or getattr(self.bridge, '_save_pending', False):
+                        self.bridge._run_after_explicit_saves(lambda: self.apply_in_place_update(
+                            install_root=install_root,
+                            exit_after_launch=exit_after_launch,
+                            _confirmed_discard=True,
+                        ))
+                    else:
+                        self.apply_in_place_update(
+                            install_root=install_root,
+                            exit_after_launch=exit_after_launch,
+                            _confirmed_discard=True,
+                        )
+                self.bridge._continuation = _resume_update
                 self.bridge._show_close()
             return False
-
-        if install_root is not None:
-            root_path = Path(install_root).resolve()
-        elif getattr(sys, 'frozen', False):
-            root_path = Path(sys.executable).resolve().parent.parent
-        else:
-            root_path = Path(__file__).resolve().parents[1]
 
         temp_dir = Path(tempfile.gettempdir()) / f'LyriaUpdater-{uuid.uuid4().hex[:12]}'
         temp_dir.mkdir(parents=True, exist_ok=True)
@@ -166,8 +196,17 @@ class UpdateController(QObject):
             '--manifest-url', value.manifest_url,
             '--app-url', value.app_zip_url,
         ]
+        manifest_sha = getattr(value, 'manifest_sha256', '')
+        if manifest_sha:
+            cmd.extend(['--manifest-sha256', manifest_sha])
+        app_sha = getattr(value, 'app_zip_sha256', '')
+        if app_sha:
+            cmd.extend(['--app-sha256', app_sha])
         if value.runtime_zip_url:
             cmd.extend(['--runtime-url', value.runtime_zip_url])
+            rt_sha = getattr(value, 'runtime_zip_sha256', '')
+            if rt_sha:
+                cmd.extend(['--runtime-sha256', rt_sha])
         if getattr(sys, 'frozen', False):
             cmd.extend(['--restart-exe', str(root_path / 'app' / 'Lyria.exe')])
         self._launch_updater(cmd)
@@ -230,7 +269,7 @@ class SoftwareUpdateDialog(QDialog):
         self.in_app_update = QPushButton('立即更新')
         self.in_app_update.setObjectName('applyInAppUpdate')
         self.in_app_update.setProperty('primary', True)
-        self.in_app_update.clicked.connect(service.apply_in_place_update)
+        self.in_app_update.clicked.connect(lambda: service.apply_in_place_update())
         btn_row.addWidget(self.in_app_update)
 
         self.download = QPushButton('下载 Windows x64 安装包')
@@ -250,7 +289,10 @@ class SoftwareUpdateDialog(QDialog):
         state = self.service.status
         self.version.setText('当前版本  ' + state.current_version)
         self.title.setText(state.title)
-        self.detail.setText(state.detail)
+        detail = state.detail
+        if state.state == 'available' and self.service.is_museum_install():
+            detail = (detail + '\n' if detail else '') + '当前运行于博物馆只读归档目录，已禁用原位覆盖更新，请下载独立安装包或便携包。'
+        self.detail.setText(detail)
         self.notes.setPlainText(state.notes or '此发行版未提供更新说明。')
         self.notes.setVisible(state.state == 'available')
         self.in_app_update.setVisible(self.service.can_in_app_update())

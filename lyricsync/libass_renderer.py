@@ -48,6 +48,7 @@ class AssRenderFrame:
     changed: bool
     bitmap_count: int
     premultiplied: bool = True
+    dirty_box: tuple[int, int, int, int] | None = None
 
 
 _DLL_DIR_COOKIES: list[object] = []
@@ -171,6 +172,8 @@ class LibassRenderer:
         self._width = 0
         self._height = 0
         self._last_frame: AssRenderFrame | None = None
+        self._canvas_u8: np.ndarray | None = None
+        self._prev_dirty_box: tuple[int, int, int, int] | None = None
         self._messages: list[str] = []
 
         # Keep callback alive as an instance attribute so ctypes never collects it.
@@ -236,6 +239,8 @@ class LibassRenderer:
         self._lib.ass_set_frame_size(self._renderer, width, height)
         self._lib.ass_set_storage_size(self._renderer, width, height)
         self._last_frame = None
+        self._canvas_u8 = None
+        self._prev_dirty_box = None
 
     def set_script(self, ass_text: str) -> bool:
         self._ensure_open()
@@ -279,16 +284,27 @@ class LibassRenderer:
                 rgba=self._last_frame.rgba,
                 changed=False,
                 bitmap_count=self._last_frame.bitmap_count,
+                dirty_box=self._last_frame.dirty_box,
             )
 
         if not head:
-            empty = np.zeros((self._height, self._width, 4), dtype=np.uint8)
-            frame = AssRenderFrame(self._width, self._height, empty, changed=True, bitmap_count=0)
+            if self._canvas_u8 is None or self._canvas_u8.shape != (self._height, self._width, 4):
+                self._canvas_u8 = np.zeros((self._height, self._width, 4), dtype=np.uint8)
+            elif self._prev_dirty_box is not None:
+                px0, py0, px1, py1 = self._prev_dirty_box
+                self._canvas_u8[py0:py1, px0:px1] = 0
+            self._prev_dirty_box = None
+            frame = AssRenderFrame(self._width, self._height, self._canvas_u8, changed=True, bitmap_count=0, dirty_box=None)
             self._last_frame = frame
             return frame
 
-        canvas = np.zeros((self._height, self._width, 4), dtype=np.float32)
+        # First pass: collect clipped visible glyph patches and compute tight dirty bounding box
+        patches = []
         bitmap_count = 0
+        min_x = self._width
+        min_y = self._height
+        max_x = 0
+        max_y = 0
         cur = head
         while cur:
             img = cur.contents
@@ -301,37 +317,66 @@ class LibassRenderer:
                     x1 = min(self._width, img.dst_x + img.w)
                     y1 = min(self._height, img.dst_y + img.h)
                     if x1 > x0 and y1 > y0:
-                        sx0 = x0 - img.dst_x
-                        sy0 = y0 - img.dst_y
-                        sx1 = x1 - img.dst_x
-                        sy1 = y1 - img.dst_y
-
-                        total_bytes = img.stride * img.h
-                        raw_buf = ctypes.cast(img.bitmap, POINTER(c_uint8 * total_bytes)).contents
-                        bmp = np.frombuffer(raw_buf, dtype=np.uint8).reshape((img.h, img.stride))
-                        alpha_patch = bmp[sy0:sy1, sx0:sx1].astype(np.float32)
-                        k = (alpha_patch * float(opacity)) * (1.0 / 65025.0)
-
-                        r = float((img.color >> 24) & 0xFF)
-                        g = float((img.color >> 16) & 0xFF)
-                        b = float((img.color >> 8) & 0xFF)
-
-                        dst = canvas[y0:y1, x0:x1]
-                        inv_k = 1.0 - k[:, :, None]
-                        dst *= inv_k
-                        dst[:, :, 0] += k * r
-                        dst[:, :, 1] += k * g
-                        dst[:, :, 2] += k * b
-                        dst[:, :, 3] += k * 255.0
+                        if x0 < min_x: min_x = x0
+                        if y0 < min_y: min_y = y0
+                        if x1 > max_x: max_x = x1
+                        if y1 > max_y: max_y = y1
+                        patches.append((
+                            img.bitmap, img.h, img.stride, img.color, opacity,
+                            x0, y0, x1, y1,
+                            x0 - img.dst_x, y0 - img.dst_y, x1 - img.dst_x, y1 - img.dst_y,
+                        ))
             cur = img.next
 
-        rgba = np.clip(np.rint(canvas), 0.0, 255.0).astype(np.uint8)
+        if self._canvas_u8 is None or self._canvas_u8.shape != (self._height, self._width, 4):
+            self._canvas_u8 = np.zeros((self._height, self._width, 4), dtype=np.uint8)
+            self._prev_dirty_box = None
+        elif self._prev_dirty_box is not None:
+            px0, py0, px1, py1 = self._prev_dirty_box
+            self._canvas_u8[py0:py1, px0:px1] = 0
+
+        if not patches:
+            self._prev_dirty_box = None
+            frame = AssRenderFrame(
+                width=self._width, height=self._height, rgba=self._canvas_u8,
+                changed=True, bitmap_count=bitmap_count, dirty_box=None,
+            )
+            self._last_frame = frame
+            return frame
+
+        # Composite strictly inside the active subtitle bounding box (90-97% less pixel math & zero 33MB allocs)
+        roi_h = max_y - min_y
+        roi_w = max_x - min_x
+        roi = np.zeros((roi_h, roi_w, 4), dtype=np.float32)
+        for bitmap_ptr, bh, bstride, color, opacity, x0, y0, x1, y1, sx0, sy0, sx1, sy1 in patches:
+            total_bytes = bstride * bh
+            raw_buf = ctypes.cast(bitmap_ptr, POINTER(c_uint8 * total_bytes)).contents
+            bmp = np.frombuffer(raw_buf, dtype=np.uint8).reshape((bh, bstride))
+            alpha_patch = bmp[sy0:sy1, sx0:sx1].astype(np.float32)
+            k = (alpha_patch * float(opacity)) * (1.0 / 65025.0)
+
+            r = float((color >> 24) & 0xFF)
+            g = float((color >> 16) & 0xFF)
+            b = float((color >> 8) & 0xFF)
+
+            dst = roi[y0 - min_y:y1 - min_y, x0 - min_x:x1 - min_x]
+            inv_k = 1.0 - k[:, :, None]
+            dst *= inv_k
+            dst[:, :, 0] += k * r
+            dst[:, :, 1] += k * g
+            dst[:, :, 2] += k * b
+            dst[:, :, 3] += k * 255.0
+
+        self._canvas_u8[min_y:max_y, min_x:max_x] = np.clip(np.rint(roi), 0.0, 255.0).astype(np.uint8)
+        dirty = (min_x, min_y, max_x, max_y)
+        self._prev_dirty_box = dirty
         frame = AssRenderFrame(
             width=self._width,
             height=self._height,
-            rgba=rgba,
+            rgba=self._canvas_u8,
             changed=True,
             bitmap_count=bitmap_count,
+            dirty_box=dirty,
         )
         self._last_frame = frame
         return frame
@@ -352,6 +397,8 @@ class LibassRenderer:
                 self._library = None
         finally:
             self._last_frame = None
+            self._canvas_u8 = None
+            self._prev_dirty_box = None
             self._script_digest = ''
 
     def _ensure_open(self) -> None:

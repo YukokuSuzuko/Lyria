@@ -8,24 +8,43 @@ from pathlib import Path
 import sys
 
 
+def _extract_cli_option(arguments, flag):
+    for idx, arg in enumerate(arguments):
+        if arg == flag and idx + 1 < len(arguments):
+            return arguments[idx + 1]
+        if arg.startswith(flag + '='):
+            return arg.split('=', 1)[1]
+    return ''
+
+
 def _guard_museum_archive(arguments):
     if not getattr(sys, 'frozen', False):
         return
     if any(arg in ('--version', '-V', '-h', '--help') for arg in arguments):
-        return
-    bypass = ('--storage-dir', '--self-check', '--ocr-workflow-self-check',
-              '--reading-dialog-self-check', '--foundation-self-check',
-              '--editing-self-check', '--release-workflow-self-check', '--qc-self-check', '--ui-030-self-check',
-              '--split-acceptance', '--reading-worker')
-    if any(arg == flag or arg.startswith(flag + '=') for arg in arguments for flag in bypass):
-        return
-    if os.environ.get('LYRIA_STATE_DIR', '').strip() or os.environ.get('LYRIA_STORAGE_DIR', '').strip():
         return
     from lyricsync.portable_profile import is_museum_archive, external_museum_data_dir, application_name
     from lyricsync import __version__ as _lyria_version
     if not is_museum_archive():
         return
     external = external_museum_data_dir()
+    cli_storage = _extract_cli_option(arguments, '--storage-dir').strip()
+    env_storage = os.environ.get('LYRIA_STORAGE_DIR', '').strip()
+    env_state = os.environ.get('LYRIA_STATE_DIR', '').strip()
+    bypass = ('--self-check', '--ocr-workflow-self-check',
+              '--reading-dialog-self-check', '--foundation-self-check',
+              '--editing-self-check', '--release-workflow-self-check', '--qc-self-check', '--ui-030-self-check',
+              '--split-acceptance', '--reading-worker')
+    is_probe = any(arg == flag or arg.startswith(flag + '=') for arg in arguments for flag in bypass)
+    if is_probe or cli_storage or env_storage or env_state:
+        # Even when an external storage/probe flag is passed, ensure state never lands inside museum.
+        if not env_state:
+            base_ext = Path(cli_storage or env_storage).resolve().parent if (cli_storage or env_storage) else external
+            from lyricsync.split_environment import _within_museum_tree
+            install = Path(sys.executable).resolve().parent.parent
+            if _within_museum_tree(base_ext, install):
+                base_ext = external
+            os.environ['LYRIA_STATE_DIR'] = str(base_ext / 'state')
+        return
     if os.name == 'nt':
         import ctypes
         msg = (

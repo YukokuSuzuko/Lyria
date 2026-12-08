@@ -692,7 +692,7 @@ def project_layout_rows(project, frame_index=None, omitted_ids=(), *, content_mo
     )
 
 
-def render_project_ass(project, frame_index=None, omitted_ids=(), *, content_mode=None, _literal_ids=None, measure_width=None):
+def render_project_ass(project, frame_index=None, omitted_ids=(), *, content_mode=None, _literal_ids=None, measure_width=None, _preview_cue_tags=False):
     from .styles import profile_to_ass_style, project_profiles
     from . import karaoke as karaoke_mod
     resolution=(project.video.get('width',1920) or 1920,project.video.get('height',1080) or 1080)
@@ -764,6 +764,9 @@ def render_project_ass(project, frame_index=None, omitted_ids=(), *, content_mod
         if not isinstance(cue_fx,dict):cue_fx={}
         layer=row['layer']
         effect_col=safe_field(row['effect'])
+        if _preview_cue_tags and not effect_col.startswith('lyria-glow:'):
+            cid_tag = safe_field(f"lyria-cue:{row['cue_id']}")
+            effect_col = f"{cid_tag};{effect_col}" if effect_col else cid_tag
         prefix=_ass_prefix(cue_fx.get('prefix_tags'))
         raw=row['text']
         markup=row['cue_id'] not in _literal_ids
@@ -806,15 +809,37 @@ def render_project_ass(project, frame_index=None, omitted_ids=(), *, content_mod
         disp_start = float(row.get('display_start', row['start']))
         lead_cs = round(max(0.0, float(row['start']) - disp_start) * 100)
         lead_prefix = f"{{\\k{lead_cs}}}" if lead_cs > 0 else ""
+        k_target = None
         if clipped_units:
-            k_target = 'source' if ('source' in roles and row['original_text'].strip()) else 'main'
+            src_plain = row['original_text'].strip()
+            main_plain = (strip_ass_tags_and_drawings(raw) if markup else raw).strip()
+            rebound_src = karaoke_mod.rebind_karaoke_surface_whitespace(clipped_units, src_plain) if src_plain else None
+            rebound_main = karaoke_mod.rebind_karaoke_surface_whitespace(clipped_units, main_plain) if main_plain else None
+            if rebound_src is not None and rebound_main is None:
+                if 'source' in roles:
+                    k_target = 'source'
+                    clipped_units = rebound_src
+            elif rebound_main is not None and rebound_src is None:
+                if 'main' in roles:
+                    k_target = 'main'
+                    clipped_units = rebound_main
+            elif rebound_src is not None and rebound_main is not None:
+                if 'source' in roles and src_plain:
+                    k_target = 'source'
+                    clipped_units = rebound_src
+                elif 'main' in roles:
+                    k_target = 'main'
+                    clipped_units = rebound_main
+        if clipped_units and k_target is not None:
             if k_mode == 'furigana_dual' and not any('\n' in u['text'] or '\r' in u['text'] for u in clipped_units):
                 f_size = float(row['font_size'])
+                ruby_sz = max(10.0, round(f_size * 0.48, 2))
+                ruby_gp = max(2.0, round(f_size * 0.08, 2))
                 spec = {
                     'name': name,
                     'font_size': f_size,
-                    'ruby_size': max(10.0, round(f_size * 0.48, 2)),
-                    'ruby_gap': max(2.0, round(f_size * 0.08, 2)),
+                    'ruby_size': ruby_sz,
+                    'ruby_gap': ruby_gp,
                 }
                 f_name = row['style'].get('font', 'Microsoft YaHei')
                 f_bold = bool(row['style'].get('bold'))
@@ -825,18 +850,49 @@ def render_project_ass(project, frame_index=None, omitted_ids=(), *, content_mod
                     except TypeError:
                         val = measure_width(txt, px)
                     return karaoke_mod._approx_width(txt, px) if val is None else val
+                align_val = int(row['alignment'] or 2)
+                eff_x = float(row['effective_x'])
+                eff_y = float(row['effective_y'])
+                row_band = (align_val - 1) // 3  # 0 bottom (\an1-3), 1 middle (\an4-6), 2 top (\an7-9)
+                dual_block = f_size + ruby_sz + ruby_gp
+                sub_line_step = max(20.0, round(sub_size * 1.38, 2))
+                other_roles = [r for r in roles if r != k_target and values[r]]
+                k_first = (roles[0] == k_target)
+                if not other_roles:
+                    dual_anchor_y = eff_y
+                    sub_y = eff_y
+                elif row_band == 0:  # Bottom-anchored (\an1/2/3): upper line sits above eff_y
+                    if k_first:
+                        sub_y = eff_y
+                        dual_anchor_y = eff_y - sub_line_step
+                    else:
+                        dual_anchor_y = eff_y
+                        sub_y = eff_y - dual_block - max(6.0, round(sub_size * 0.22, 2))
+                elif row_band == 2:  # Top-anchored (\an7/8/9): upper line starts at eff_y, lower sits below
+                    if k_first:
+                        dual_anchor_y = eff_y
+                        sub_y = eff_y + dual_block + max(6.0, round(sub_size * 0.22, 2))
+                    else:
+                        sub_y = eff_y
+                        dual_anchor_y = eff_y + sub_line_step
+                else:  # Middle-anchored (\an4/5/6): stack symmetrically around eff_y
+                    half_gap = max(4.0, round(sub_size * 0.15, 2))
+                    total_h = dual_block + sub_line_step + half_gap
+                    top_edge = eff_y - total_h * 0.5
+                    if k_first:
+                        dual_anchor_y = top_edge + dual_block * 0.5
+                        sub_y = top_edge + dual_block + half_gap + sub_line_step * 0.5
+                    else:
+                        sub_y = top_edge + sub_line_step * 0.5
+                        dual_anchor_y = top_edge + sub_line_step + half_gap + dual_block * 0.5
                 base_margin_v = max(8, round(resolution[1] * 0.05))
-                if len(roles) == 2 and row['alignment'] in (1, 2, 3):
-                    base_margin_v += max(20, round(sub_size * 1.4))
-                # Preserve exact user/slot vertical offset when simultaneous layout shifts y
-                anchor_y_default = layout_anchor(resolution, f_size, **placement_options(project))['y']
-                slot_shift_y = anchor_y_default - float(row['effective_y'])
-                margin_v = max(8, round(base_margin_v + (slot_shift_y if row['alignment'] in (1, 2, 3) else -slot_shift_y)))
+                extra_fx = ("".join(tags) if tags else "") + prefix
                 ev_main, ev_ruby = karaoke_mod.render_ass_dual_furigana_events(
                     clipped_units, spec, resolution,
                     line_start=row['start'], line_end=row['end'],
-                    margin_v=margin_v, align=row['alignment'],
+                    margin_v=base_margin_v, align=align_val,
                     measure_width=_mw if measure_width is not None else None, tag=k_tag,
+                    anchor_x=eff_x, anchor_y=dual_anchor_y, extra_tags=extra_fx,
                 )
                 m_text = ev_main.text
                 r_text = ev_ruby.text
@@ -853,14 +909,19 @@ def render_project_ass(project, frame_index=None, omitted_ids=(), *, content_mod
                         r_text = lead_prefix + r_text
                 events.append(f"Dialogue: {max(layer, ev_main.layer)},{ass_time(disp_start)},{ass_time(ev_main.end)},{name},{actor},0,0,0,{effect_col},{m_text}")
                 events.append(f"Dialogue: {max(layer + 1, ev_ruby.layer)},{ass_time(disp_start)},{ass_time(ev_ruby.end)},{name},{actor},0,0,0,{effect_col},{r_text}")
-                other_roles = [r for r in roles if r != k_target and values[r]]
                 if other_roles:
-                    sub_line = "{\\an" + str(row['alignment']) + smaller + "}" + values[other_roles[0]]
+                    clean_sub_extra = karaoke_mod._sanitize_dual_extra_tags(extra_fx)
+                    sub_head = f"{{\\an{align_val}\\pos({_px(eff_x)},{_px(sub_y)}){clean_sub_extra}{paint}{smaller}}}"
+                    sub_line = sub_head + values[other_roles[0]]
                     events.append(f"Dialogue: {layer},{ass_time(disp_start)},{ass_time(row['end'])},{name},{actor},0,0,0,{effect_col},{sub_line}")
                 continue
-            values[k_target] = lead_prefix + karaoke_mod.render_ass_inline_karaoke(clipped_units, tag=k_tag)
+            values[k_target] = lead_prefix + karaoke_mod.render_ass_inline_karaoke(
+                clipped_units, tag=k_tag, line_start=row['start'], line_end=row['end']
+            )
             if k_mode == 'aegisub_templater':
-                tmpl_body = lead_prefix + karaoke_mod.render_ass_aegisub_templater(clipped_units, tag=k_tag, per_mora=k_per_mora)
+                tmpl_body = lead_prefix + karaoke_mod.render_ass_aegisub_templater(
+                    clipped_units, tag=k_tag, per_mora=k_per_mora, line_start=row['start'], line_end=row['end']
+                )
                 events.append(f"Comment: {layer},{ass_time(disp_start)},{ass_time(row['end'])},{name},{actor},0,0,0,karaoke,{tmpl_body}")
         content = values[roles[0]]
         if len(roles) == 2:
@@ -955,7 +1016,15 @@ def resolve_content_mode(project, content_mode=None):
     if mode is None:
         from .capsule_pairing import KEY
         groups = (project.settings.get(KEY) or {}).get('groups', ())
-        mode = 'bilingual_source_first' if any(g.get('piece_ids') for g in groups) else 'main'
+        if any(g.get('piece_ids') for g in groups):
+            mode = 'bilingual_source_first'
+        elif (str(project.settings.get('karaoke_export_mode') or 'off') != 'off'
+              and any(getattr(m, 'karaoke_units', ()) and m.translation_ids
+                      and any(not lid.startswith('ocr-source-') for lid in m.lyric_ids)
+                      for m in project.mappings)):
+            mode = 'bilingual_source_first'
+        else:
+            mode = 'main'
     if mode not in CONTENT_MODES:
         raise ValueError('不支持的字幕导出内容模式。')
     return mode
@@ -1130,7 +1199,8 @@ def export_project(project, path, overwrite=False, draft=False, skip_missing_tim
         rich, literal_ids = _project_ass_policy(project)
         k_mode = str(project.settings.get('karaoke_export_mode') or 'off')
         has_karaoke = k_mode != 'off' and any(getattr(m, 'karaoke_units', ()) for m in project.mappings)
-        if rich or mode != 'main' or has_karaoke:
+        sim_lines = int(project.settings.get('simultaneous_lines') or 1)
+        if rich or mode != 'main' or has_karaoke or sim_lines > 1:
             if not rich:
                 literal_ids = set(lookup['rows'])
             body = render_project_ass(project, frame_index=frame_index, omitted_ids=omitted_ids,

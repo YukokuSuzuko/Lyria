@@ -78,10 +78,13 @@ Panel {
         ? rulerMouse.dragFrame
         : ((audioNavigation && audioNavigation.scrubbing) ? audioNavigation.dragFrame : cursorFrame)
     property bool karaokeMode: false
+    property bool karaokeDrawerOpen: true
     property bool karaokeBoundaryDragging: false
     property real karaokeBoundaryGuideX: 0
     property string karaokeBoundaryLabel: ""
     property int karaokeEditUnitIndex: -1
+    property var contextSplitChoices: []
+    readonly property real inlineKaraokeReserve: (karaokeMode && lyricVisible && !readOnly) ? (karaokeDrawerOpen ? 104 : 0) : 0
     function xForSeconds(sec) {
         if (controller && typeof controller.timelineSecondsFrame === "function" && timeline.total > 0) {
             return xFor(controller.timelineSecondsFrame(Number(sec || 0)))
@@ -190,8 +193,8 @@ Panel {
     onSavedAudioHeightChanged: workspaceAudioHeight = -1
     readonly property real audioBudgetHeight: folding || collapsed || !visible ? Math.max(0, expandedLayoutHeight - (foldHeader.y + expandedHeaderHeight + 3) - 6) : foldViewport.height
     readonly property real minimumAudioHeight: audioBudgetHeight < 180 ? 8 : 36
-    readonly property real maximumAudioHeight: Math.max(minimumAudioHeight, Math.min(600, audioBudgetHeight - (lyricVisible ? 136 : 30)))
-    readonly property real audioHeight: Math.max(minimumAudioHeight, Math.min(maximumAudioHeight, resizingAudioHeight >= 0 ? resizingAudioHeight : (state.workspaceLayout || {}).audioHeightExplicit ? savedAudioHeight : workspaceAudioHeight >= 0 ? workspaceAudioHeight : Math.min(savedAudioHeight, Math.max(36, audioBudgetHeight - (lyricVisible ? 222 : 30)))))
+    readonly property real maximumAudioHeight: Math.max(minimumAudioHeight, Math.min(600, audioBudgetHeight - (lyricVisible ? 136 + inlineKaraokeReserve : 30)))
+    readonly property real audioHeight: Math.max(minimumAudioHeight, Math.min(maximumAudioHeight, resizingAudioHeight >= 0 ? resizingAudioHeight : (state.workspaceLayout || {}).audioHeightExplicit ? savedAudioHeight : workspaceAudioHeight >= 0 ? workspaceAudioHeight : Math.min(savedAudioHeight, Math.max(36, audioBudgetHeight - (lyricVisible ? 222 + inlineKaraokeReserve : 30)))))
     readonly property bool audioExpanded: timelineAudio.status === "ready" || timelineAudio.status === "loading"
     // Do not reserve a full empty plot for media with no audio or an error.
     // Keep a truthful compact status, and retain the user's saved plot height.
@@ -532,7 +535,7 @@ Panel {
         id: foldHeader
         visible: timeline.lyricVisible
         anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
-        readonly property bool compactBar: timeline.width < 840
+        readonly property bool compactBar: timeline.width < 1180
         // Reserve the optional allocation action, so selection cannot move the audio group.
         readonly property real leftWidth: timelineTitle.implicitWidth + timelineToolGroup.anchors.leftMargin + timelineToolGroup.implicitWidth
                                           + (allocateText.visible || timeline.readOnly ? 0 : allocateText.implicitWidth + timelineToolGroup.spacing)
@@ -619,28 +622,41 @@ Panel {
                 currentId: timeline.karaokeMode ? "karaoke" : "cue"
                 model: [
                     {id: "cue", label: "整句", tip: "标准整句时间轴编辑"},
-                    {id: "karaoke", label: foldHeader.compactBar ? "逐字" : "逐字精修", tip: "在当前选中句上展开卡拉 OK 字块与分界，对照上方波形精调（快捷键 B 敲拍落点）"}
+                    {id: "karaoke", label: foldHeader.compactBar ? "逐字" : "逐字精修", tip: "在当前选中句上展开卡拉 OK 音节条与波形字界（快捷键 B 顺序敲拍落点）"}
                 ]
-                onSelected: id => { timeline.karaokeMode = (id === "karaoke"); timeline.karaokeEditUnitIndex = -1 }
+                onSelected: id => {
+                    var kOn = (id === "karaoke")
+                    timeline.karaokeMode = kOn
+                    timeline.karaokeEditUnitIndex = -1
+                    if (kOn && (timeline.state.manualTiming || {}).enabled) {
+                        timeline.cmd("timeline.manualMode", {enabled: false})
+                    }
+                }
             }
             ActionButton {
-                objectName: "timelineKaraokeTapBtn"
-                visible: timeline.karaokeMode && !timeline.readOnly && !!(timeline.current.karaokeUnits && timeline.current.karaokeUnits.length >= 2)
-                text: "敲拍落点 (B)"
-                compact: true; emphasized: true; focusPolicy: Qt.NoFocus
-                tip: "将下一个字间分界定格在当前播放头位置"
-                onClicked: timeline.cmd("karaoke.tapNextBoundary", {cueId: timeline.current.cueId})
+                objectName: "timelineKaraokeDrawerToggle"
+                visible: timeline.karaokeMode && !timeline.readOnly
+                text: timeline.karaokeDrawerOpen ? "收起音节栏" : "展开音节栏"
+                compact: true; quiet: true; focusPolicy: Qt.NoFocus
+                onClicked: timeline.karaokeDrawerOpen = !timeline.karaokeDrawerOpen
             }
-            ActionButton {
-                objectName: "timelineKaraokeInitCueBtn"
-                visible: timeline.karaokeMode && !timeline.readOnly && !!timeline.current.cueId && !(timeline.current.karaokeUnits && timeline.current.karaokeUnits.length > 0)
-                text: "切分本句字拍"
-                compact: true; emphasized: true; focusPolicy: Qt.NoFocus
-                tip: "按词法与读音为当前句生成可微调的逐字分界"
-                onClicked: timeline.cmd("karaoke.generate", {scope: "selected"})
+            Rectangle { visible: !timeline.readOnly && !timeline.karaokeMode; width: 1; height: 17; y: 5; color: Theme.line }
+            Check {
+                objectName: "manualTimingMode"
+                height: 27
+                spacing: foldHeader.compactBar ? 4 : 6
+                rightPadding: foldHeader.compactBar ? 0 : 2
+                visible: !timeline.readOnly && !timeline.karaokeMode
+                ToolTip.visible: hovered
+                ToolTip.text: "打轴模式：按 D 键打入点，再按 D 键打出点（与逐字精修互斥）"
+                ToolTip.delay: 650
+                text: "打轴模式"
+                checked: !!(timeline.state.manualTiming || {}).enabled
+                onToggled: {
+                    if (checked) timeline.karaokeMode = false
+                    timeline.cmd("timeline.manualMode", {enabled: checked})
+                }
             }
-            Rectangle { visible: !timeline.readOnly; width: 1; height: 17; y: 5; color: Theme.line }
-            Check { objectName: "manualTimingMode"; height: 27; spacing: foldHeader.compactBar ? 4 : 6; rightPadding: foldHeader.compactBar ? 0 : 2; visible: !timeline.readOnly; ToolTip.visible: hovered; ToolTip.text: "打轴模式：按 D 键打入点，再按 D 键打出点"; ToolTip.delay: 650; text: "打轴模式"; checked: !!(timeline.state.manualTiming || {}).enabled; onToggled: timeline.cmd("timeline.manualMode", {enabled: checked}) }
         }
 
         Row {
@@ -782,11 +798,6 @@ Panel {
                 controller: timeline.controller; state: timeline.state; media: timeline.media
                 timelineView: timeline
             }
-            Shortcut {
-                sequence: "B"
-                enabled: timeline.visible && !timeline.collapsed && timeline.karaokeMode && !timeline.readOnly && !!(timeline.current.karaokeUnits && timeline.current.karaokeUnits.length >= 2)
-                onActivated: timeline.cmd("karaoke.tapNextBoundary", {cueId: timeline.current.cueId})
-            }
             MouseArea {
                 id: audioNavigation; objectName: "audioNavigationMouse"
                 x: timelineAudio.x; y: timelineAudio.y; width: timelineAudio.width; height: timelineAudio.height
@@ -840,6 +851,19 @@ Panel {
             onPositionChanged: mouse => { if (pressed) timeline.resizingAudioHeight = Math.max(36, Math.min(timeline.maximumAudioHeight, startHeight + mapToItem(null, mouse.x, mouse.y).y - pressY)) }
             onReleased: { timeline.cmd("view.layout", {audioHeight: timeline.audioHeight}); timeline.resizingAudioHeight = -1 }
             onCanceled: timeline.resizingAudioHeight = -1
+        }
+        KaraokeSyllableBar {
+            id: inlineKaraokeBar
+            objectName: "timelineInlineKaraokeBar"
+            visible: timeline.karaokeMode && timeline.karaokeDrawerOpen && timeline.lyricVisible && !timeline.readOnly
+            Layout.fillWidth: true
+            Layout.rightMargin: 12
+            inlineCompact: true
+            controller: timeline.controller
+            state: timeline.state
+            currentCue: timeline.current
+            media: timeline.media
+            editable: !timeline.readOnly && !(timeline.state.alignmentPreview || {}).active
         }
         Item {
             id: body; objectName: "lyricTimelineRegion"
@@ -1104,6 +1128,12 @@ Panel {
                                                             timeline.karaokeEditUnitIndex = kCell.index
                                                             kUnitContextMenu.targetUnit = kCell.modelData
                                                             kUnitContextMenu.targetIndex = kCell.index
+                                                            var uTxt = String((kCell.modelData || {}).text || "")
+                                                            if (timeline.controller && typeof timeline.controller.graphemeSplitOffsets === "function" && (kCell.modelData || {}).kind !== "rest") {
+                                                                timeline.contextSplitChoices = timeline.controller.graphemeSplitOffsets(uTxt) || []
+                                                            } else {
+                                                                timeline.contextSplitChoices = []
+                                                            }
                                                             kUnitContextMenu.popup()
                                                         }
                                                     }
@@ -1115,6 +1145,7 @@ Panel {
                                                     id: kBoundHandle
                                                     required property int index
                                                     objectName: "timelineKaraokeBoundary_" + index
+                                                    readonly property bool isNextTap: (timeline.state.karaokeTapIndex !== undefined && timeline.state.karaokeTapIndex !== null && Number(timeline.state.karaokeTapIndex) === index)
                                                     readonly property real boundT: Number((timelineKaraokeOverlay.units[index] || {}).end || 0)
                                                     readonly property real rawMin: Number((timelineKaraokeOverlay.units[index] || {}).start || 0) + 0.03
                                                     readonly property real rawMax: Number((timelineKaraokeOverlay.units[index + 1] || {}).end || lane.cue.endSeconds || boundT) - 0.03
@@ -1124,11 +1155,11 @@ Panel {
                                                     property real previewSec: boundT
                                                     x: (timeline.xForSeconds(dragging ? previewSec : boundT) - clipBar.x) - 3
                                                     y: 0; width: 6; height: parent.height
-                                                    color: dragging ? "#80FFD57E" : (kBoundMouse.containsMouse ? "#55FFFFFF" : "transparent")
+                                                    color: dragging ? "#80FFD57E" : (isNextTap ? "#55FFD57E" : (kBoundMouse.containsMouse ? "#55FFFFFF" : "transparent"))
                                                     Rectangle {
                                                         anchors.horizontalCenter: parent.horizontalCenter
-                                                        y: 1; width: 2; height: parent.height - 2; radius: 1
-                                                        color: kBoundHandle.dragging ? "#FFE08A" : "#FFFFFF"
+                                                        y: 1; width: kBoundHandle.isNextTap ? 2.5 : 2; height: parent.height - 2; radius: 1
+                                                        color: kBoundHandle.dragging || kBoundHandle.isNextTap ? "#FFE08A" : "#FFFFFF"
                                                     }
                                                     MouseArea {
                                                         id: kBoundMouse
@@ -1221,9 +1252,12 @@ Panel {
                                             }
                                             onDoubleClicked: mouse => {
                                                 if (timeline.tool === "select" && !timeline.createMode && !timeline.readOnly &&
-                                                        !lane.locked && lane.source && mouse.button === Qt.LeftButton && !mouse.modifiers) {
+                                                        !lane.locked && mouse.button === Qt.LeftButton && !mouse.modifiers) {
                                                     timeline.cancelMove()
-                                                    timeline.cmd("row.promptSource", {id: lane.cueId})
+                                                    if (lane.source && timeline.timelineTextMode !== "translation")
+                                                        timeline.cmd("row.promptSource", {id: lane.cueId})
+                                                    else
+                                                        timeline.cmd("row.promptMain", {id: lane.cueId})
                                                 }
                                             }
                                             onClicked: mouse => { if (timeline.tool === "razor" && mouse.button === Qt.LeftButton && !(mouse.modifiers & Qt.ShiftModifier)) { var pt = mapToItem(lanes, mouse.x, mouse.y); timeline.razor(lane.cue, pt.x) } }
@@ -1439,7 +1473,7 @@ Panel {
         property var targetUnit: ({})
         property int targetIndex: -1
         MenuItem {
-            text: "修改假名读音…"
+            text: "修改读音注音…"
             enabled: kUnitContextMenu.targetIndex >= 0 && (kUnitContextMenu.targetUnit.kind || "lyric") !== "rest"
             onTriggered: {
                 timelineRubyEditField.text = String(kUnitContextMenu.targetUnit.ruby || "")
@@ -1448,10 +1482,19 @@ Panel {
                 timelineRubyDialog.open()
             }
         }
-        MenuItem {
-            text: "从首字拆分该音节"
-            enabled: kUnitContextMenu.targetIndex >= 0 && String(kUnitContextMenu.targetUnit.text || "").length >= 2
-            onTriggered: timeline.cmd("karaoke.splitUnit", {cueId: timeline.current.cueId, unitIndex: kUnitContextMenu.targetIndex, textOffset: 1})
+        Instantiator {
+            model: timeline.contextSplitChoices
+            delegate: MenuItem {
+                required property var modelData
+                text: "拆分为：" + modelData.label
+                onTriggered: timeline.cmd("karaoke.splitUnit", {
+                    cueId: timeline.current.cueId,
+                    unitIndex: kUnitContextMenu.targetIndex,
+                    textOffset: modelData.offset
+                })
+            }
+            onObjectAdded: (index, object) => kUnitContextMenu.insertItem(index + 1, object)
+            onObjectRemoved: (index, object) => kUnitContextMenu.removeItem(object)
         }
         MenuItem {
             text: "与右侧相邻音节合并"
@@ -1461,15 +1504,15 @@ Panel {
     }
     ThemeDialog {
         id: timelineRubyDialog; objectName: "timelineKaraokeRubyDialog"
-        parent: Overlay.overlay; anchors.centerIn: parent; modal: true; width: 320
+        parent: Overlay.overlay; anchors.centerIn: parent; modal: true; width: 340
         property int unitIndex: -1
         property string unitText: ""
-        title: "修改音节假名读音"
+        title: "修改音节读音注音"
         standardButtons: Dialog.Ok | Dialog.Cancel
         ColumnLayout {
             width: parent.width; spacing: 8
             Label { text: "音节正文：" + timelineRubyDialog.unitText; font.pixelSize: 12; color: Theme.ink; textFormat: Text.PlainText }
-            LilacTextField { id: timelineRubyEditField; Layout.fillWidth: true; placeholderText: "输入平假名 / 片假名读音（留空清除）" }
+            LilacTextField { id: timelineRubyEditField; Layout.fillWidth: true; placeholderText: "支持假名 / 汉语拼音 / 粤拼 / 罗马音（留空清除）" }
         }
         onAccepted: timeline.cmd("karaoke.updateRuby", {cueId: timeline.current.cueId, unitIndex: timelineRubyDialog.unitIndex, ruby: timelineRubyEditField.text.trim()})
     }

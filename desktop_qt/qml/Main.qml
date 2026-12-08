@@ -38,12 +38,52 @@ ApplicationWindow {
     readonly property bool narrow: width < 1040
     readonly property bool reviewWorkspace: !startup && workspace === "make" && stage === "review"
     readonly property var panelLayout: state.workspaceLayout || ({})
-    readonly property bool previewShown: !reviewWorkspace || panelLayout.previewVisible !== false
+    readonly property bool videoDetached: !!((state.view || {}).videoDetached)
+    readonly property bool previewShown: (!reviewWorkspace || panelLayout.previewVisible !== false) && !videoDetached
     property bool reviewTimecodes: false
     readonly property bool reviewShown: !reviewWorkspace || panelLayout.reviewVisible !== false
     readonly property bool audioShown: panelLayout.audioVisible !== false
     readonly property bool timelineShown: panelLayout.timelineVisible !== false
     readonly property bool writableReview: reviewWorkspace && !state.candidateReadOnly && !(state.alignmentPreview || {}).active
+    readonly property var shortcutBindings: ((state.shortcuts || {}).bindings) || ({})
+    function sc(actionId, fallbackSeq) {
+        if (actionId in shortcutBindings) return String(shortcutBindings[actionId] || "")
+        return String(fallbackSeq || "")
+    }
+    readonly property bool recordingShortcut: window.workspace === "settings" && !!settingsPageView && settingsPageView.recording === true
+    function isTitleMenuOpen(m) {
+        return !!m && ((m.visible && !m.closing) || m.reopenPending)
+    }
+    readonly property bool anyTitleMenuOpened: isTitleMenuOpen(fileMenu) || isTitleMenuOpen(editMenu) || isTitleMenuOpen(subtitleMenu) || isTitleMenuOpen(viewMenu) || isTitleMenuOpen(toolsMenu) || isTitleMenuOpen(settingsMenu) || isTitleMenuOpen(helpMenu)
+    function switchOpenTitleMenu(targetMenu) {
+        if (!targetMenu || isTitleMenuOpen(targetMenu)) return
+        var menus = [fileMenu, editMenu, subtitleMenu, viewMenu, toolsMenu, settingsMenu, helpMenu]
+        var active = false
+        for (var i = 0; i < menus.length; i++) {
+            var m = menus[i]
+            if (m && m !== targetMenu && isTitleMenuOpen(m)) {
+                m.reopenPending = false
+                m.close()
+                active = true
+            }
+        }
+        if (active) targetMenu.showMenu()
+    }
+    readonly property bool karaokeTapReady: !window.startup
+        && !window.textFocus
+        && !commandPalette.visible
+        && window.workspace === "make"
+        && window.stage === "review"
+        && !window.state.candidateReadOnly
+        && !(window.state.alignmentPreview || {}).active
+        && !!window.current.cueId
+        && !window.current.locked
+        && (window.fullWidthReview ? fullReview.karaokeActive : timeline.karaokeMode)
+    function triggerKaraokeTap() {
+        if (!karaokeTapReady) return
+        if (!(window.current.karaokeUnits && window.current.karaokeUnits.length >= 2)) return
+        window.cmd("karaoke.tapNextBoundary", {cueId: window.current.cueId})
+    }
     readonly property int shownPanelCount: (previewShown ? 1 : 0) + (reviewShown ? 1 : 0) + (audioShown ? 1 : 0) + (timelineShown ? 1 : 0)
     function togglePanel(key, value) { var change = {}; change[key] = value; cmd("view.layout", change) }
     function resetLayout() {
@@ -148,6 +188,9 @@ ApplicationWindow {
         close.accepted = allowClose || bridge.requestClose()
         if (close.accepted) {
             _closingOrDestroyed = true
+            detachedVideoWin.allowHardClose = true
+            detachedVideoWin.activeOpen = false
+            detachedVideoWin.close()
             if (bridge && bridge.unregisterImeWindow)
                 bridge.unregisterImeWindow()
         }
@@ -164,45 +207,86 @@ ApplicationWindow {
         target: window.chrome
         function onFallbackTriggered(message) { window.showNotice("info", message) }
     }
-    Shortcut { sequence: StandardKey.Save; onActivated: window.cmd("project.save") }
-    Shortcut { sequence: StandardKey.Open; onActivated: window.cmd("project.open") }
-    Shortcut { sequences: [StandardKey.Undo]; enabled: !window.startup && !window.textFocus; onActivated: window.cmd("history.undo") }
-    Shortcut { sequences: [StandardKey.Redo]; enabled: !window.startup && !window.textFocus; onActivated: window.cmd("history.redo") }
-    Shortcut { sequence: "Ctrl+Shift+Z"; enabled: !window.startup && !window.textFocus; onActivated: window.cmd("history.redo") }
-    Shortcut { sequence: "Space"; enabled: !window.startup && !window.textFocus && !window.windowControlFocus && !!window.media.ready; onActivated: window.cmd("media.play") }
-    Shortcut { sequence: "Left"; enabled: !window.startup && !window.textFocus && !window.timelineEdgeFocus && !window.audioControlFocus && !!window.media.ready; onActivated: window.cmd("media.step", {delta: -1}) }
-    Shortcut { sequence: "Right"; enabled: !window.startup && !window.textFocus && !window.timelineEdgeFocus && !window.audioControlFocus && !!window.media.ready; onActivated: window.cmd("media.step", {delta: 1}) }
-    Shortcut { sequence: "Shift+Left"; enabled: !window.startup && !window.textFocus && !window.timelineEdgeFocus && !window.audioControlFocus && !!window.media.ready; onActivated: window.cmd("media.step", {delta: -5}) }
-    Shortcut { sequence: "Shift+Right"; enabled: !window.startup && !window.textFocus && !window.timelineEdgeFocus && !window.audioControlFocus && !!window.media.ready; onActivated: window.cmd("media.step", {delta: 5}) }
-    Shortcut { sequence: "F4"; autoRepeat: false; enabled: !window.startup && window.workspace === "make" && window.stage === "review"; onActivated: window.fullWidthReview = !window.fullWidthReview }
-    Shortcut { sequence: "Shift+F6"; autoRepeat: false; enabled: !window.startup && !window.textFocus && window.workspace === "make" && window.stage === "review"; onActivated: review.revealSplitTarget() }
-    Shortcut { sequence: "Ctrl+K"; autoRepeat: false; enabled: !window.startup && window.workspace === "make"; onActivated: assCommandBar.toggleBar() }
-    Shortcut { sequence: "Ctrl+P"; autoRepeat: false; onActivated: commandPalette.togglePalette() }
-    Shortcut { sequence: "F2"; autoRepeat: false; enabled: !window.startup && !window.textFocus && window.workspace === "make" && window.stage === "review"; onActivated: window.fullWidthReview ? fullReview.editSelectedRow() : review.editSelectedRow() }
-    Shortcut { sequence: "M"; enabled: !window.startup && !window.textFocus && !!window.media.ready; onActivated: window.cmd("marker.add", {frame: window.media.displayedFrame}) }
-    Shortcut { sequence: "V"; autoRepeat: false; enabled: !window.startup && !window.textFocus && window.workspace === "make" && window.stage === "review"; onActivated: timeline.selectTool("select") }
-    Shortcut { sequence: "H"; autoRepeat: false; enabled: !window.startup && !window.textFocus && window.workspace === "make" && window.stage === "review"; onActivated: timeline.selectTool("hand") }
-    Shortcut { sequence: "C"; autoRepeat: false; enabled: !window.startup && !window.textFocus && window.workspace === "make" && window.stage === "review"; onActivated: timeline.selectTool("razor") }
-    Shortcut { sequence: "D"; autoRepeat: false; enabled: !window.startup && !window.textFocus && window.workspace === "make" && window.stage === "review" && !!window.media.ready && !!(window.state.manualTiming || {}).enabled; onActivated: window.cmd("timeline.manualMark") }
-    Shortcut { sequence: "["; enabled: !window.startup && !window.textFocus && !window.state.candidateReadOnly && !(window.state.alignmentPreview || {}).active && !!window.current.cueId; onActivated: window.cmd("row.setCurrent", {edge: "first"}) }
-    Shortcut { sequence: "]"; enabled: !window.startup && !window.textFocus && !window.state.candidateReadOnly && !(window.state.alignmentPreview || {}).active && !!window.current.cueId; onActivated: window.cmd("row.setCurrent", {edge: "last"}) }
-    Shortcut { sequence: "Alt+Up"; enabled: !window.startup && !window.textFocus && !!(window.state.selection || {}).previousVisible; onActivated: { var cue = window.state.selection.previousVisible; if (cue && cue.cueId) window.cmd("row.select", {id: cue.cueId}) } }
-    Shortcut { sequence: "Alt+Down"; enabled: !window.startup && !window.textFocus && !!(window.state.selection || {}).nextVisible; onActivated: { var cue = window.state.selection.nextVisible; if (cue && cue.cueId) window.cmd("row.select", {id: cue.cueId}) } }
-    Shortcut { sequence: "Ctrl+Return"; enabled: !window.startup && !window.textFocus && !window.state.candidateReadOnly && !(window.state.alignmentPreview || {}).active && !!window.current.cueId; onActivated: window.cmd("row.confirmNext", {id: window.current.cueId}) }
-    Shortcut { sequence: "Delete"; autoRepeat: false; enabled: !window.startup && window.canDeleteCue(); onActivated: window.cmd("row.deleteSelected", {ids: (window.state.multiSelectedIds || []).length ? window.state.multiSelectedIds : [window.current.cueId]}) }
-    Shortcut { sequence: "Ctrl+A"; enabled: window.reviewBrowseFocus(); onActivated: window.cmd("review.selectAll") }
-    Shortcut { sequence: "Escape"; enabled: window.reviewBrowseFocus(); onActivated: window.cmd("review.clearSelection") }
-    Shortcut { sequence: "Escape"; autoRepeat: false; enabled: (window.workspace === "models" || window.workspace === "settings") && !window.textFocus; onActivated: window.workspace = window.previousWorkspace }
-    Shortcut { sequence: "Alt+0"; autoRepeat: false; enabled: window.reviewBrowseFocus() && !window.state.candidateReadOnly; onActivated: window.cmd("review.speakerShortcut", {number:0}) }
-    Shortcut { sequence: "Alt+1"; autoRepeat: false; enabled: window.reviewBrowseFocus() && !window.state.candidateReadOnly; onActivated: window.cmd("review.speakerShortcut", {number:1}) }
-    Shortcut { sequence: "Alt+2"; autoRepeat: false; enabled: window.reviewBrowseFocus() && !window.state.candidateReadOnly; onActivated: window.cmd("review.speakerShortcut", {number:2}) }
-    Shortcut { sequence: "Alt+3"; autoRepeat: false; enabled: window.reviewBrowseFocus() && !window.state.candidateReadOnly; onActivated: window.cmd("review.speakerShortcut", {number:3}) }
-    Shortcut { sequence: "Alt+4"; autoRepeat: false; enabled: window.reviewBrowseFocus() && !window.state.candidateReadOnly; onActivated: window.cmd("review.speakerShortcut", {number:4}) }
-    Shortcut { sequence: "Alt+5"; autoRepeat: false; enabled: window.reviewBrowseFocus() && !window.state.candidateReadOnly; onActivated: window.cmd("review.speakerShortcut", {number:5}) }
-    Shortcut { sequence: "Alt+6"; autoRepeat: false; enabled: window.reviewBrowseFocus() && !window.state.candidateReadOnly; onActivated: window.cmd("review.speakerShortcut", {number:6}) }
-    Shortcut { sequence: "Alt+7"; autoRepeat: false; enabled: window.reviewBrowseFocus() && !window.state.candidateReadOnly; onActivated: window.cmd("review.speakerShortcut", {number:7}) }
-    Shortcut { sequence: "Alt+8"; autoRepeat: false; enabled: window.reviewBrowseFocus() && !window.state.candidateReadOnly; onActivated: window.cmd("review.speakerShortcut", {number:8}) }
-    Shortcut { sequence: "Alt+9"; autoRepeat: false; enabled: window.reviewBrowseFocus() && !window.state.candidateReadOnly; onActivated: window.cmd("review.speakerShortcut", {number:9}) }
+    Shortcut { sequence: window.sc("saveProject", "Ctrl+S"); enabled: !!sequence && !window.recordingShortcut; onActivated: window.cmd("project.save") }
+    Shortcut { sequence: window.sc("saveProjectAlt", ""); enabled: !!sequence && !window.recordingShortcut && !window.textFocus && !commandPalette.visible; onActivated: window.cmd("project.save") }
+    Shortcut { sequence: window.sc("saveProjectAs", "Ctrl+Shift+S"); enabled: !!sequence && !window.recordingShortcut; onActivated: window.cmd("project.saveAs") }
+    Shortcut { sequence: window.sc("openProject", "Ctrl+O"); enabled: !!sequence && !window.recordingShortcut; onActivated: window.cmd("project.open") }
+    Shortcut { sequence: window.sc("undoAction", "Ctrl+Z"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus; onActivated: window.cmd("history.undo") }
+    Shortcut { sequences: [StandardKey.Redo]; enabled: !window.recordingShortcut && !window.startup && !window.textFocus; onActivated: window.cmd("history.redo") }
+    Shortcut { sequence: window.sc("redoAction", "Ctrl+Shift+Z"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus; onActivated: window.cmd("history.redo") }
+    Shortcut { sequence: window.sc("playPause", "Space"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !window.windowControlFocus && !!window.media.ready; onActivated: window.cmd("media.play") }
+    Shortcut { sequence: window.sc("playPauseAlt", ""); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !!window.media.ready; onActivated: window.cmd("media.play") }
+    Shortcut { sequence: window.sc("pauseMedia", ""); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !!window.media.ready; onActivated: window.cmd("media.pause") }
+    Shortcut { sequence: window.sc("stepPrevFrame", "Left"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !window.timelineEdgeFocus && !window.audioControlFocus && !!window.media.ready; onActivated: window.cmd("media.step", {delta: -1}) }
+    Shortcut { sequence: window.sc("stepNextFrame", "Right"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !window.timelineEdgeFocus && !window.audioControlFocus && !!window.media.ready; onActivated: window.cmd("media.step", {delta: 1}) }
+    Shortcut { sequence: window.sc("stepPrev5Frames", "Shift+Left"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !window.timelineEdgeFocus && !window.audioControlFocus && !!window.media.ready; onActivated: window.cmd("media.step", {delta: -5}) }
+    Shortcut { sequence: window.sc("stepNext5Frames", "Shift+Right"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !window.timelineEdgeFocus && !window.audioControlFocus && !!window.media.ready; onActivated: window.cmd("media.step", {delta: 5}) }
+    Shortcut { sequence: window.sc("stepPrev10Frames", "Ctrl+Shift+Left"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !!window.media.ready; onActivated: window.cmd("media.step", {delta: -10}) }
+    Shortcut { sequence: window.sc("stepNext10Frames", "Ctrl+Shift+Right"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !!window.media.ready; onActivated: window.cmd("media.step", {delta: 10}) }
+    Shortcut { sequence: window.sc("ctrlArrowLeft", "Ctrl+Left"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !!window.media.ready; onActivated: window.cmd("media.step", {delta: -1}) }
+    Shortcut { sequence: window.sc("ctrlArrowRight", "Ctrl+Right"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !!window.media.ready; onActivated: window.cmd("media.step", {delta: 1}) }
+    Shortcut { sequence: window.sc("jumpPrevBoundary", "Up"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !!window.media.ready; onActivated: window.cmd("media.jumpBoundary", {direction: -1}) }
+    Shortcut { sequence: window.sc("jumpNextBoundary", "Down"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !!window.media.ready; onActivated: window.cmd("media.jumpBoundary", {direction: 1}) }
+    Shortcut { sequence: window.sc("jumpCueIn", "Ctrl+1"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !!window.media.ready; onActivated: window.cmd("media.cueFirst") }
+    Shortcut { sequence: window.sc("jumpCueOut", "Ctrl+2"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !!window.media.ready; onActivated: window.cmd("media.cueLast") }
+    Shortcut { sequence: window.sc("speedDown", "Alt+-"); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible; onActivated: window.cmd("media.stepRate", {delta: -1}) }
+    Shortcut { sequence: window.sc("speedUp", "Alt+="); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible; onActivated: window.cmd("media.stepRate", {delta: 1}) }
+    Shortcut { sequence: window.sc("speedReset", "Alt+Backspace"); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible; onActivated: window.cmd("media.resetRate") }
+    Shortcut { sequence: window.sc("auditionLine", "Shift+Space"); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !!window.media.ready; onActivated: window.cmd("media.playCue") }
+    Shortcut { sequence: window.sc("auditionLineAlt", ""); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !!window.media.ready; onActivated: window.cmd("media.playCue") }
+    Shortcut { sequence: window.sc("auditionBeforeIn", ""); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !!window.media.ready; onActivated: window.cmd("media.playBeforeIn") }
+    Shortcut { sequence: window.sc("auditionAfterOut", ""); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !!window.media.ready; onActivated: window.cmd("media.playAfterOut") }
+    Shortcut { sequence: window.sc("auditionBegin", ""); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !!window.media.ready; onActivated: window.cmd("media.playBegin") }
+    Shortcut { sequence: window.sc("auditionEnd", ""); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !!window.media.ready; onActivated: window.cmd("media.playEnd") }
+    Shortcut { sequence: window.sc("toggleFullWidth", "F4"); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && window.workspace === "make" && window.stage === "review"; onActivated: window.fullWidthReview = !window.fullWidthReview }
+    Shortcut { sequence: window.sc("toggleFullWidthTilde", "`"); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && window.workspace === "make" && window.stage === "review"; onActivated: window.fullWidthReview = !window.fullWidthReview }
+    Shortcut { sequence: window.sc("toggleDetachedVideo", "Ctrl+Shift+W"); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && window.workspace === "make" && window.stage !== "export"; onActivated: window.cmd("view.setVideoDetached", {detached: !window.videoDetached}) }
+    Shortcut { sequence: window.sc("revealSplitTarget", "Shift+F6"); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && window.workspace === "make" && window.stage === "review"; onActivated: review.revealSplitTarget() }
+    Shortcut { sequence: window.sc("toggleAssBar", "Ctrl+K"); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && window.workspace === "make"; onActivated: assCommandBar.toggleBar() }
+    Shortcut { sequence: window.sc("commandPalette", "Ctrl+P"); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut; onActivated: commandPalette.togglePalette() }
+    Shortcut { sequence: window.sc("openShortcutSettings", "Ctrl+Alt+K"); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut; onActivated: window.workspace = "settings" }
+    Shortcut { sequence: window.sc("editRowText", "F2"); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && window.workspace === "make" && window.stage === "review"; onActivated: window.fullWidthReview ? fullReview.editSelectedRow() : review.editSelectedRow() }
+    Shortcut { sequence: window.sc("addMarker", "M"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !!window.media.ready; onActivated: window.cmd("marker.add", {frame: window.media.displayedFrame}) }
+    Shortcut { sequence: window.sc("toolSelect", "V"); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && window.workspace === "make" && window.stage === "review"; onActivated: timeline.selectTool("select") }
+    Shortcut { sequence: window.sc("toolHand", "H"); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && window.workspace === "make" && window.stage === "review"; onActivated: timeline.selectTool("hand") }
+    Shortcut { sequence: window.sc("toolRazor", "C"); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && window.workspace === "make" && window.stage === "review"; onActivated: timeline.selectTool("razor") }
+    Shortcut { sequence: window.sc("toggleSnap", "S"); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && window.workspace === "make" && window.stage === "review"; onActivated: timeline.snapEnabled = !timeline.snapEnabled }
+    Shortcut { sequence: window.sc("manualMark", "D"); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && window.workspace === "make" && window.stage === "review" && !!window.media.ready && !!(window.state.manualTiming || {}).enabled; onActivated: window.cmd("timeline.manualMark") }
+    Shortcut { sequence: window.sc("karaokeTap", "B"); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && window.karaokeTapReady; onActivated: window.triggerKaraokeTap() }
+    Shortcut { sequence: window.sc("razorAtPlayhead", "Ctrl+Shift+D"); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && window.writableReview && !!window.media.ready; onActivated: window.cmd("timeline.razorAtPlayhead") }
+    Shortcut { sequence: window.sc("trimInToPlayhead", "Alt+["); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !window.state.candidateReadOnly && !(window.state.alignmentPreview || {}).active && !!window.current.cueId; onActivated: window.cmd("row.setCurrent", {edge: "first"}) }
+    Shortcut { sequence: window.sc("trimOutToPlayhead", "Alt+]"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !window.state.candidateReadOnly && !(window.state.alignmentPreview || {}).active && !!window.current.cueId; onActivated: window.cmd("row.setCurrent", {edge: "last"}) }
+    Shortcut { sequence: window.sc("setInAtVideo", "Ctrl+3"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !window.state.candidateReadOnly && !(window.state.alignmentPreview || {}).active && !!window.current.cueId; onActivated: window.cmd("row.setCurrent", {edge: "first"}) }
+    Shortcut { sequence: window.sc("setOutAtVideo", "Ctrl+4"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !window.state.candidateReadOnly && !(window.state.alignmentPreview || {}).active && !!window.current.cueId; onActivated: window.cmd("row.setCurrent", {edge: "last"}) }
+    Shortcut { sequence: window.sc("shiftInToPlayhead", "["); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !window.state.candidateReadOnly && !(window.state.alignmentPreview || {}).active && !!window.current.cueId; onActivated: window.cmd("row.shiftToPlayhead", {edge: "first"}) }
+    Shortcut { sequence: window.sc("shiftOutToPlayhead", "]"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !window.state.candidateReadOnly && !(window.state.alignmentPreview || {}).active && !!window.current.cueId; onActivated: window.cmd("row.shiftToPlayhead", {edge: "last"}) }
+    Shortcut { sequence: window.sc("leadInExtend", ""); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && window.writableReview && !!window.current.cueId; onActivated: window.cmd("row.leadInOut", {edge: "in"}) }
+    Shortcut { sequence: window.sc("leadOutExtend", ""); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && window.writableReview && !!window.current.cueId; onActivated: window.cmd("row.leadInOut", {edge: "out"}) }
+    Shortcut { sequence: window.sc("timelineZoomIn", "="); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && window.reviewWorkspace && window.timelineShown && timeline.total > 0; onActivated: timeline.zoom(1 / 1.5) }
+    Shortcut { sequence: window.sc("timelineZoomOut", "-"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && window.reviewWorkspace && window.timelineShown && timeline.total > 0; onActivated: timeline.zoom(1.5) }
+    Shortcut { sequence: window.sc("timelineFit", "\\"); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && window.reviewWorkspace && window.timelineShown && timeline.total > 0; onActivated: timeline.fit() }
+    Shortcut { sequence: window.sc("layerUp", "Ctrl+]"); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && window.writableReview && !!window.current.cueId; onActivated: window.cmd("ass.adjustLayer", {delta: 1}) }
+    Shortcut { sequence: window.sc("layerDown", "Ctrl+["); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && window.writableReview && !!window.current.cueId; onActivated: window.cmd("ass.adjustLayer", {delta: -1}) }
+    Shortcut { sequence: window.sc("prevRow", "Alt+Up"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !!(window.state.selection || {}).previousVisible; onActivated: { var cue = window.state.selection.previousVisible; if (cue && cue.cueId) window.cmd("row.select", {id: cue.cueId}) } }
+    Shortcut { sequence: window.sc("nextRow", "Alt+Down"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !!(window.state.selection || {}).nextVisible; onActivated: { var cue = window.state.selection.nextVisible; if (cue && cue.cueId) window.cmd("row.select", {id: cue.cueId}) } }
+    Shortcut { sequence: window.sc("prevRowQuick", ""); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !!(window.state.selection || {}).previousVisible; onActivated: { var cue = window.state.selection.previousVisible; if (cue && cue.cueId) window.cmd("row.select", {id: cue.cueId}) } }
+    Shortcut { sequence: window.sc("nextRowQuick", ""); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !!(window.state.selection || {}).nextVisible; onActivated: { var cue = window.state.selection.nextVisible; if (cue && cue.cueId) window.cmd("row.select", {id: cue.cueId}) } }
+    Shortcut { sequence: window.sc("confirmNext", "Ctrl+Return"); enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !window.state.candidateReadOnly && !(window.state.alignmentPreview || {}).active && !!window.current.cueId; onActivated: window.cmd("row.confirmNext", {id: window.current.cueId}) }
+    Shortcut { sequence: window.sc("confirmNextQuick", ""); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && !window.textFocus && !commandPalette.visible && !window.state.candidateReadOnly && !(window.state.alignmentPreview || {}).active && !!window.current.cueId; onActivated: window.cmd("row.confirmNext", {id: window.current.cueId}) }
+    Shortcut { sequence: window.sc("deleteSelected", "Delete"); autoRepeat: false; enabled: !!sequence && !window.recordingShortcut && !window.startup && window.canDeleteCue(); onActivated: window.cmd("row.deleteSelected", {ids: (window.state.multiSelectedIds || []).length ? window.state.multiSelectedIds : [window.current.cueId]}) }
+    Shortcut { sequence: "Ctrl+A"; enabled: !window.recordingShortcut && window.reviewBrowseFocus(); onActivated: window.cmd("review.selectAll") }
+    Shortcut { sequence: "Escape"; enabled: !window.recordingShortcut && window.reviewBrowseFocus(); onActivated: window.cmd("review.clearSelection") }
+    Shortcut { sequence: "Escape"; autoRepeat: false; enabled: !window.recordingShortcut && (window.workspace === "models" || window.workspace === "settings") && !window.textFocus; onActivated: window.workspace = window.previousWorkspace }
+    Shortcut { sequence: "Alt+0"; autoRepeat: false; enabled: !window.recordingShortcut && window.reviewBrowseFocus() && !window.state.candidateReadOnly; onActivated: window.cmd("review.speakerShortcut", {number:0}) }
+    Shortcut { sequence: "Alt+1"; autoRepeat: false; enabled: !window.recordingShortcut && window.reviewBrowseFocus() && !window.state.candidateReadOnly; onActivated: window.cmd("review.speakerShortcut", {number:1}) }
+    Shortcut { sequence: "Alt+2"; autoRepeat: false; enabled: !window.recordingShortcut && window.reviewBrowseFocus() && !window.state.candidateReadOnly; onActivated: window.cmd("review.speakerShortcut", {number:2}) }
+    Shortcut { sequence: "Alt+3"; autoRepeat: false; enabled: !window.recordingShortcut && window.reviewBrowseFocus() && !window.state.candidateReadOnly; onActivated: window.cmd("review.speakerShortcut", {number:3}) }
+    Shortcut { sequence: "Alt+4"; autoRepeat: false; enabled: !window.recordingShortcut && window.reviewBrowseFocus() && !window.state.candidateReadOnly; onActivated: window.cmd("review.speakerShortcut", {number:4}) }
+    Shortcut { sequence: "Alt+5"; autoRepeat: false; enabled: !window.recordingShortcut && window.reviewBrowseFocus() && !window.state.candidateReadOnly; onActivated: window.cmd("review.speakerShortcut", {number:5}) }
+    Shortcut { sequence: "Alt+6"; autoRepeat: false; enabled: !window.recordingShortcut && window.reviewBrowseFocus() && !window.state.candidateReadOnly; onActivated: window.cmd("review.speakerShortcut", {number:6}) }
+    Shortcut { sequence: "Alt+7"; autoRepeat: false; enabled: !window.recordingShortcut && window.reviewBrowseFocus() && !window.state.candidateReadOnly; onActivated: window.cmd("review.speakerShortcut", {number:7}) }
+    Shortcut { sequence: "Alt+8"; autoRepeat: false; enabled: !window.recordingShortcut && window.reviewBrowseFocus() && !window.state.candidateReadOnly; onActivated: window.cmd("review.speakerShortcut", {number:8}) }
+    Shortcut { sequence: "Alt+9"; autoRepeat: false; enabled: !window.recordingShortcut && window.reviewBrowseFocus() && !window.state.candidateReadOnly; onActivated: window.cmd("review.speakerShortcut", {number:9}) }
     ColumnLayout {
         anchors.fill: parent; anchors.margins: window.resizeBorder; spacing: 0
         Rectangle {
@@ -215,33 +299,209 @@ ApplicationWindow {
                 anchors.leftMargin: window.integratedTitlebar ? 12 : 20
                 anchors.rightMargin: window.integratedTitlebar ? 6 : 20
                 spacing: window.integratedTitlebar && window.width < 900 ? 5 : 8
-                ActionButton {
-                    objectName: "homeButton"; text: window.width < 960 ? "Lyria" : "Lyria STUDIO"
-                    quiet: true; compact: true; tip: "返回启动页"; implicitWidth: window.width < 960 ? 63 : 112
-                    onClicked: { window.workspace = "make"; window.cmd("project.home") }
-                    contentItem: Row {
-                        spacing: 5
-                        Image { objectName: "lyriaTitlebarIcon"; width: 21; height: 21; source: "../assets/app/lyria.png"; sourceSize.width: 63; sourceSize.height: 63 }
-                        Text { text: window.width < 960 ? "Lyria" : "Lyria STUDIO"; anchors.verticalCenter: parent.verticalCenter; color: Theme.ink; font.pixelSize: 11; font.bold: true }
+                Item {
+                    id: mainTitlebarDragZone
+                    objectName: "mainTitlebarDragZone"
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    DragHandler {
+                        id: mainTitlebarDragHandler
+                        target: null
+                        enabled: window.integratedTitlebar && !window.anyTitleMenuOpened
+                        acceptedButtons: Qt.LeftButton
+                        dragThreshold: Qt.styleHints.startDragDistance
+                        grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType
+                        onActiveChanged: {
+                            if (active && window.chrome) window.chrome.startMove(window)
+                        }
+                    }
+                    RowLayout {
+                        anchors.fill: parent
+                        spacing: window.integratedTitlebar && window.width < 900 ? 5 : 8
+                        Item {
+                            id: leftTitleNavStrip
+                            objectName: "leftTitleNavStrip"
+                            Layout.fillHeight: true
+                            implicitWidth: leftNavRow.implicitWidth
+                            property var activeTarget: {
+                                if (fileMenuAnchor.hovered) return fileMenuAnchor
+                                if (editMenuAnchor.hovered) return editMenuAnchor
+                                if (subtitleMenuAnchor.hovered) return subtitleMenuAnchor
+                                if (viewMenuAnchor.hovered) return viewMenuAnchor
+                                if (toolsMenuAnchor.hovered) return toolsMenuAnchor
+                                if (settingsMenuAnchor.hovered) return settingsMenuAnchor
+                                if (helpMenuAnchor.hovered) return helpMenuAnchor
+                                if (window.isTitleMenuOpen(fileMenu)) return fileMenuAnchor
+                                if (window.isTitleMenuOpen(editMenu)) return editMenuAnchor
+                                if (window.isTitleMenuOpen(subtitleMenu)) return subtitleMenuAnchor
+                                if (window.isTitleMenuOpen(viewMenu)) return viewMenuAnchor
+                                if (window.isTitleMenuOpen(toolsMenu)) return toolsMenuAnchor
+                                if (window.isTitleMenuOpen(settingsMenu)) return settingsMenuAnchor
+                                if (window.isTitleMenuOpen(helpMenu)) return helpMenuAnchor
+                                return null
+                            }
+                            property real glideX: 0
+                            property real glideW: 0
+                            property bool glideActive: false
+                            onActiveTargetChanged: {
+                                if (activeTarget) {
+                                    leftGlideHold.stop()
+                                    var pos = activeTarget.mapToItem(leftTitleNavStrip, 0, 0)
+                                    var inset = window.width < 960 ? 5 : 8
+                                    glideX = pos.x + inset
+                                    glideW = Math.max(18, activeTarget.width - inset * 2)
+                                    glideActive = true
+                                } else {
+                                    leftGlideHold.restart()
+                                }
+                            }
+                            Timer {
+                                id: leftGlideHold
+                                interval: 180
+                                onTriggered: if (!leftTitleNavStrip.activeTarget) leftTitleNavStrip.glideActive = false
+                            }
+                            RowLayout {
+                                id: leftNavRow
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: window.integratedTitlebar && window.width < 900 ? 5 : 8
+                                ActionButton {
+                                    id: homeButton
+                                    objectName: "homeButton"; text: window.width < 960 ? "Lyria" : "Lyria STUDIO"
+                                    quiet: true; compact: true; underlineStyle: true; tip: "返回启动页"; implicitWidth: window.width < 960 ? 63 : 112
+                                    Layout.alignment: Qt.AlignVCenter
+                                    onClicked: { window.workspace = "make"; window.cmd("project.home") }
+                                    contentItem: Row {
+                                        spacing: 5
+                                        Image {
+                                            objectName: "lyriaTitlebarIcon"; width: 21; height: 21; source: "../assets/app/lyria.png"; sourceSize.width: 63; sourceSize.height: 63
+                                            scale: homeButton.hovered && !homeButton.down ? 1.05 : 1.0
+                                            Behavior on scale { enabled: Theme.motionEnabled; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                        }
+                                        Text {
+                                            text: window.width < 960 ? "Lyria" : "Lyria STUDIO"
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            color: (homeButton.hovered || homeButton.down) ? "#53348D" : Theme.ink
+                                            font.pixelSize: 11; font.bold: true
+                                            Behavior on color { enabled: Theme.motionEnabled; ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                        }
+                                    }
+                                }
+                                Rectangle { width: 1; height: 16; color: Theme.line; Layout.leftMargin: 2; Layout.rightMargin: 2; Layout.alignment: Qt.AlignVCenter }
+                                ActionButton { id: fileMenuAnchor; objectName: "fileMenuButton"; text: "文件"; quiet: true; compact: true; underlineStyle: true; checked: window.isTitleMenuOpen(fileMenu); implicitWidth: window.width < 960 ? 34 : 43; padding: window.width < 960 ? 3 : 6; Layout.alignment: Qt.AlignVCenter; onClicked: fileMenu.showMenu(); onHoveredChanged: if (hovered) window.switchOpenTitleMenu(fileMenu) }
+                                ActionButton { id: editMenuAnchor; objectName: "editMenuButton"; text: "编辑"; quiet: true; compact: true; underlineStyle: true; checked: window.isTitleMenuOpen(editMenu); implicitWidth: window.width < 960 ? 34 : 43; padding: window.width < 960 ? 3 : 6; Layout.alignment: Qt.AlignVCenter; onClicked: editMenu.showMenu(); onHoveredChanged: if (hovered) window.switchOpenTitleMenu(editMenu) }
+                                ActionButton { id: subtitleMenuAnchor; objectName: "subtitleMenuButton"; text: "字幕"; quiet: true; compact: true; underlineStyle: true; checked: window.isTitleMenuOpen(subtitleMenu); implicitWidth: window.width < 960 ? 34 : 43; padding: window.width < 960 ? 3 : 6; Layout.alignment: Qt.AlignVCenter; onClicked: subtitleMenu.showMenu(); onHoveredChanged: if (hovered) window.switchOpenTitleMenu(subtitleMenu) }
+                                ActionButton { id: viewMenuAnchor; objectName: "viewMenuButton"; text: "视图"; quiet: true; compact: true; underlineStyle: true; checked: window.isTitleMenuOpen(viewMenu); implicitWidth: window.width < 960 ? 34 : 43; padding: window.width < 960 ? 3 : 6; Layout.alignment: Qt.AlignVCenter; onClicked: viewMenu.showMenu(); onHoveredChanged: if (hovered) window.switchOpenTitleMenu(viewMenu) }
+                                ActionButton { id: toolsMenuAnchor; objectName: "toolsMenuButton"; text: "工具"; quiet: true; compact: true; underlineStyle: true; checked: window.isTitleMenuOpen(toolsMenu); implicitWidth: window.width < 960 ? 34 : 43; padding: window.width < 960 ? 3 : 6; Layout.alignment: Qt.AlignVCenter; onClicked: toolsMenu.showMenu(); onHoveredChanged: if (hovered) window.switchOpenTitleMenu(toolsMenu) }
+                                ActionButton { id: settingsMenuAnchor; objectName: "settingsMenuButton"; text: "设置"; quiet: true; compact: true; underlineStyle: true; checked: window.isTitleMenuOpen(settingsMenu); implicitWidth: window.width < 960 ? 34 : 43; padding: window.width < 960 ? 3 : 6; Layout.alignment: Qt.AlignVCenter; onClicked: settingsMenu.showMenu(); onHoveredChanged: if (hovered) window.switchOpenTitleMenu(settingsMenu) }
+                                ActionButton { id: helpMenuAnchor; objectName: "helpMenuButton"; text: "帮助"; quiet: true; compact: true; underlineStyle: true; checked: window.isTitleMenuOpen(helpMenu); implicitWidth: window.width < 960 ? 34 : 43; padding: window.width < 960 ? 3 : 6; Layout.alignment: Qt.AlignVCenter; onClicked: helpMenu.showMenu(); onHoveredChanged: if (hovered) window.switchOpenTitleMenu(helpMenu) }
+                            }
+                            Rectangle {
+                                id: leftTitleUnderline
+                                objectName: "leftTitleUnderline"
+                                y: leftTitleNavStrip.height - 6
+                                height: 2.2
+                                radius: 1.1
+                                color: "#6B46B8"
+                                x: leftTitleNavStrip.glideX
+                                width: leftTitleNavStrip.glideW
+                                opacity: leftTitleNavStrip.glideActive ? 1.0 : 0.0
+                                visible: opacity > 0.01
+                                Behavior on x {
+                                    enabled: Theme.motionEnabled && leftTitleNavStrip.glideActive
+                                    SpringAnimation { spring: 4.8; damping: 0.34; epsilon: 0.25 }
+                                }
+                                Behavior on width {
+                                    enabled: Theme.motionEnabled && leftTitleNavStrip.glideActive
+                                    SpringAnimation { spring: 4.8; damping: 0.34; epsilon: 0.25 }
+                                }
+                                Behavior on opacity {
+                                    enabled: Theme.motionEnabled
+                                    NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                                }
+                            }
+                        }
+                        TitlebarCaption {
+                            Layout.fillWidth: true; Layout.fillHeight: true
+                            Layout.minimumWidth: window.integratedTitlebar ? 48 : 0
+                            targetWindow: window; chrome: window.chrome
+                            externalDragHandled: true
+                        }
+                        Item {
+                            id: rightTitleActionStrip
+                            objectName: "rightTitleActionStrip"
+                            Layout.fillHeight: true
+                            implicitWidth: rightActRow.implicitWidth
+                            property var activeTarget: {
+                                if (titleUndoButton.hovered && titleUndoButton.enabled) return titleUndoButton
+                                if (titleRedoButton.hovered && titleRedoButton.enabled) return titleRedoButton
+                                if (titleSaveButton.hovered && titleSaveButton.enabled) return titleSaveButton
+                                return null
+                            }
+                            property real glideX: 0
+                            property real glideW: 0
+                            property bool glideActive: false
+                            onActiveTargetChanged: {
+                                if (activeTarget) {
+                                    rightGlideHold.stop()
+                                    var pos = activeTarget.mapToItem(rightTitleActionStrip, 0, 0)
+                                    var inset = window.narrow ? 4 : 6
+                                    glideX = pos.x + inset
+                                    glideW = Math.max(16, activeTarget.width - inset * 2)
+                                    glideActive = true
+                                } else {
+                                    rightGlideHold.restart()
+                                }
+                            }
+                            Timer {
+                                id: rightGlideHold
+                                interval: 180
+                                onTriggered: if (!rightTitleActionStrip.activeTarget) rightTitleActionStrip.glideActive = false
+                            }
+                            RowLayout {
+                                id: rightActRow
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: window.integratedTitlebar && window.width < 900 ? 5 : 8
+                                ActionButton { id: titleUndoButton; objectName: "titleUndoButton"; text: window.narrow ? "" : "撤销"; glyph: "undo"; compact: true; underlineStyle: true; enabled: (window.state.history || {}).canUndo === true; Layout.alignment: Qt.AlignVCenter; onClicked: window.cmd("history.undo"); tip: "撤销（Ctrl+Z）" }
+                                ActionButton { id: titleRedoButton; objectName: "titleRedoButton"; text: window.narrow ? "" : "重做"; glyph: "redo"; compact: true; underlineStyle: true; enabled: (window.state.history || {}).canRedo === true; Layout.alignment: Qt.AlignVCenter; onClicked: window.cmd("history.redo"); tip: "重做（Ctrl+Shift+Z）" }
+                                ActionButton { id: titleSaveButton; objectName: "titleSaveButton"; text: window.integratedTitlebar && window.width < 900 ? "保存" : "保存工程"; glyph: "save"; compact: true; underlineStyle: true; accentText: !!window.project.dirty; Layout.alignment: Qt.AlignVCenter; onClicked: window.cmd("project.save"); tip: "保存工程（Ctrl+S）" }
+                            }
+                            Rectangle {
+                                id: rightTitleUnderline
+                                objectName: "rightTitleUnderline"
+                                y: rightTitleActionStrip.height - 6
+                                height: 2.2
+                                radius: 1.1
+                                color: "#6B46B8"
+                                x: rightTitleActionStrip.glideX
+                                width: rightTitleActionStrip.glideW
+                                opacity: rightTitleActionStrip.glideActive ? 1.0 : 0.0
+                                visible: opacity > 0.01
+                                Behavior on x {
+                                    enabled: Theme.motionEnabled && rightTitleActionStrip.glideActive
+                                    SpringAnimation { spring: 4.8; damping: 0.34; epsilon: 0.25 }
+                                }
+                                Behavior on width {
+                                    enabled: Theme.motionEnabled && rightTitleActionStrip.glideActive
+                                    SpringAnimation { spring: 4.8; damping: 0.34; epsilon: 0.25 }
+                                }
+                                Behavior on opacity {
+                                    enabled: Theme.motionEnabled
+                                    NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                                }
+                            }
+                        }
+                        Label {
+                            id: titleProjectSaveState
+                            objectName: "titleProjectSaveState"
+                            textFormat: Text.PlainText
+                            text: window.project.dirty ? "●  未保存" : "●  已保存"
+                            color: window.project.dirty ? Theme.amber : Theme.green
+                            font.pixelSize: 10
+                            visible: window.width > 1190 && (!!window.project.dirty || !!window.project.path)
+                            Layout.leftMargin: 5
+                        }
                     }
                 }
-                Rectangle { width: 1; height: 16; color: Theme.line; Layout.leftMargin: 2; Layout.rightMargin: 2 }
-                ActionButton { id: fileMenuAnchor; objectName: "fileMenuButton"; text: "文件"; quiet: true; compact: true; checked: fileMenu.opened; implicitWidth: window.width < 960 ? 34 : 43; padding: window.width < 960 ? 3 : 6; onClicked: fileMenu.showMenu() }
-                ActionButton { id: editMenuAnchor; objectName: "editMenuButton"; text: "编辑"; quiet: true; compact: true; checked: editMenu.opened; implicitWidth: window.width < 960 ? 34 : 43; padding: window.width < 960 ? 3 : 6; onClicked: editMenu.showMenu() }
-                ActionButton { id: subtitleMenuAnchor; objectName: "subtitleMenuButton"; text: "字幕"; quiet: true; compact: true; checked: subtitleMenu.opened; implicitWidth: window.width < 960 ? 34 : 43; padding: window.width < 960 ? 3 : 6; onClicked: subtitleMenu.showMenu() }
-                ActionButton { id: viewMenuAnchor; objectName: "viewMenuButton"; text: "视图"; quiet: true; compact: true; checked: viewMenu.opened; implicitWidth: window.width < 960 ? 34 : 43; padding: window.width < 960 ? 3 : 6; onClicked: viewMenu.showMenu() }
-                ActionButton { id: toolsMenuAnchor; objectName: "toolsMenuButton"; text: "工具"; quiet: true; compact: true; checked: toolsMenu.opened; implicitWidth: window.width < 960 ? 34 : 43; padding: window.width < 960 ? 3 : 6; onClicked: toolsMenu.showMenu() }
-                ActionButton { id: settingsMenuAnchor; objectName: "settingsMenuButton"; text: "设置"; quiet: true; compact: true; checked: settingsMenu.opened; implicitWidth: window.width < 960 ? 34 : 43; padding: window.width < 960 ? 3 : 6; onClicked: settingsMenu.showMenu() }
-                ActionButton { id: helpMenuAnchor; objectName: "helpMenuButton"; text: "帮助"; quiet: true; compact: true; checked: helpMenu.opened; implicitWidth: window.width < 960 ? 34 : 43; padding: window.width < 960 ? 3 : 6; onClicked: helpMenu.showMenu() }
-                TitlebarCaption {
-                    Layout.fillWidth: true; Layout.fillHeight: true
-                    Layout.minimumWidth: window.integratedTitlebar ? 48 : 0
-                    targetWindow: window; chrome: window.chrome
-                }
-                ActionButton { text: window.narrow ? "" : "撤销"; glyph: "undo"; compact: true; enabled: (window.state.history || {}).canUndo === true; onClicked: window.cmd("history.undo"); tip: "撤销（Ctrl+Z）" }
-                ActionButton { text: window.narrow ? "" : "重做"; glyph: "redo"; compact: true; enabled: (window.state.history || {}).canRedo === true; onClicked: window.cmd("history.redo"); tip: "重做（Ctrl+Shift+Z）" }
-                ActionButton { text: window.integratedTitlebar && window.width < 900 ? "保存" : "保存工程"; glyph: "save"; compact: true; onClicked: window.cmd("project.save"); tip: "保存工程（Ctrl+S）" }
-                Label { textFormat: Text.PlainText; text: "●  " + (window.project.dirty ? "有修改未保存" : "本地工程"); color: window.project.dirty ? Theme.amber : Theme.green; font.pixelSize: 10; visible: window.width > 1190; Layout.leftMargin: 5 }
                 WindowControls { targetWindow: window; chrome: window.chrome; visible: window.integratedTitlebar }
             }
         }
@@ -250,6 +510,28 @@ ApplicationWindow {
             objectName: "projectHeader"
             visible: (!window.startup || window.workspace === "settings" || window.workspace === "models") && window.workspace !== "models"
             Layout.fillWidth: true; Layout.preferredHeight: 44
+            DragHandler {
+                id: projectHeaderDragHandler
+                target: null
+                enabled: window.integratedTitlebar && !window.anyTitleMenuOpened && !headerModeMenu.opened
+                acceptedButtons: Qt.LeftButton
+                dragThreshold: Qt.styleHints.startDragDistance
+                grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType
+                onActiveChanged: {
+                    if (active && window.chrome) window.chrome.startMove(window)
+                }
+            }
+            MouseArea {
+                z: -1
+                anchors.fill: parent
+                enabled: window.integratedTitlebar && !window.anyTitleMenuOpened && !headerModeMenu.opened
+                acceptedButtons: Qt.LeftButton
+                onDoubleClicked: {
+                    if (window.chrome && window.chrome.toggleMaximize(window)) return
+                    if (window.visibility === Window.Maximized) window.showNormal()
+                    else window.showMaximized()
+                }
+            }
             RowLayout {
                 anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                 anchors.leftMargin: 22; anchors.rightMargin: 22
@@ -261,9 +543,11 @@ ApplicationWindow {
                         Md3SegmentedPill {
                             id: headerEntryModePill
                             objectName: "headerEntryModePill"
-                            visible: window.workspace === "make" && !window.startup && window.width >= 1040
+                            visible: window.workspace === "make" && !window.startup && window.width >= 1040 && window.stage !== "export"
                             compact: true
-                            tone: "lilac"
+                            tone: (window.stage === "import" || window.stage === "ocr") ? "lilac" : "surface"
+                            opacity: (window.stage === "import" || window.stage === "ocr" || headerPillHover.hovered) ? 1.0 : 0.78
+                            HoverHandler { id: headerPillHover }
                             currentId: window.state.entryMode || "ocr"
                             model: [
                                 {id: "audio", label: "AI 自动对轴", tip: "音频自动对轴与卡拉 OK 逐字生成"},
@@ -275,7 +559,7 @@ ApplicationWindow {
                         Button {
                             id: modeBadgeBtn
                             objectName: "entryModeBadge"
-                            visible: window.workspace === "make" && !window.startup && window.width < 1040
+                            visible: window.workspace === "make" && !window.startup && (window.width < 1040 || window.stage === "export")
                             text: ({audio:"AI 自动对轴 ▾", ocr:"画面字幕 OCR ▾", edit:"手动模式 ▾", separate:"人声分离 ▾"})[window.state.entryMode || "ocr"] || "手动模式 ▾"
                             implicitHeight: 22
                             padding: 2
@@ -381,6 +665,19 @@ ApplicationWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 8
                 ActionButton {
+                    id: headerDockVideoBackBtn
+                    objectName: "headerDockVideoBackBtn"
+                    visible: !window.startup && window.videoDetached && window.stage !== "export"
+                    text: "归位视频窗"
+                    compact: true
+                    implicitHeight: 32
+                    emphasized: true
+                    focusPolicy: Qt.NoFocus
+                    anchors.verticalCenter: parent.verticalCenter
+                    tip: "关闭独立悬浮视频窗并将画面与播放控件嵌回主窗口（Ctrl+Shift+W）"
+                    onClicked: window.cmd("view.setVideoDetached", {detached: false})
+                }
+                ActionButton {
                     id: headerFullWidthToggleBtn
                     objectName: "reviewToggleFullWidthBtn"
                     visible: !window.startup && window.stage === "review"
@@ -468,7 +765,7 @@ ApplicationWindow {
                 readonly property real availableHeight: height
                 clip: true
                 Row {
-                    id: compactPlayer; objectName: "audioOnlyPlayback"; visible: window.reviewWorkspace && !window.previewShown
+                    id: compactPlayer; objectName: "audioOnlyPlayback"; visible: window.reviewWorkspace && !window.previewShown && !window.videoDetached
                     height: 30; spacing: 6; anchors.horizontalCenter: parent.horizontalCenter
                     TransportButton { glyph: "previous-cue"; tip: "上一句"; onClicked: window.cmd("row.select", {id: ((window.state.selection || {}).previousTimed || {}).cueId}); enabled: !!((window.state.selection || {}).previousTimed || {}).cueId }
                     TransportButton { glyph: window.media.playing ? "pause":"play"; tip: "播放 / 暂停"; onClicked: window.cmd("media.play"); enabled: !!window.media.ready }
@@ -595,7 +892,7 @@ ApplicationWindow {
             }
             MotionSurface {
                 objectName: "settingsWorkspaceMotion"; anchors.fill: parent; active: window.workspace === "settings"
-                SettingsPage { anchors.fill: parent; controller: bridge; state: window.state; onCloseRequested: window.workspace = window.previousWorkspace }
+                SettingsPage { id: settingsPageView; anchors.fill: parent; controller: bridge; state: window.state; onCloseRequested: window.workspace = window.previousWorkspace }
             }
             MotionSurface {
                 objectName: "modelsWorkspaceMotion"; anchors.fill: parent; active: window.workspace === "models"
@@ -608,7 +905,7 @@ ApplicationWindow {
             Rectangle { width: parent.width; height: 1; color: Theme.line }
             RowLayout {
                 anchors.fill: parent; anchors.leftMargin: 22; anchors.rightMargin: 22; spacing: 14
-                ShimmerText { running: !!window.task.running; text: window.task.running ? window.task.label || "正在处理…" : (window.state.status || "本地工程") + " · " + (window.project.autosaveStatus || "自动备份已开启"); color: "#4A3F60"; fontPixelSize: 12; Layout.fillWidth: true }
+                ShimmerText { running: !!window.task.running; text: window.task.running ? window.task.label || "正在处理…" : (window.state.status || "就绪") + " · " + (window.project.autosaveStatus || "自动备份已开启"); color: "#4A3F60"; fontPixelSize: 12; Layout.fillWidth: true }
                 ActionButton { objectName: "apiProgressDetailsButton"; visible: !!window.task.running && !!window.task.details; text: "详情"; compact: true; implicitHeight: 23; onClicked: taskDetailsDialog.open() }
                 Rectangle {
                     id: mcpStatusBadge
@@ -659,6 +956,27 @@ ApplicationWindow {
         }
     }
     OnboardingOverlay { id: onboardingOverlay; anchors.fill: parent; controller: bridge; state: window.state; suppressed: window.workspace === "models" }
+    DetachedVideoWindow {
+        id: detachedVideoWin
+        objectName: "detachedVideoWin"
+        controller: bridge
+        chrome: window.chrome
+        state: window.state
+        media: window.media
+        recordingShortcut: window.recordingShortcut
+        karaokeTapReady: window.karaokeTapReady
+        activeOpen: window.videoDetached && !window.startup && window.workspace === "make" && window.stage !== "export"
+        onShortcutForwarded: actionId => {
+            if (actionId === "karaokeTap") window.triggerKaraokeTap()
+            else if (actionId === "ctrlLeft") {
+                if (window.sc("ctrlArrowLeft")) window.cmd("media.step", {delta: -1})
+                else window.cmd("media.jumpBoundary", {direction: -1})
+            } else if (actionId === "ctrlRight") {
+                if (window.sc("ctrlArrowRight")) window.cmd("media.step", {delta: 1})
+                else window.cmd("media.jumpBoundary", {direction: 1})
+            }
+        }
+    }
     AssCommandBar { id: assCommandBar; anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 42; controller: bridge; state: window.state; activeFocusRestoreTarget: workspaceArea }
     CommandPalette {
         id: commandPalette
@@ -668,10 +986,13 @@ ApplicationWindow {
         state: window.state
         onActionRequested: key => {
             if (key === "toggleFullWidth") { window.navigate("review"); window.fullWidthReview = !window.fullWidthReview }
+            else if (key === "toggleDetachedVideo") { window.workspace = "make"; window.cmd("view.setVideoDetached", {detached: !window.videoDetached}) }
+            else if (key === "resetSpeed") window.cmd("media.resetRate")
+            else if (key === "halfSpeed") window.cmd("media.setRate", {rate: 0.5})
             else if (key === "stageImport") window.navigate("import")
             else if (key === "stageReview") { window.fullWidthReview = false; window.navigate("review") }
             else if (key === "stageExport") window.navigate("export")
-            else if (key === "quickSrt") window.cmd("export.ass", {draft: true, format: "srt", directSrt: true, srtBom: true, srtMode: "main"})
+            else if (key === "quickSrt") { var cm = ((window.state.view || {}).subtitleContentMode) || "main"; window.cmd("export.ass", {contentMode: cm, draft: true, format: "srt", directSrt: true, srtBom: true, srtMode: cm}) }
             else if (key === "revealExport") { if (!window.cmd("export.revealLast")) window.showNotice("info", "本次会话尚未导出字幕或视频") }
             else if (key === "assCmd") { window.workspace = "make"; assCommandBar.openBar() }
             else if (key === "styleManager") window.cmd("style.manager")
@@ -758,7 +1079,7 @@ ApplicationWindow {
         MenuItem { text: "保存工程    Ctrl+S"; onTriggered: window.cmd("project.save") }
         MenuItem { text: "工程另存为"; onTriggered: window.cmd("project.saveAs") }
         MenuItem { text: "导出与压制"; onTriggered: window.navigate("export") }
-        MenuItem { objectName: "quickExportSrtAction"; text: "快速导出 SRT…"; enabled: (window.state.rowCount || 0) > 0; onTriggered: window.cmd("export.ass", {draft: true, format: "srt", directSrt: true, srtBom: true, srtMode: "main"}) }
+        MenuItem { objectName: "quickExportSrtAction"; text: "快速导出 SRT…"; enabled: (window.state.rowCount || 0) > 0; onTriggered: { var cm = ((window.state.view || {}).subtitleContentMode) || "main"; window.cmd("export.ass", {contentMode: cm, draft: true, format: "srt", directSrt: true, srtBom: true, srtMode: cm}) } }
         MenuSeparator { }
         MenuItem { objectName: "relocateSourcesAction"; text: "重新关联素材文件"; enabled: window.capabilities["project.relocate"] === true; onTriggered: window.cmd("project.relocate") }
         MenuItem { text: "恢复自动备份"; enabled: window.capabilities["project.recover"] === true; onTriggered: window.cmd("project.recover") }
@@ -802,6 +1123,7 @@ ApplicationWindow {
     MotionMenu {
         id: viewMenu; objectName: "viewMenu"; parent: viewMenuAnchor; y: viewMenuAnchor.height + 4
         MenuItem { objectName: "toggleFullWidthMenuAction"; text: window.fullWidthReview ? "返回四窗打轴    F4" : "切换全宽特效台    F4"; enabled: window.reviewWorkspace; onTriggered: window.fullWidthReview = !window.fullWidthReview }
+        MenuItem { objectName: "toggleDetachedVideoMenuAction"; text: (window.videoDetached ? "归位独立悬浮视频窗" : "拆出独立悬浮视频窗") + "    " + (window.sc("toggleDetachedVideo", "Ctrl+Shift+W")); checkable: true; checked: window.videoDetached; enabled: !window.startup && window.workspace === "make" && window.stage !== "export"; onTriggered: window.cmd("view.setVideoDetached", {detached: !window.videoDetached}) }
         MenuSeparator { }
         MenuItem { objectName: "togglePicturePanel"; visible: false; height: 0; enabled: false; text: "画面预览"; checkable: true; checked: window.previewShown }
         MenuItem { objectName: "toggleReviewPanel"; text: window.state.entryMode === "edit" ? "歌词编辑" : "歌词核对"; checkable: true; checked: window.reviewShown; enabled: window.reviewWorkspace && (!checked || window.shownPanelCount > 1); onTriggered: window.togglePanel("reviewVisible", !window.reviewShown) }
@@ -826,13 +1148,18 @@ ApplicationWindow {
     }
     MotionMenu {
         id: settingsMenu; objectName: "settingsMenu"; parent: settingsMenuAnchor; y: settingsMenuAnchor.height + 4
-        MenuItem { objectName: "settingsMenuAction"; text: "常规与播放设置"; onTriggered: window.workspace = "settings" }
-        MenuItem { objectName: "settingsModelCenterAction"; text: "模型下载中心"; onTriggered: { window.cmd("models.rescan"); window.workspace = "models" } }
+        MenuItem { objectName: "settingsMenuAction"; text: "常规、画质与快捷键设置"; onTriggered: window.workspace = "settings" }
         MenuSeparator { }
         MenuItem { text: "OCR 识别设置"; enabled: window.capabilities["settings.ocr"] === true; onTriggered: window.cmd("settings.ocr") }
         MenuItem { text: "字幕样式设置"; enabled: !window.state.candidateReadOnly; onTriggered: window.cmd("style.manager") }
-        MenuItem { objectName: "settingsAcceleration"; text: "模型与加速"; onTriggered: window.cmd("settings.acceleration") }
-        MenuItem { text: "本地模型管理"; onTriggered: window.cmd("vocal.configure") }
+        Menu {
+            id: settingsModelsSubmenu
+            objectName: "settingsModelsSubmenu"
+            title: "模型下载与推理加速"
+            MenuItem { objectName: "settingsModelCenterAction"; text: "模型下载中心"; onTriggered: { window.cmd("models.rescan"); window.workspace = "models" } }
+            MenuItem { objectName: "settingsAcceleration"; text: "硬件推理加速设置"; onTriggered: window.cmd("settings.acceleration") }
+            MenuItem { text: "本地模型管理"; onTriggered: window.cmd("vocal.configure") }
+        }
         MenuItem { objectName: "settingsMcpAction"; text: "AI / MCP 本地接口…"; onTriggered: window.cmd("settings.mcp") }
         MenuSeparator { }
         MenuItem { objectName: "settingsOnboardingAction"; text: "新手操作指引…"; onTriggered: window.cmd("onboarding.open") }
@@ -913,8 +1240,10 @@ ApplicationWindow {
                     anchors.fill: parent; anchors.margins: 10
                     contentWidth: width
                     contentHeight: changelogTextLabel.implicitHeight
+                    interactive: false
                     boundsBehavior: Flickable.StopAtBounds
-                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                    ScrollBar.vertical: ScrollBar { id: changelogVBar; policy: ScrollBar.AsNeeded }
+                    SmoothWheelScroll { flickable: changelogFlick; scrollBar: changelogVBar }
                     Label {
                         id: changelogTextLabel
                         objectName: "changelogTextLabel"
@@ -922,7 +1251,17 @@ ApplicationWindow {
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
                         font.pixelSize: 11; color: Theme.label; lineHeight: 1.45
-                        text: "Lyria v0.7.1 测试版\n\n" +
+                        text: "Lyria v0.7.2 测试版\n\n" +
+                              "【新增功能】\n" +
+                              "• 新增了独立悬浮视频预览窗：现在支持从四窗或全宽工作台一键拆出原生级悬浮视频窗口（支持跨显示器拖拽、自由缩放、始终置顶、1×/2.5× 滚轮特写与画面字幕直接拖拽），拆出后主界面内嵌视频栏自动折叠让出更大编辑空间。\n" +
+                              "• 新增了 AE + PR + Aegisub 融合快捷键中心：现在支持 Ctrl + [ / ] 调整 ASS 图层、Ctrl + ← / → 逐帧或切点跳转、[ / ] 与 Alt + [ / ] 平移与裁切对齐指针、Aegisub 左手 Q W E D R 边界 500ms 试听，并提供配对式冲突键位左右滑块卡片与全键位录制自定义。\n" +
+                              "• 新增了 0.25x ～ 2.0x 视频/音频倍速播放（保持原调不变声）：单句试听与慢速 B 键敲拍逐字打点全程精准同步，右键倍速胶囊可一键恢复 1.0x 原速。\n" +
+                              "• 新增了 ASS / SSA 卡拉 OK 逐字标签（\\kf / \\K / \\k / \\ko）无损导入：支持完整保留句首空拍（如 {\\kf351}）、休止段、行内特效与假名注音，导入后直接可在音节条微调。\n\n" +
+                              "【体验优化与安全加固】\n" +
+                              "• 大幅优化了低配置设备播放与字幕渲染流畅度：采用紧致局部更新消除预览字幕渲染时的多余全屏内存占用，并新增「自动 / 原画 / 720p 流畅 / 540p 极速」四档预览画质，播放拖动丝滑轻快、暂停瞬间自动呈现高清原帧。\n" +
+                              "• 优化了卡拉 OK 逐字精修闭环：主时间轴内置紧凑音节栏，注音支持拼音/粤拼/罗马音及 Tab 连续跳转与失焦自动保存，新增等宽录入模式与多字音节自由切分，B 键顺序敲拍自动顺延后续未敲音节。\n" +
+                              "• 加固了多窗口会话自动备份隔离、流程快照校验、卡拉 OK 语种归属保护与在线更新器 SHA-256 实盘核验及回滚安全机制。\n\n\n" +
+                              "Lyria v0.7.1 测试版\n\n" +
                               "【新增功能】\n" +
                               "• 新增了全流程卡拉 OK 逐字歌词与多行排版支持：现在支持在自动对轴时直接生成卡拉 OK 逐字歌词，支持按日语读音自动切分音节、修改假名注音，可自由设置画面同时显示 1 至 3 句歌词，并提供单行扫字与双层注音导出样式。\n" +
                               "• 新增了主时间轴逐字微调模式：现在支持在时间轴直接切换「整句 / 逐字精修」，可对照音频波形拖动调整单字时长，或按 B 键跟随播放节奏打点切分。\n" +
@@ -970,56 +1309,174 @@ ApplicationWindow {
         id: shortcutsDialog
         objectName: "shortcutsDialog"
         anchors.centerIn: parent
-        width: Math.min(540, window.width - 40)
+        width: Math.min(620, window.width - 40)
         modal: true
         title: "快捷键与交互说明"
         standardButtons: Dialog.Close
-        Rectangle {
+        readonly property var scCategories: ["播放与试听", "时间轴与打轴", "歌词与图层特效", "视图与全局工程"]
+        function itemsForCategory(cat) {
+            var all = ((window.state.shortcuts || {}).items) || []
+            var out = []
+            for (var i = 0; i < all.length; ++i) {
+                if (all[i].category === cat && all[i].sequence) out.push(all[i])
+            }
+            return out
+        }
+        ColumnLayout {
             width: parent.width
-            height: Math.min(390, Math.max(240, window.height - 200))
-            radius: 8; color: Theme.slab; border.color: Theme.lineSoft; clip: true
-            Flickable {
-                id: shortcutsFlick
-                anchors.fill: parent; anchors.margins: 12
-                contentWidth: width
-                contentHeight: shortcutsContentLabel.implicitHeight
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            spacing: 10
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
                 Label {
-                    id: shortcutsContentLabel
-                    objectName: "shortcutsContentLabel"
-                    width: shortcutsFlick.width
+                    Layout.fillWidth: true
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                     font.pixelSize: 12
                     color: Theme.label
-                    lineHeight: 1.55
-                    text: "【播放与打轴定位】\n" +
-                          "• Space：播放 / 暂停\n" +
-                          "• ← / →：后退 / 前进 1 帧（选中时间轴片段边缘时为逐帧微调出入点）\n" +
-                          "• Shift + ← / Shift + →：后退 / 前进 5 帧\n" +
-                          "• [ / ]：将当前画面帧设为选中句的入点 / 出点\n" +
-                          "• D：打轴模式下依次打下当前句入点、出点并推进\n" +
-                          "• B：时间轴「逐字精修」模式下，按当前播放位置敲拍切分下一个字界\n" +
-                          "• M：在当前帧添加参考标记点\n" +
-                          "• Alt + V：切换原声与分离后人声轨道\n\n" +
-                          "【歌词与时间轴编辑】\n" +
-                          "• F4：切换「四窗打轴 ↔ 全宽特效与卡拉 OK 工作台」\n" +
-                          "• V / H / C：切换时间轴「选择 / 手形抓手 / 剃刀切分」工具\n" +
-                          "• F2 或双击歌词：编辑当前句文字（Enter 完成 / Esc 退出）\n" +
-                          "• F6 / Shift + F6：在光标处按最近标记点切分句子 / 预览切分目标\n" +
-                          "• Alt + ↑ / Alt + ↓：切换选中上一句 / 下一句\n" +
-                          "• Ctrl + Enter：确认当前句并自动跳至下一句\n" +
-                          "• Alt + 1–9 / Alt + 0：快速指定或清除当前句说话人并跳至下一句\n" +
-                          "• Ctrl + A / Esc：全选歌词行 / 取消多选状态\n" +
-                          "• Delete：删除当前选中句（支持 Ctrl / Shift 多选批量删除）\n\n" +
-                          "【画面拖拽与全局操作】\n" +
-                          "• Ctrl + P：打开全局快捷命令搜索面板，输入关键词一键直达任意功能\n" +
-                          "• Alt + 拖动预览字幕：临时反转「全曲位置 ↔ 单句位置」移动范围\n" +
-                          "• 鼠标滚轮 / Shift + 拖动：时间轴缩放 / 横向平移视野（亦支持中键拖动）\n" +
-                          "• Ctrl + K：唤起 / 收起底部 >_ ASS 快捷标签命令行\n" +
-                          "• Ctrl + O / Ctrl + S：打开工程 / 保存工程\n" +
-                          "• Ctrl + Z / Ctrl + Shift + Z（或 Ctrl + Y）：撤销 / 重做"
+                    text: "当前方案：" + ((((window.state.shortcuts || {}).allAegisub) ? "Aegisub 打轴习惯" : (((window.state.shortcuts || {}).allAePr) ? "AE + PR 剪辑习惯" : "AE+PR / Aegisub 混合配置")))
+                          + ((((window.state.shortcuts || {}).overrideCount || 0) > 0) ? (" · 含 " + window.state.shortcuts.overrideCount + " 项自定义键位") : "")
+                }
+                ActionButton {
+                    objectName: "shortcutsOpenSettingsBtn"
+                    text: "自定义与冲突键位设置…"
+                    compact: true
+                    primary: true
+                    focusPolicy: Qt.NoFocus
+                    onClicked: {
+                        shortcutsDialog.close()
+                        window.workspace = "settings"
+                    }
+                }
+            }
+            Rectangle {
+                id: shortcutsBodyCard
+                objectName: "shortcutsBodyCard"
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(410, Math.max(250, window.height - 250))
+                implicitHeight: Layout.preferredHeight
+                radius: 10
+                color: Theme.slab
+                border.color: Theme.lineSoft
+                clip: true
+                Flickable {
+                    id: shortcutsFlick
+                    objectName: "shortcutsDialogFlickable"
+                    anchors.fill: parent
+                    anchors.margins: 12
+                    contentWidth: width
+                    contentHeight: shortcutsVisualCol.implicitHeight
+                    interactive: false
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar { id: shortcutsDialogVBar; policy: ScrollBar.AsNeeded }
+                    SmoothWheelScroll { flickable: shortcutsFlick; scrollBar: shortcutsDialogVBar }
+                    ColumnLayout {
+                        id: shortcutsVisualCol
+                        width: shortcutsFlick.width
+                        spacing: 10
+                        Repeater {
+                            model: shortcutsDialog.scCategories
+                            ColumnLayout {
+                                required property string modelData
+                                Layout.fillWidth: true
+                                spacing: 4
+                                Label {
+                                    textFormat: Text.PlainText
+                                    text: "【" + modelData + "】"
+                                    font.pixelSize: 12
+                                    font.weight: Font.DemiBold
+                                    color: Theme.lilacDark
+                                }
+                                Repeater {
+                                    model: shortcutsDialog.itemsForCategory(modelData)
+                                    Rectangle {
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        implicitHeight: 28
+                                        radius: 6
+                                        color: "#FFFFFF"
+                                        border.color: "#EAE3F5"
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 10
+                                            anchors.rightMargin: 10
+                                            spacing: 8
+                                            Label {
+                                                Layout.fillWidth: true
+                                                textFormat: Text.PlainText
+                                                text: modelData.label
+                                                font.pixelSize: 12
+                                                color: Theme.ink
+                                                elide: Text.ElideRight
+                                            }
+                                            Rectangle {
+                                                radius: 5
+                                                color: modelData.isOverridden ? "#EFE7FD" : "#F5F2FA"
+                                                border.color: modelData.isOverridden ? "#C7B0EE" : "#DED5EE"
+                                                implicitHeight: 20
+                                                implicitWidth: keycapText.implicitWidth + 14
+                                                Label {
+                                                    id: keycapText
+                                                    anchors.centerIn: parent
+                                                    textFormat: Text.PlainText
+                                                    font.family: "Consolas"
+                                                    font.pixelSize: 11
+                                                    font.weight: Font.DemiBold
+                                                    color: Theme.lilacDark
+                                                    text: modelData.sequence
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            font.pixelSize: 11
+                            color: Theme.label
+                            lineHeight: 1.5
+                            text: "【鼠标与组合交互】\n" +
+                                  "• Alt + 拖动预览字幕：临时反转「全曲位置 ↔ 单句位置」移动范围\n" +
+                                  "• 鼠标滚轮 / Shift + 拖动（或中键拖动）：时间轴缩放 / 横向平移视野\n" +
+                                  "• Alt + 1–9 / Alt + 0：快速指定或清除当前句说话人并跳至下一句"
+                        }
+                        Label {
+                            id: shortcutsContentLabel
+                            objectName: "shortcutsContentLabel"
+                            visible: false
+                            width: shortcutsFlick.width
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            text: "【播放与打轴定位】\n" +
+                                  "• Space：播放 / 暂停\n" +
+                                  "• ← / →：后退 / 前进 1 帧（Ctrl + ← / → 可在设置切换 AE 逐帧或 Aegisub 切点跳转）\n" +
+                                  "• Shift + ← / Shift + →：后退 / 前进 5 帧（Ctrl + Shift + ← / → 后退 / 前进 10 帧）\n" +
+                                  "• [ / ] 与 Alt + [ / ]：整句平移对齐指针 / 裁切当前句入点出点（Ctrl + [ / ] 调整 ASS 图层）\n" +
+                                  "• D：打轴模式下依次打下当前句入点、出点并推进（Aegisub 模式下 Q W E D R 试听边界 500ms）\n" +
+                                  "• B：时间轴与全宽「逐字精修」模式下，按当前播放位置顺序敲拍切分下一个字界\n" +
+                                  "• M：在当前帧添加参考标记点\n" +
+                                  "• Alt + V：切换原声与分离后人声轨道\n\n" +
+                                  "【歌词与时间轴编辑】\n" +
+                                  "• F4 或 `：切换「四窗打轴 ↔ 全宽特效与卡拉 OK 工作台」\n" +
+                                  "• Ctrl + Shift + W：拆出 / 归位独立悬浮视频预览窗\n" +
+                                  "• V / H / C：切换时间轴「选择 / 手形抓手 / 剃刀切分」工具\n" +
+                                  "• F2 或双击歌词：编辑当前句文字（Enter 完成 / Esc 退出）\n" +
+                                  "• F6 / Shift + F6：在光标处按最近标记点切分句子 / 预览切分目标\n" +
+                                  "• Alt + ↑ / Alt + ↓：切换选中上一句 / 下一句\n" +
+                                  "• Ctrl + Enter：确认当前句并自动跳至下一句\n" +
+                                  "• Ctrl + A / Esc：全选歌词行 / 取消多选状态\n" +
+                                  "• Delete：删除当前选中句（支持 Ctrl / Shift 多选批量删除）\n\n" +
+                                  "【画面拖拽与全局操作】\n" +
+                                  "• Ctrl + P：打开全局快捷命令搜索面板，输入关键词一键直达任意功能\n" +
+                                  "• Alt + 拖动预览字幕：临时反转「全曲位置 ↔ 单句位置」移动范围\n" +
+                                  "• Ctrl + K：唤起 / 收起底部 >_ ASS 快捷标签命令行\n" +
+                                  "• Ctrl + O / Ctrl + S：打开工程 / 保存工程\n" +
+                                  "• Ctrl + Z / Ctrl + Shift + Z（或 Ctrl + Y）：撤销 / 重做"
+                        }
+                    }
                 }
             }
         }

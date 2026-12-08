@@ -33,7 +33,17 @@ def protected_project_inputs(project):
     return list(dict.fromkeys(paths))
 
 
+def assert_not_in_museum_archive(path) -> None:
+    """Block writes inside any read-only museum archive tree even when storage_dir was redirected."""
+    cur = Path(path).resolve()
+    candidates = [cur] + list(cur.parents)
+    for anc in candidates:
+        if (anc / "LYRIA_MUSEUM_ARCHIVE.json").is_file() or (anc / "evidence" / "archive-receipt.json").is_file():
+            raise ValueError(f"当前目标位于博物馆只读归档目录内，已禁止写入：{anc}")
+
+
 def protect_output(path, inputs):
+    assert_not_in_museum_archive(path)
     target = Path(path).resolve()
     sources = [Path(p) for p in inputs if p]
     if canonical(target) in {canonical(p) for p in sources}:
@@ -87,6 +97,48 @@ def _atomic_writer(path, inputs=(), encoding="utf-8", *, max_bytes=None, before_
             except OSError as error:
                 if (os.name != 'nt' or getattr(error, 'winerror', None) not in (5, 32, 33)
                         or attempt == 4):
+                    raise
+                time.sleep(.01 * 2 ** attempt)
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+
+
+def confined_storage_file(storage_dir, filename: str) -> Path:
+    """Guarantee an internal state/recovery file strictly resides directly inside storage_dir."""
+    if not isinstance(filename, str) or not filename or any(sep in filename for sep in ("/", "\\", ":")) or filename in (".", ".."):
+        raise ValueError('内部状态文件名无效，拒绝越界访问。')
+    root = Path(storage_dir).resolve()
+    assert_not_in_museum_archive(root)
+    target = (root / filename).resolve()
+    if target.parent != root:
+        raise ValueError('内部状态文件路径超出配置目录边界。')
+    if (root / filename).is_symlink():
+        raise ValueError('不支持读写符号链接形式的内部状态文件。')
+    return target
+
+
+def atomic_bytes(path, raw_bytes: bytes, inputs=(), *, max_bytes=None):
+    """Atomically write exact raw bytes (used for pre-migration legacy format backup)."""
+    inputs = tuple(inputs)
+    target = protect_output(path, inputs)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="wb", dir=target.parent, prefix=".lyria-", suffix=".tmp", delete=False) as stream:
+            temp = Path(stream.name)
+            stream.write(raw_bytes)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if max_bytes is not None and temp.stat().st_size > max_bytes:
+            raise DocumentSizeError('备份文件超过大小上限。')
+        for attempt in range(5):
+            protect_output(target, inputs)
+            try:
+                os.replace(temp, target)
+                break
+            except OSError as error:
+                if os.name != 'nt' or getattr(error, 'winerror', None) not in (5, 32, 33) or attempt == 4:
                     raise
                 time.sleep(.01 * 2 ** attempt)
     finally:

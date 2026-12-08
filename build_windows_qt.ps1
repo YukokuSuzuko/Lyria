@@ -1,6 +1,6 @@
 param(
     [string]$PythonExe = 'python',
-    [string]$OutputDirectory = '..\dist\Lyria_v0.7.1_Windows_x64_test',
+    [string]$OutputDirectory = '..\dist\Lyria_v0.7.2_Windows_x64_test',
     [switch]$RunFullDesktopTests
 )
 $ErrorActionPreference = 'Stop'

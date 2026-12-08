@@ -66,6 +66,8 @@ class AssSubtitleOverlay(QQuickPaintedItem):
         self._renderer: LibassRenderer | None = None
         self._cached_bytes: bytes = b''
         self._cached_qimage = QImage()
+        self._cached_dirty_box: tuple[int, int, int, int] | None = None
+        self._cached_frame_size: tuple[int, int] = (0, 0)
         self._drag_active = False
         self._drag_global = True
         self._drag_anchor_x = 0.0
@@ -73,6 +75,7 @@ class AssSubtitleOverlay(QQuickPaintedItem):
         self._drag_dx = 0.0
         self._drag_dy = 0.0
         self._drag_label = ''
+        self._drag_cue_id = ''
         self.destroyed.connect(self._dispose_renderer)
         self.visibleChanged.connect(self._repaint_if_ready)
         self.widthChanged.connect(self._repaint_if_ready)
@@ -203,6 +206,7 @@ class AssSubtitleOverlay(QQuickPaintedItem):
         return self._drag_active
 
     @Slot(float, float, float, float, bool, str)
+    @Slot(float, float, float, float, bool, str, str)
     def setInteractiveDrag(
         self,
         anchor_x: float,
@@ -211,6 +215,7 @@ class AssSubtitleOverlay(QQuickPaintedItem):
         dy_script: float,
         is_global: bool = False,
         target_label: str = '',
+        target_cue_id: str = '',
     ) -> None:
         """Apply in-memory coordinate overrides on active ASS events (<3ms live preview)."""
         ax = float(anchor_x) if math.isfinite(float(anchor_x)) else 0.0
@@ -218,6 +223,7 @@ class AssSubtitleOverlay(QQuickPaintedItem):
         dx = float(dx_script) if math.isfinite(float(dx_script)) else 0.0
         dy = float(dy_script) if math.isfinite(float(dy_script)) else 0.0
         lbl = str(target_label or '').strip()
+        cid = str(target_cue_id or '').strip()
         was_active = self._drag_active
         self._drag_active = True
         self._drag_global = bool(is_global)
@@ -226,7 +232,9 @@ class AssSubtitleOverlay(QQuickPaintedItem):
         self._drag_dx = dx
         self._drag_dy = dy
         self._drag_label = lbl
+        self._drag_cue_id = cid
         self._cached_qimage = QImage()
+        self._cached_dirty_box = None
         if not was_active:
             self.interactiveDragChanged.emit()
         if self._enabled and self._script_text.strip():
@@ -240,7 +248,9 @@ class AssSubtitleOverlay(QQuickPaintedItem):
         self._drag_dx = 0.0
         self._drag_dy = 0.0
         self._drag_label = ''
+        self._drag_cue_id = ''
         self._cached_qimage = QImage()
+        self._cached_dirty_box = None
         self.interactiveDragChanged.emit()
         if self._enabled and self._script_text.strip():
             self.update()
@@ -277,19 +287,28 @@ class AssSubtitleOverlay(QQuickPaintedItem):
             m_pos = _POS_TAG_RE.search(text)
             m_move = _MOVE_TAG_RE.search(text) if not m_pos else None
             if not self._drag_global:
+                eff_field = parts[8].strip()
+                has_cue_tags = ('lyria-cue:' in eff_field or 'lyria-glow:' in eff_field)
                 matched = False
-                if m_pos:
-                    px, py = float(m_pos.group(1)), float(m_pos.group(2))
-                    if math.hypot(px - self._drag_anchor_x, py - self._drag_anchor_y) <= 28.0:
+                if self._drag_cue_id and has_cue_tags:
+                    tokens = [tok.strip() for tok in eff_field.split(';') if tok.strip()]
+                    want_cue = f'lyria-cue:{self._drag_cue_id}'
+                    want_glow = f'lyria-glow:{self._drag_cue_id}'
+                    if want_cue in tokens or want_glow in tokens:
                         matched = True
-                elif m_move:
-                    px, py = float(m_move.group(1)), float(m_move.group(2))
-                    if math.hypot(px - self._drag_anchor_x, py - self._drag_anchor_y) <= 28.0:
-                        matched = True
-                elif not is_drawing:
-                    plain = _OVERRIDE_BLOCK_RE.sub('', text).replace('\\N', '\n').replace('\\n', '\n').strip()
-                    if not self._drag_label or self._drag_label in plain or plain.startswith(self._drag_label[:8]):
-                        matched = True
+                elif not (self._drag_cue_id and 'lyria-cue:' in script):
+                    if m_pos:
+                        px, py = float(m_pos.group(1)), float(m_pos.group(2))
+                        if math.hypot(px - self._drag_anchor_x, py - self._drag_anchor_y) <= 28.0:
+                            matched = True
+                    elif m_move:
+                        px, py = float(m_move.group(1)), float(m_move.group(2))
+                        if math.hypot(px - self._drag_anchor_x, py - self._drag_anchor_y) <= 28.0:
+                            matched = True
+                    elif not is_drawing:
+                        plain = _OVERRIDE_BLOCK_RE.sub('', text).replace('\\N', '\n').replace('\\n', '\n').strip()
+                        if not self._drag_label or self._drag_label in plain or plain.startswith(self._drag_label[:8]):
+                            matched = True
                 if not matched:
                     continue
             if m_pos:
@@ -335,23 +354,41 @@ class AssSubtitleOverlay(QQuickPaintedItem):
             return
 
         frame = renderer.render(self._timestamp_ms)
-        if frame.changed or script_changed or self._cached_qimage.isNull():
-            if frame.bitmap_count == 0:
+        if frame.changed or script_changed or (self._cached_qimage.isNull() and frame.bitmap_count > 0):
+            if frame.bitmap_count == 0 or frame.dirty_box is None:
                 self._cached_bytes = b''
                 self._cached_qimage = QImage()
+                self._cached_dirty_box = None
+                self._cached_frame_size = (frame.width, frame.height)
             else:
+                x0, y0, x1, y1 = frame.dirty_box
+                sub = frame.rgba[y0:y1, x0:x1]
+                if not sub.flags['C_CONTIGUOUS']:
+                    import numpy as np
+                    sub = np.ascontiguousarray(sub)
                 self._cached_bytes = b''
                 self._cached_qimage = QImage(
-                    frame.rgba.data,
-                    frame.width,
-                    frame.height,
-                    int(frame.rgba.strides[0]),
+                    sub.data,
+                    x1 - x0,
+                    y1 - y0,
+                    int(sub.strides[0]),
                     QImage.Format.Format_RGBA8888_Premultiplied,
                 ).copy()
+                self._cached_dirty_box = (x0, y0, x1, y1)
+                self._cached_frame_size = (max(1, frame.width), max(1, frame.height))
 
         if not self._cached_qimage.isNull():
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-            painter.drawImage(QRectF(0.0, 0.0, self.width(), self.height()), self._cached_qimage)
+            if self._cached_dirty_box is not None and self._cached_frame_size[0] > 0 and self._cached_frame_size[1] > 0:
+                x0, y0, x1, y1 = self._cached_dirty_box
+                sx = self.width() / float(self._cached_frame_size[0])
+                sy = self.height() / float(self._cached_frame_size[1])
+                painter.drawImage(
+                    QRectF(x0 * sx, y0 * sy, (x1 - x0) * sx, (y1 - y0) * sy),
+                    self._cached_qimage,
+                )
+            else:
+                painter.drawImage(QRectF(0.0, 0.0, self.width(), self.height()), self._cached_qimage)
 
         self._painted_frames += 1
         self.paintedFramesChanged.emit()

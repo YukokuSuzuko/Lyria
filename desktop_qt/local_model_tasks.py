@@ -22,6 +22,9 @@ class ManagerTask(QThread):
             self.outcome.emit(getattr(exc, 'partial_result', None), str(exc))
 
 
+RESUMABLE_ACTIONS = ('download', 'nvidia_online', 'amd_online')
+
+
 class ModelTasks(QObject):
     progress = Signal(int, str)
     outcome = Signal(object, str)
@@ -38,6 +41,7 @@ class ModelTasks(QObject):
         self.stop_reason = ''
         self.reading_probe_cache = {}
         self.resume_work = None
+        self.resume_action = ''
         app.aboutToQuit.connect(self.shutdown)
 
     def start(self, work, context, action='manage'):
@@ -46,7 +50,8 @@ class ModelTasks(QObject):
         self.context = {key: context[key] for key in ("runtime_python", "reading_runtime_python", "effective_reading_python", "reading_tool", "cache_root", "device", "language", "download_source") if key in context}
         self.action = action
         self.stop_reason = ''
-        self.resume_work = work if action == 'download' else None
+        self.resume_work = work if action in RESUMABLE_ACTIONS else None
+        self.resume_action = action if action in RESUMABLE_ACTIONS else ''
         self.value, self.error = None, ''
         self.percent, self.message = 0, '正在开始任务…'
         self.task = ManagerTask(work, self)
@@ -95,7 +100,7 @@ class ModelTasks(QObject):
         self.finished.emit()
 
     def stop(self, reason='cancel'):
-        if reason == 'pause' and self.action != 'download':
+        if reason == 'pause' and self.action not in RESUMABLE_ACTIONS:
             return False
         if self.task:
             self.stop_reason = reason
@@ -104,7 +109,7 @@ class ModelTasks(QObject):
 
     def resume(self):
         if self.task is None and self.stop_reason == 'pause' and self.resume_work is not None:
-            return self.start(self.resume_work, self.context, 'download')
+            return self.start(self.resume_work, self.context, self.resume_action or 'download')
         return False
 
     def shutdown(self):

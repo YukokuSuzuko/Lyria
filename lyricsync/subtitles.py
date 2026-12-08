@@ -298,6 +298,39 @@ def _ass_metadata(doc, event):
     if re.search(r'\{[^}]*(?:\\fn|\\fs|\\[bi]-?\d|\\1?c|\\r)', remaining):
         result['warnings'].append('句内含分段样式覆盖，仅保留句首支持的覆盖属性，请核对。')
     if overrides: result['overrides'] = validate_overrides(overrides)
+    from .karaoke import parse_ass_karaoke_line
+    parsed_k = parse_ass_karaoke_line(
+        event.raw_text, event.start, event.end,
+        lyria_escapes=doc.info.get('lyriatextescapes') == 'word-joiner-v1',
+    )
+    if parsed_k is not None:
+        result['karaoke_units'] = parsed_k['units']
+        result['karaoke_tag'] = parsed_k['tag']
+        result['karaoke_clean_text'] = parsed_k['clean_text']
+        fx_entry = {}
+        try:
+            lyr_num = int(str(event.layer).strip())
+            if lyr_num > 0:
+                fx_entry['layer'] = lyr_num
+        except ValueError:
+            pass
+        eff_str = str(event.effect or '').strip()
+        if eff_str and eff_str.casefold() != 'karaoke':
+            fx_entry['effect'] = eff_str
+        v_prefix = parsed_k.get('visual_prefix_tags', '')
+        if v_prefix:
+            kept_fx = []
+            for tag in _top_tags(v_prefix[1:-1]):
+                t = tag.strip()
+                if not t:
+                    continue
+                if t.startswith('fn') or re.fullmatch(r'fs\d+(?:\.\d+)?', t) or re.fullmatch(r'[bi]-?\d+', t) or re.fullmatch(r'(?:1?c)&H[0-9a-fA-F]+&?', t):
+                    continue
+                kept_fx.append('\\' + t)
+            if kept_fx:
+                fx_entry['prefix_tags'] = '{' + ''.join(kept_fx) + '}'
+        if fx_entry:
+            result['ass_cue_fx'] = fx_entry
     return result
 
 
@@ -355,6 +388,12 @@ def _source_effect_duplicate(doc, earlier, event, previous_metadata, metadata):
     return (left_changed or right_changed) and left==right
 
 
+def _appearance_only_meta(meta):
+    if not isinstance(meta, dict):
+        return {}
+    return {k: v for k, v in meta.items() if k not in ('karaoke_units', 'karaoke_tag', 'karaoke_clean_text', 'ass_cue_fx')}
+
+
 def recover_lyrics(doc: AssDocument) -> list[Lyric]:
     """Conservative duplicate union. Distinct text and repeated occurrences survive."""
     lyrics = []
@@ -366,8 +405,10 @@ def recover_lyrics(doc: AssDocument) -> list[Lyric]:
         lyric_text,_,reading_notes=ass_plain(event.raw_text,karaoke_readings=True,
             lyria_escapes=doc.info.get('lyriatextescapes')=='word-joiner-v1',
             _reading_segments=reading_segments)
+        split_lines = lyric_text.split("\n")
+        line_meta = subtitle_metadata if len(split_lines) == 1 else _appearance_only_meta(subtitle_metadata)
         line_cursor=0
-        for line_index, text in enumerate(lyric_text.split("\n")):
+        for line_index, text in enumerate(split_lines):
             line_start,line_end=line_cursor,line_cursor+len(text)
             line_cursor=line_end+1
             parts=[dict(piece, start=piece['start']-line_start,end=piece['end']-line_start)
@@ -389,9 +430,9 @@ def recover_lyrics(doc: AssDocument) -> list[Lyric]:
                 if (normalized(unit.text) == normalized(text) and ratio >= .7
                         and _same_position(unit.position, position) and None not in event.margins
                         and all(events_by_id[key].margins==event.margins for key in unit.event_ids)):
-                    same_metadata=unit.subtitle_metadata==subtitle_metadata
+                    same_metadata=_appearance_only_meta(unit.subtitle_metadata)==_appearance_only_meta(line_meta)
                     effect_duplicate=not same_metadata and any(
-                        _source_effect_duplicate(doc,events_by_id[key],event,unit.subtitle_metadata,subtitle_metadata)
+                        _source_effect_duplicate(doc,events_by_id[key],event,_appearance_only_meta(unit.subtitle_metadata),_appearance_only_meta(line_meta))
                         for key in unit.event_ids)
                     if same_metadata or effect_duplicate:
                         match = unit
@@ -402,8 +443,20 @@ def recover_lyrics(doc: AssDocument) -> list[Lyric]:
                     for key in match.event_ids:
                         try:known_layers.append(int(events_by_id[key].layer))
                         except ValueError:pass
-                    if int(event.layer)<min(known_layers):match.subtitle_metadata=deepcopy(subtitle_metadata)
+                    if int(event.layer)<min(known_layers):
+                        kept_k = {k: match.subtitle_metadata[k] for k in ('karaoke_units', 'karaoke_tag', 'karaoke_clean_text') if k in match.subtitle_metadata}
+                        match.subtitle_metadata=deepcopy(line_meta)
+                        for kk, kv in kept_k.items():
+                            match.subtitle_metadata.setdefault(kk, deepcopy(kv))
+                    elif 'karaoke_units' in line_meta and 'karaoke_units' not in match.subtitle_metadata:
+                        for kk in ('karaoke_units', 'karaoke_tag', 'karaoke_clean_text'):
+                            if kk in line_meta:
+                                match.subtitle_metadata[kk] = deepcopy(line_meta[kk])
                     match.warnings.append('原词恢复已合并同时间同人物的边框/光晕装饰层；原事件编号保留，编辑字幕导入仍保留各事件。')
+                elif 'karaoke_units' in line_meta and 'karaoke_units' not in match.subtitle_metadata:
+                    for kk in ('karaoke_units', 'karaoke_tag', 'karaoke_clean_text'):
+                        if kk in line_meta:
+                            match.subtitle_metadata[kk] = deepcopy(line_meta[kk])
                 match.start, match.end = min(match.start, event.start), max(match.end, event.end)
                 match.event_ids.append(event.id)
                 if reading and not match.reading:
@@ -419,7 +472,7 @@ def recover_lyrics(doc: AssDocument) -> list[Lyric]:
                     notes.append('双行/多行字幕已按行拆分，请核对各行起止时间')
                 lyrics.append(Lyric(stable_id("lyric", event.id, line_index), text,
                                     event.start, event.end, [event.id], position, notes, reading, parts,
-                                    deepcopy(subtitle_metadata)))
+                                    deepcopy(line_meta)))
     # Suppress positioned per-character overlays only when a complete parent text
     # exists with substantially the same interval and same vertical position.
     suppressed = set()
@@ -429,7 +482,7 @@ def recover_lyrics(doc: AssDocument) -> list[Lyric]:
         for parent in lyrics:
             if parent is fragment or not parent.position:
                 continue
-            if (fragment.subtitle_metadata == parent.subtitle_metadata
+            if (_appearance_only_meta(fragment.subtitle_metadata) == _appearance_only_meta(parent.subtitle_metadata)
                     and normalized(fragment.text) in normalized(parent.text)
                     and len(normalized(parent.text)) >= 3 * len(normalized(fragment.text))
                     and parent.start <= fragment.start + .1 and parent.end >= fragment.end - .1
@@ -515,8 +568,10 @@ def import_translation(path, groups=False) -> list[Translation]:
     if suffix in (".ass", ".ssa"):
         document = parse_ass(path)
         for event in document.events:
-            rows.append((event.text, event.start, event.end, None))
-            metadata.append(_ass_metadata(document, event))
+            meta = _ass_metadata(document, event)
+            body_text = meta.get("karaoke_clean_text") or event.text
+            rows.append((body_text, event.start, event.end, None))
+            metadata.append(meta)
     elif suffix == ".lrc":
         rows = parse_lrc(path)
     elif suffix == ".srt":

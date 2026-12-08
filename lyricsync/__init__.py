@@ -1,5 +1,5 @@
 """Lyria: explicit lyric structure, visual evidence and translation mapping."""
-__version__ = "v0.7.1"
+__version__ = "v0.7.2"
 
 # Keep the numeric release parseable; editions have an explicit UI identity.
 __edition__ = "测试版"

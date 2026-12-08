@@ -6,3 +6,4 @@ ColorWheelPopup 1.0 ColorWheelPopup.qml
 Md3SegmentedPill 1.0 Md3SegmentedPill.qml
 ToggleSwitch 1.0 ToggleSwitch.qml
 CommandPalette 1.0 CommandPalette.qml
+DetachedVideoWindow 1.0 DetachedVideoWindow.qml
