@@ -1,7 +1,8 @@
 """Non-OCR capsule pairing. Original evidence and every cue time stay intact."""
 from copy import deepcopy
 import uuid
-from .model import Project, Translation
+from .model import Mapping, Project, Translation, stable_id, valid_time
+from .editing import mapping_text
 from .graphemes import validate_character_gap
 
 KEY = 'translation_capsules_v022'
@@ -193,13 +194,16 @@ def operate(project, action, *, ids=(), target='', offset=None):
     if len(selected) != len(set(selected)):
         raise ValueError('选择包含重复项。')
     if action == 'source':
-        allowed = {s['id'] for s in sources(draft)}
+        ordered_sources = sources(draft)
+        order_idx = {item['id']: idx for idx, item in enumerate(ordered_sources)}
+        allowed = set(order_idx)
         used = {g['cue_id'] for g in st['groups']}
         if not selected or any(i not in allowed or i in used for i in selected):
             raise ValueError('请选择尚未放入配对区的原词。')
         for identity in selected:
             _check_row(draft, identity)
             st['groups'].append({'id': _id('pair'), 'cue_id': identity, 'piece_ids': []})
+        st['groups'].sort(key=lambda g: order_idx.get(g['cue_id'], len(order_idx)))
     elif action in ('split', 'merge'):
         if not selected or any(i not in pieces or i in _bound(st) for i in selected):
             raise ValueError('请先在右栏选择尚未配对的译文。')
@@ -301,5 +305,157 @@ def operate(project, action, *, ids=(), target='', offset=None):
     assert before == [(r.id, r.start, r.end) for r in draft.mappings]
     assert original_lyrics == draft.to_dict()['lyrics']
     assert original_translations == {t.id: t.text for t in draft.translations if not t.subtitle_metadata.get('capsule_derived')}
+    draft.validate_timeline()
+    return draft
+
+
+def seed_sources_from_reference_lyrics(project):
+    """Promote imported reference lyrics (project.lyrics) into source_import rows for pairing."""
+    if not project.lyrics:
+        raise ValueError('当前工程还没有参考原文，请先导入 .ass / .srt / .lrc / .txt 原文文件。')
+    if any(valid_time(r.start, r.end) for r in project.mappings) and sources(project):
+        raise ValueError('当前主时间轴已有原文句子，可直接配对。')
+    if any(r.locked or r.confirmed for r in project.mappings) or project.settings.get('manual_locked_ids'):
+        raise ValueError('主轴包含已锁定或已确认字幕，为保护既有编辑，请先解锁后再载入参考原文。')
+
+    draft = Project.from_dict(deepcopy(project.to_dict()))
+    seen_tr_ids = {t.id for t in draft.translations}
+    known_tr_texts = [t.text for t in draft.translations if not t.subtitle_metadata.get('capsule_derived')]
+    for row in draft.mappings:
+        if row.translation_ids:
+            continue
+        txt = (row.text_override or '').strip()
+        if txt and txt not in known_tr_texts:
+            tid = stable_id('zh-seed', txt, row.id)
+            if tid not in seen_tr_ids:
+                draft.translations.append(Translation(tid, txt))
+                seen_tr_ids.add(tid)
+                known_tr_texts.append(txt)
+
+    new_rows = []
+    used_row_ids = set()
+    for idx, lyric in enumerate(draft.lyrics):
+        rid = stable_id('source-seed', lyric.id, idx)
+        while rid in used_row_ids:
+            rid = _id('source-seed')
+        used_row_ids.add(rid)
+        meta = lyric.subtitle_metadata if isinstance(lyric.subtitle_metadata, dict) else {}
+        ku = deepcopy(meta.get('karaoke_units', [])) if meta.get('karaoke_units') else []
+        new_rows.append(Mapping(
+            rid, [], lyric_ids=[lyric.id],
+            start=lyric.start, end=lyric.end,
+            text_override=lyric.text, text_role='source_import', method='source_import',
+            karaoke_units=ku,
+        ))
+
+    draft.mappings = new_rows
+    draft.settings.pop(KEY, None)
+    draft.settings.pop('pending_text_splits', None)
+    draft.settings.pop('deleted_mappings', None)
+    fx_map = draft.settings.get('cue_ass_effects')
+    if isinstance(fx_map, dict):
+        kept_fx = {k: v for k, v in fx_map.items() if k in used_row_ids}
+        if kept_fx:
+            draft.settings['cue_ass_effects'] = kept_fx
+        else:
+            draft.settings.pop('cue_ass_effects', None)
+    if draft.translations:
+        draft.settings['untimed_translation_pool'] = True
+        draft.settings['pending_translation_ids'] = [
+            t.id for t in draft.translations if not t.subtitle_metadata.get('capsule_derived')
+        ]
+    draft.validate_timeline()
+    return draft
+
+
+def merge_source_groups(project, group_ids):
+    """Merge two or more adjacent paired source slots into one cue (e.g. 2 JP cues -> 1 ZH translation)."""
+    selected = [gid for gid in dict.fromkeys(group_ids or ()) if isinstance(gid, str) and gid]
+    if len(selected) < 2:
+        raise ValueError('请按 Ctrl / Shift 在配对区选择至少 2 个相邻原文槽后再合并。')
+    draft = Project.from_dict(deepcopy(project.to_dict()))
+    st = state(draft)
+    by_id = {g['id']: g for g in st['groups']}
+    chosen = [by_id[gid] for gid in selected if gid in by_id]
+    if len(chosen) != len(selected):
+        raise ValueError('所选配对槽无效或已变更，请重新选择。')
+    positions = sorted(st['groups'].index(g) for g in chosen)
+    if positions != list(range(min(positions), max(positions) + 1)):
+        raise ValueError('只能合并在配对区中相邻的原文槽，以保持时间顺序。')
+
+    ordered_groups = [st['groups'][pos] for pos in positions]
+    target_rows = [_check_row(draft, g['cue_id']) for g in ordered_groups]
+    for r in target_rows:
+        if r.text_segments:
+            raise ValueError('所选句包含已分配文字片段，请先完成片段整理。')
+
+    src_texts = {item['id']: item['text'] for item in sources(draft)}
+    merged_lyrics = []
+    for r in target_rows:
+        for lid in r.lyric_ids:
+            if lid not in merged_lyrics:
+                merged_lyrics.append(lid)
+    starts = [r.start for r in target_rows if r.start is not None]
+    ends = [r.end for r in target_rows if r.end is not None]
+    new_start = min(starts) if starts else None
+    new_end = max(ends) if ends else None
+    from .alignment_token_editing import merged_tokens
+    from .karaoke import merge_cue_karaoke
+    # Account for separators in source spans, without assigning them duration.
+    source_lines, parts = [], []
+    for r in target_rows:
+        text = src_texts.get(r.id) or mapping_text(draft, r)
+        if source_lines and text.strip():
+            parts.append(([], '\n'))
+        if text.strip():
+            source_lines.append(text)
+        parts.append((r.karaoke_units, text if text.strip() else ''))
+    merged_src_text = '\n'.join(source_lines)
+    merged_karaoke = merge_cue_karaoke(parts, start=new_start, end=new_end)
+    merged_alignment = merged_tokens(target_rows)
+    merged_pieces = []
+    for g in ordered_groups:
+        for pid in g['piece_ids']:
+            if pid not in merged_pieces:
+                merged_pieces.append(pid)
+
+    primary_group = ordered_groups[0]
+    primary_row = target_rows[0]
+    translations = {t.id: t for t in draft.translations}
+    pieces = {p['id']: p for p in st['pieces']}
+
+    # A later slot may also have edits made outside this pairing draft.
+    for group, row in zip(ordered_groups, target_rows):
+        _restore(group, row)
+    primary_row.lyric_ids = merged_lyrics
+    primary_row.start = new_start
+    primary_row.end = new_end
+    primary_row.karaoke_units = merged_karaoke
+    primary_row.alignment_tokens = merged_alignment
+    primary_row.text_override = merged_src_text
+    primary_row.text_role = 'source_import'
+    primary_row.translation_ids = []
+    for k in ('before', 'applied_ids', 'applied_text', 'applied_fields'):
+        primary_group.pop(k, None)
+
+    absorbed_cue_ids = {r.id for r in target_rows[1:]}
+    absorbed_group_ids = {g['id'] for g in ordered_groups[1:]}
+    draft.mappings = [m for m in draft.mappings if m.id not in absorbed_cue_ids]
+    st['groups'] = [g for g in st['groups'] if g['id'] not in absorbed_group_ids]
+
+    if merged_pieces:
+        ordered_pieces = [p_id for p_id in pieces if p_id in set(merged_pieces)]
+        _bind(draft, primary_group, primary_row, ordered_pieces, pieces, translations)
+    draft.settings[KEY] = st
+    if 'pending_translation_ids' in draft.settings:
+        bound = _bound(st)
+        completed = {o for p in st['pieces'] if p['id'] in bound for o in p['origins']}
+        incomplete = {o for p in st['pieces'] if p['id'] not in bound for o in p['origins']}
+        completed -= incomplete
+        draft.settings['pending_translation_ids'] = [
+            t.id for t in draft.translations
+            if not t.subtitle_metadata.get('capsule_derived') and t.id not in completed
+        ]
+    _collect_unreferenced(draft, st, translations)
     draft.validate_timeline()
     return draft

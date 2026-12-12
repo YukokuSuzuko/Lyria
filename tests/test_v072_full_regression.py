@@ -1784,4 +1784,237 @@ def test_v072_software_update_digest_and_sha_flags(qt_app, tmp_path):
         bridge.wait_for_shutdown(qt_app)
 
 
+def test_bridge_glow_and_fade_presets_nest_when_collapse_fx_is_off(qt_app, tmp_path):
+    bridge = Bridge(storage_dir=tmp_path / "glow_fade_nest")
+    try:
+        assert bridge.command("view.setFullWidth", {"active": True})
+        assert bridge._collapse_fx_full_width is False
+        assert bridge._effective_collapse_fx() is False
+
+        # Order A: Sample cue -> Glow preset -> Fade preset + Transform + Clip (only L1 selected)
+        assert bridge.command("ass.createSampleCue", {})
+        main_id = bridge.selected
+        assert main_id
+        assert bridge.command("ass.applyPreset", {"presetId": "glow_moonlit_lilac", "scope": "selected"})
+        bridge._hold_selection(main_id)
+        assert bridge.command("ass.applyPreset", {"presetId": "fad_soft_standard", "scope": "selected"})
+        assert bridge.command("ass.applyTransform", {"frz": 12})
+        assert bridge.command("ass.applyClip", {"x1": 200, "y1": 600, "x2": 1600, "y2": 980})
+
+        p = bridge.document.project
+        glow_rows = [m for m in p.mappings if m.id.startswith("glow-")]
+        assert len(glow_rows) == 1
+        glow_id = glow_rows[0].id
+        fx_map = p.settings["cue_ass_effects"]
+        for cid in (glow_id, main_id):
+            prefix = fx_map[cid]["prefix_tags"]
+            assert r"\fad(200,200)" in prefix
+            assert r"\frz12" in prefix
+            assert r"\clip(200,600,1600,980)" in prefix
+
+        ass_both = export.render_project_ass(p)
+        dlgs = [ln for ln in ass_both.splitlines() if ln.startswith("Dialogue:")]
+        assert len(dlgs) == 2
+        assert all(r"\fad(200,200)" in ln and r"\frz12" in ln and r"\clip(200,600,1600,980)" in ln for ln in dlgs)
+
+        # Clear fade removes \fad from BOTH L0 and L1; clearGlow preserves transform & clip on L1
+        assert bridge.command("ass.applyFade", {"clear": True})
+        fx_map = bridge.document.project.settings["cue_ass_effects"]
+        for cid in (glow_id, main_id):
+            assert r"\fad" not in fx_map[cid]["prefix_tags"]
+
+        assert bridge.command("ass.clearGlow", {"scope": "selected"})
+        assert all(not m.id.startswith("glow-") for m in bridge.document.project.mappings)
+        main_after = bridge.document.project.settings["cue_ass_effects"][main_id]["prefix_tags"]
+        assert r"\frz12" in main_after and r"\clip(200,600,1600,980)" in main_after
+
+        # Order B: Add new cue -> Fade preset first -> Glow preset -> adjust Glow blur
+        assert bridge.command("row.add", {"text": "先淡入后光晕", "start": 4.0, "end": 7.0})
+        second_id = bridge.selected
+        assert second_id and second_id != main_id
+        assert bridge.command("ass.applyPreset", {"presetId": "fad_soft_standard", "scope": "selected"})
+        assert bridge.command("ass.applyPreset", {"presetId": "glow_moonlit_lilac", "scope": "selected"})
+        assert bridge.command("ass.applyGlow", {"scope": "selected", "blur": 18.0})
+
+        p2 = bridge.document.project
+        fx2 = p2.settings["cue_ass_effects"]
+        glow2 = [
+            m.id for m in p2.mappings
+            if str((fx2.get(m.id) or {}).get("effect", "")).endswith(f":{second_id}")
+        ]
+        assert len(glow2) == 1
+        assert r"\fad(200,200)" in fx2[glow2[0]]["prefix_tags"]
+        assert r"\fad(200,200)" in fx2[second_id]["prefix_tags"]
+    finally:
+        bridge.shutdown()
+        bridge.wait_for_shutdown(qt_app)
+
+
+def test_v072_hotfix_all_in_one_nine_fixes_regression(qt_app, tmp_path):
+    from PySide6.QtGui import QImage
+    from PySide6.QtMultimedia import QVideoSink
+    from desktop_qt.shortcut_registry import load_ui_preferences
+    from lyricsync.capsule_pairing import merge_source_groups, operate, seed_sources_from_reference_lyrics, sources, state
+    from lyricsync.frames import FrameIndex
+    from lyricsync.model import Lyric, Mapping, Project, Translation
+    from tools.qt_event_loop_wait import wait_until
+
+    bridge = Bridge(storage_dir=tmp_path / "all_in_one_fixes")
+    try:
+        # #1 simultaneousLines accepts JS float numbers (2.0, 3.0) and rejects non-integers / out-of-range
+        assert bridge.command("settings.set", {"key": "simultaneousLines", "value": 2.0})
+        assert bridge.document.project.settings["simultaneous_lines"] == 2
+        assert bridge.command("settings.set", {"key": "simultaneousLines", "value": 3.0})
+        assert bridge.document.project.settings["simultaneous_lines"] == 3
+        assert not bridge.command("settings.set", {"key": "simultaneousLines", "value": 2.5})
+        assert not bridge.command("settings.set", {"key": "simultaneousLines", "value": 4.0})
+        assert bridge.command("settings.set", {"key": "simultaneousLines", "value": 1.0})
+
+        # Setup media index for #2, #5, #8, #9
+        bridge.document.project.video = {"path": "demo.mp4", "duration": 10.0, "width": 1280, "height": 720, "fps": 10.0}
+        bridge.document.project.inputs = {"video": "demo.mp4"}
+        bridge.media_controller.index = FrameIndex([n * 0.1 for n in range(100)], 10.0)
+        bridge.media_controller._state.update(ready=True, loaded=True, displayedFrame=20, requestedFrame=20, positionSeconds=1.9)
+
+        # #2 Folded FX group drag-boundary & text edit must not deadlock with open editor.activity
+        assert bridge._effective_collapse_fx() is True
+        p_fold = Project(
+            translations=[Translation("tf", "俄文原文特效测试")],
+            mappings=[Mapping("mf", ["tf"], start=1.0, end=4.0)],
+            video={"path": "demo.mp4", "duration": 10.0, "width": 1280, "height": 720, "fps": 10.0},
+            inputs={"video": "demo.mp4"},
+        )
+        bridge._adopt_project(p_fold, "加载折叠特效句")
+        main_id = "mf"
+        bridge._hold_selection(main_id)
+        bridge._refresh()
+        assert bridge.command("ass.applyPreset", {"presetId": "glow_moonlit_lilac", "scope": "selected"})
+        assert bridge.command("editor.activity", {"id": "edge:" + main_id, "active": True, "composing": False})
+        assert bridge.history.group is not None
+        assert bridge.command("row.setBoundary", {"id": main_id, "edge": "last", "frame": 30})
+        assert bridge.document.project.mappings[1].end == pytest.approx(3.0)
+        assert bridge.command("editor.activity", {"id": main_id, "active": True, "composing": True})
+        assert bridge.command("row.edit", {"id": main_id, "text": "俄文修改无死锁"})
+        bridge.command("editor.activity", {"id": main_id, "active": False, "composing": False})
+        assert bridge.history.group is None
+
+        # #9 Multi-layer glow stack + gradient protection + fade mirrors across ALL stacked glow layers + overlap bucket
+        assert bridge.command("ass.applyGlow", {
+            "scope": "selected", "blur": 12.0, "glowColor": "#FFD452", "offsetX": 4.0, "offsetY": 5.0, "stack": True,
+        })
+        glows_now = [m.id for m in bridge.document.project.mappings if m.id.startswith("glow-")]
+        assert len(glows_now) == 2
+        bridge._hold_selection(glows_now[0])
+        assert bridge.command("ass.applyFade", {"fadeInMs": 220, "fadeOutMs": 220})
+        fx_all = bridge.document.project.settings["cue_ass_effects"]
+        for cid in (*glows_now, main_id):
+            assert r"\fad(220,220)" in fx_all[cid]["prefix_tags"]
+        # Gradient on glow row automatically targets parent L1 without overwriting glow color
+        assert bridge.command("ass.applyGradient", {"ids": [glows_now[0]], "startColor": "#FF0000", "endColor": "#00FF00"})
+        assert r"\1c" in bridge.document.project.mappings[-1].text_override
+        assert bridge.command("ass.clearGlow", {"scope": "selected"})
+        assert not any(m.id.startswith("glow-") for m in bridge.document.project.mappings)
+
+        # Overlap check allows distinct styles / speakers / explicit \pos co-existence
+        p_ov = Project(
+            translations=[Translation("ov1", r"{\pos(200,200)}A"), Translation("ov2", r"{\pos(600,200)}B")],
+            mappings=[
+                Mapping("m_ov1", ["ov1"], start=1.0, end=3.0),
+                Mapping("m_ov2", ["ov2"], start=1.5, end=3.5),
+            ],
+            video={"path": "demo.mp4", "duration": 10.0, "width": 1280, "height": 720, "fps": 10.0},
+        )
+        bridge._adopt_project(p_ov, "测试分位置同屏")
+        bridge._refresh()
+        rows_ov = {r["id"]: r for r in bridge._all_rows}
+        assert rows_ov["m_ov1"]["overlap"] is False and rows_ov["m_ov2"]["overlap"] is False
+
+        # #5 Manual timing mode (D key) fills selected untimed row and jumps to next untimed row
+        p_ut = Project(
+            translations=[Translation("tu1", "第一句无轴"), Translation("tu2", "第二句无轴")],
+            mappings=[Mapping("mu1", ["tu1"]), Mapping("mu2", ["tu2"])],
+            video={"path": "demo.mp4", "duration": 10.0, "width": 1280, "height": 720, "fps": 10.0},
+            inputs={"video": "demo.mp4"},
+        )
+        bridge._adopt_project(p_ut, "无轴测试")
+        bridge._hold_selection("mu1")
+        bridge._refresh()
+        assert bridge.command("timeline.manualMode", {"enabled": True})
+        bridge.media_controller._state.update(displayedFrame=10, requestedFrame=10)
+        assert bridge.command("timeline.manualMark", {})
+        bridge.media_controller._state.update(displayedFrame=25, requestedFrame=25)
+        assert bridge.command("timeline.manualMark", {})
+        assert len(bridge.document.project.mappings) == 2
+        assert (bridge.document.project.mappings[0].start, bridge.document.project.mappings[0].end) == pytest.approx((0.9, 2.5))
+        assert bridge.selected == "mu2"
+
+        # #3 Capsule pairing: reference lyrics seed, source re-insert ordering, and 2->1 source merge
+        p_cap = Project(
+            lyrics=[
+                Lyric("l1", "JP1", 1.0, 2.0),
+                Lyric("l2", "JP2", 2.1, 3.0),
+                Lyric("l3", "JP3", 3.1, 4.0),
+            ],
+            mappings=[Mapping("zh_row", [], text_override="第一句中文与第二句中文")],
+        )
+        seeded = seed_sources_from_reference_lyrics(p_cap)
+        assert len(sources(seeded)) == 3
+        assert len(seeded.translations) == 1
+        d1 = operate(seeded, "source", ids=[s["id"] for s in sources(seeded)])
+        gids = [g["id"] for g in state(d1)["groups"]]
+        # Remove middle (index 1), then re-add: must return to index 1, not append at end
+        d2 = operate(d1, "remove", ids=[gids[1]])
+        d3 = operate(d2, "source", ids=[sources(d2)[1]["id"]])
+        assert [g["cue_id"] for g in state(d3)["groups"]] == [s["id"] for s in sources(d3)]
+        # Merge first two JP slots into 1 paired slot
+        gids3 = [g["id"] for g in state(d3)["groups"]]
+        d4 = merge_source_groups(d3, gids3[:2])
+        assert len(d4.mappings) == 2
+        assert (d4.mappings[0].start, d4.mappings[0].end) == pytest.approx((1.0, 3.0))
+        assert d4.mappings[0].text_override == "JP1\nJP2"
+
+        # #7 Graphics backend pref persistence + independent QVideoFrame dispatch per sink
+        assert bridge.command("settings.set", {"key": "graphicsBackend", "value": "opengl"})
+        assert bridge.state["settings"]["graphicsBackend"] == "opengl"
+        assert load_ui_preferences(tmp_path / "all_in_one_fixes")["graphicsBackend"] == "opengl"
+        s1, s2 = QVideoSink(), QVideoSink()
+        seen_frames = []
+        s1.videoFrameChanged.connect(lambda f: seen_frames.append(("s1", f)))
+        s2.videoFrameChanged.connect(lambda f: seen_frames.append(("s2", f)))
+        bridge.media_controller.attach_sink(s1)
+        bridge.media_controller.attach_sink(s2)
+        img = QImage(32, 18, QImage.Format.Format_RGBA8888)
+        img.fill(0xFF8844FF)
+        bridge.media_controller._push_video_image(img, start_us=100, end_us=200)
+        f_s1 = [f for tag, f in seen_frames if tag == "s1"][-1]
+        f_s2 = [f for tag, f in seen_frames if tag == "s2"][-1]
+        assert f_s1.isValid() and f_s2.isValid() and f_s1 is not f_s2
+        bridge.media_controller.detach_sink(s1)
+        bridge.media_controller.detach_sink(s2)
+
+        # #8 LRC tail fill + overflow notice when media loaded
+        lrc_file = tmp_path / "clip_test.lrc"
+        lrc_file.write_text("[00:01.00]第一句\n[00:06.00]末句缺出点\n[00:15.00]超长句\n", encoding="utf-8")
+        p_blank = Project(
+            video={"path": "demo.mp4", "duration": 10.0, "width": 1280, "height": 720, "fps": 10.0},
+            inputs={"video": "demo.mp4"},
+        )
+        bridge._adopt_project(p_blank, "准备LRC测试")
+        assert bridge.command("input.import", {"role": "translation", "path": str(lrc_file)})
+        wait_until(lambda: not bridge.state["task"]["running"], timeout_ms=4000)
+        assert "超出当前媒体总时长" in bridge.state["status"]
+        lrc_tail = tmp_path / "fit_tail.lrc"
+        lrc_tail.write_text("[00:01.00]第一句\n[00:08.00]末句自动补尾\n", encoding="utf-8")
+        bridge._adopt_project(Project(
+            video={"path": "demo.mp4", "duration": 10.0, "width": 1280, "height": 720, "fps": 10.0},
+            inputs={"video": "demo.mp4"},
+        ), "准备LRC补尾测试")
+        assert bridge.command("input.import", {"role": "translation", "path": str(lrc_tail)})
+        wait_until(lambda: not bridge.state["task"]["running"], timeout_ms=4000)
+        assert bridge.document.project.mappings[-1].end == pytest.approx(10.0)
+    finally:
+        bridge.shutdown()
+        bridge.wait_for_shutdown(qt_app)
+
+
 

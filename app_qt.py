@@ -168,11 +168,41 @@ def main(argv=None):
         hooks.restore()
 
 
+def _configure_graphics_backend(args, qa_ui):
+    if qa_ui or getattr(args, 'self_check', None) or getattr(args, 'exit_after', 0):
+        return
+    if os.environ.get('QT_QUICK_BACKEND') or os.environ.get('QSG_RHI_BACKEND'):
+        return
+    if os.environ.get('QT_QPA_PLATFORM') in ('offscreen', 'minimal'):
+        return
+    try:
+        from desktop_qt.shortcut_registry import load_ui_preferences
+        prefs = load_ui_preferences(Path(args.storage_dir)) if args.storage_dir else {}
+        backend = str(prefs.get('graphicsBackend') or 'auto').strip().lower()
+    except Exception:
+        return
+    if backend == 'software':
+        os.environ['QT_QUICK_BACKEND'] = 'software'
+    elif backend in ('opengl', 'd3d11'):
+        from PySide6.QtQuick import QQuickWindow, QSGRendererInterface
+        api = (QSGRendererInterface.GraphicsApi.OpenGL
+               if backend == 'opengl' else QSGRendererInterface.GraphicsApi.Direct3D11)
+        QQuickWindow.setGraphicsApi(api)
+
+
+def _single_instance_channel(storage_dir):
+    import hashlib
+    base = str(Path(storage_dir).expanduser().resolve()).casefold() if storage_dir else 'default'
+    return 'lyria-single-' + hashlib.sha256(base.encode('utf-8')).hexdigest()[:16]
+
+
 def _run_application(args, diagnostics, hooks):
     qa_ui = getattr(args, 'qa_ui', '') or ''
     reading_dialog_self_check = getattr(args, "reading_dialog_self_check", None)
     ocr_workflow_self_check = getattr(args, 'ocr_workflow_self_check', None)
-    from PySide6.QtCore import QCoreApplication,QTimer,QUrl
+    _configure_graphics_backend(args, qa_ui)
+    from PySide6.QtCore import QCoreApplication, QTimer, QUrl
+    from PySide6.QtGui import QGuiApplication, QWindow
     hooks.install_qt()
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuickControls2 import QQuickStyle
@@ -187,6 +217,63 @@ def _run_application(args, diagnostics, hooks):
     QCoreApplication.setApplicationVersion(__version__)
     QQuickStyle.setStyle('Basic')
     app=QApplication(sys.argv[:1])
+
+    use_single_instance = (
+        not any((
+            qa_ui, args.self_check, args.exit_after, args.qc_self_check,
+            args.foundation_self_check, args.editing_self_check,
+            reading_dialog_self_check, ocr_workflow_self_check,
+        ))
+        and os.environ.get('LYRIA_ALLOW_MULTI_INSTANCE') != '1'
+        and QGuiApplication.platformName() not in ('offscreen', 'minimal')
+    )
+    single_server = None
+    instance_lock = None
+    if use_single_instance:
+        import json as _json
+        from PySide6.QtCore import QLockFile, QDir
+        from PySide6.QtNetwork import QLocalServer, QLocalSocket
+        channel = _single_instance_channel(args.storage_dir)
+        # Windows named pipes allow several listeners. Elect one primary even
+        # if multiple processes arrive before any of them has called listen().
+        instance_lock = QLockFile(str(Path(QDir.tempPath()) / (channel + '.lock')))
+        instance_lock.setStaleLockTime(0)
+        primary = instance_lock.tryLock(0)
+        probe_sock = QLocalSocket()
+        probe_sock.connectToServer(channel)
+        connected = probe_sock.waitForConnected(200)
+        if not primary and not connected:
+            import time
+            for _ in range(40):
+                time.sleep(0.05)
+                probe_sock.abort()
+                probe_sock.connectToServer(channel)
+                if probe_sock.waitForConnected(100):
+                    connected = True
+                    break
+                if instance_lock.tryLock(0):
+                    primary = True
+                    break
+        if connected:
+            payload = _json.dumps({
+                'action': 'activate',
+                'project': args.project or '',
+                'video': args.video or '',
+            }, ensure_ascii=False).encode('utf-8')
+            probe_sock.write(payload)
+            probe_sock.flush()
+            probe_sock.waitForBytesWritten(200)
+            probe_sock.disconnectFromServer()
+            return 0
+        probe_sock.abort()
+        if not primary:
+            if instance_lock.error() == QLockFile.LockError.LockFailedError:
+                return 0
+            raise RuntimeError("无法创建单实例锁，请检查临时目录的写入权限。")
+        QLocalServer.removeServer(channel)
+        single_server = QLocalServer(app)
+        if not single_server.listen(channel):
+            raise RuntimeError("无法启动本地会话：" + single_server.errorString())
     from desktop_qt.native_theme import AppDialogTheme
     dialog_theme=AppDialogTheme(app)
     app.installEventFilter(dialog_theme)
@@ -199,6 +286,8 @@ def _run_application(args, diagnostics, hooks):
     ))
     bridge=Bridge(storage_dir=args.storage_dir,diagnostics=diagnostics,startup=not bool(qa_ui or args.video or args.project or args.foundation_self_check or args.editing_self_check or reading_dialog_self_check or ocr_workflow_self_check),allow_onboarding=allow_onboarding)
     try:
+        if single_server is not None:
+            bridge.begin_desktop_session()
         engine=QQmlApplicationEngine()
         engine.rootContext().setContextProperty('bridge',bridge)
         window_chrome=WindowChromeController(native_frame=args.native_window_frame)
@@ -215,6 +304,37 @@ def _run_application(args, diagnostics, hooks):
             diagnostics.record('qml-load-failed')
             raise StartupFailure()
         window=engine.rootObjects()[0]
+        if single_server is not None:
+            def _handle_second_instance():
+                import json as _json
+                while single_server.hasPendingConnections():
+                    conn = single_server.nextPendingConnection()
+                    if conn is None:
+                        continue
+                    try:
+                        conn.waitForReadyRead(100)
+                        raw = bytes(conn.readAll()).decode('utf-8', errors='replace').strip()
+                        data = _json.loads(raw) if raw else {}
+                    except Exception:
+                        data = {}
+                    finally:
+                        conn.close()
+                        conn.deleteLater()
+                    if isinstance(window, QWindow):
+                        if window.visibility() == QWindow.Visibility.Minimized:
+                            window.showNormal()
+                        else:
+                            window.show()
+                        window.raise_()
+                        window.requestActivate()
+                    if isinstance(data, dict):
+                        if data.get('project'):
+                            bridge.command('project.open', {'path': str(data['project'])})
+                        elif data.get('video'):
+                            bridge.command('media.open', {'path': str(data['video'])})
+            single_server.newConnection.connect(_handle_second_instance)
+            QTimer.singleShot(0, _handle_second_instance)
+            app.aboutToQuit.connect(single_server.close)
         if not any((qa_ui,args.self_check,args.exit_after,args.foundation_self_check,args.editing_self_check,reading_dialog_self_check,ocr_workflow_self_check)):
             bridge.updates.start()
         bridge.quitRequested.connect(app.quit)
@@ -336,6 +456,10 @@ def _run_application(args, diagnostics, hooks):
         # Retain bridge, QML engine and media QObjects until every owned Python
         # worker has returned, even after direct quit/exit or QML load failure.
         bridge.wait_for_shutdown(app)
+    if not (exit_code or bridge._shutdown_errors or bridge._shutdown_failed_saves):
+        bridge.end_desktop_session()
+    if instance_lock is not None:
+        instance_lock.unlock()
     return exit_code or (1 if bridge._shutdown_errors or bridge._shutdown_failed_saves else 0)
 
 

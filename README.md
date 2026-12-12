@@ -6,19 +6,58 @@
 
 ## 下载与安装
 
-本仓库当前源码为 **v0.7.2 测试版**。前往 [Releases 页面](https://github.com/YukokuSuzuko/Lyria/releases) 可按需选择对应安装包（Windows 10 / 11 x64）：
+当前版本为 **[Lyria STUDIO v0.7.3 测试版](https://github.com/YukokuSuzuko/Lyria/releases/tag/v0.7.3)**，适用于 Windows 10 / 11 x64。下表三个文件按需选择一个即可。
 
-- **全新安装（推荐）**：下载 `Lyria-v0.7.2-Beta-Setup-x64.exe`，支持原子暂存向导安装、自动创建桌面快捷方式及覆盖旧版升级。
-- **免安装便携版**：下载 `Lyria-v0.7.2-Portable-Windows-x64.zip`，解压后直接运行 `app\Lyria.exe`。
-- **旧版轻量升级（支持 v0.6.4 / v0.7.0 / v0.7.1）**：下载约 `17 MB` 的离线增量更新器 `Lyria-v0.7.2-Updater-x64.exe`，双击自动识别本机安装版或便携版目录，无需重下 `600 MB` 运行库即可保留配置、工程、模型与显卡加速扩展一步升级至 `v0.7.2`（`v0.7.0+` 用户也可在软件内「帮助 → 软件更新」在线更新，现已支持 GitHub 官方直连受阻时自动切换国内加速镜像并进行 SHA-256 校验）。
+| 使用场景 | 官方下载 | 大小 | 备用镜像 |
+| --- | --- | ---: | --- |
+| 首次安装或需要完整安装包 | [`Lyria-v0.7.3-Beta-Setup-x64.exe`](https://github.com/YukokuSuzuko/Lyria/releases/download/v0.7.3/Lyria-v0.7.3-Beta-Setup-x64.exe) | 590.30 MiB | [gh-proxy](https://gh-proxy.com/https://github.com/YukokuSuzuko/Lyria/releases/download/v0.7.3/Lyria-v0.7.3-Beta-Setup-x64.exe) · [ghfast](https://ghfast.top/https://github.com/YukokuSuzuko/Lyria/releases/download/v0.7.3/Lyria-v0.7.3-Beta-Setup-x64.exe) |
+| 解压即用，运行 `app/Lyria.exe` | [`Lyria-v0.7.3-Portable-Windows-x64.zip`](https://github.com/YukokuSuzuko/Lyria/releases/download/v0.7.3/Lyria-v0.7.3-Portable-Windows-x64.zip) | 590.23 MiB | [gh-proxy](https://gh-proxy.com/https://github.com/YukokuSuzuko/Lyria/releases/download/v0.7.3/Lyria-v0.7.3-Portable-Windows-x64.zip) · [ghfast](https://ghfast.top/https://github.com/YukokuSuzuko/Lyria/releases/download/v0.7.3/Lyria-v0.7.3-Portable-Windows-x64.zip) |
+| 保留现有安装，离线更新 | [`Lyria-v0.7.3-Updater-x64.exe`](https://github.com/YukokuSuzuko/Lyria/releases/download/v0.7.3/Lyria-v0.7.3-Updater-x64.exe) | 18.11 MiB | [gh-proxy](https://gh-proxy.com/https://github.com/YukokuSuzuko/Lyria/releases/download/v0.7.3/Lyria-v0.7.3-Updater-x64.exe) · [ghfast](https://ghfast.top/https://github.com/YukokuSuzuko/Lyria/releases/download/v0.7.3/Lyria-v0.7.3-Updater-x64.exe) |
 
-> **国内下载加速镜像（若无法直连 GitHub Releases）**：
-> - 完整安装版：[国内加速直达（gh-proxy）](https://gh-proxy.com/https://github.com/YukokuSuzuko/Lyria/releases/download/v0.7.2/Lyria-v0.7.2-Beta-Setup-x64.exe)
-> - 免安装便携版：[国内加速直达（gh-proxy）](https://gh-proxy.com/https://github.com/YukokuSuzuko/Lyria/releases/download/v0.7.2/Lyria-v0.7.2-Portable-Windows-x64.zip)
-> - 离线增量升级器：[国内加速直达（gh-proxy）](https://gh-proxy.com/https://github.com/YukokuSuzuko/Lyria/releases/download/v0.7.2/Lyria-v0.7.2-Updater-x64.exe)
-> - 备用镜像前缀：可将上方链接开头的 `https://gh-proxy.com/` 替换为 `https://ghfast.top/`。
+**使用离线更新包前，请保存工程并退出 Lyria。建议为重要工程另存一份备份。**
+
+- **v0.7.2 用户**可以直接运行离线更新包。原版、GlowFade、AllInOne 以及两个热修叠加的版本都可以升级，无需先卸载或还原热修。便携版用户请选择包含 `app` 和 `shared-runtime` 的目录。
+- **已试用过早期 v0.7.3 的用户**请手动运行上表中的离线更新包。两次构建的版本号相同，软件内检查更新不会提示替换。
+- 离线更新器也支持 v0.6.4、v0.7.0 和 v0.7.1，会先校验已有运行库。若提示不兼容，请使用完整安装包或将完整便携包解压到新目录。
+- **软件内更新**可在 v0.7.0 及以上版本的「帮助 → 软件更新」中检查，按提示保存工程并继续。
+
+从镜像下载后，请使用 GitHub 官方的 [SHA256SUMS.txt](https://github.com/YukokuSuzuko/Lyria/releases/download/v0.7.3/SHA256SUMS.txt) 核对文件。`app.zip`、`runtime.zip` 和 `manifest.json` 供软件内更新使用，无需单独下载。
 
 OCR 组件及人声分离、歌词对齐、语音听写等可选模型可在软件的「模型下载与加速」窗口按需下载或从本地导入。本源码仓库不包含外部大模型权重或构建产物。
+
+## v0.7.3 变更
+
+### 手动打轴与画面预览
+
+- **选中歌词再按 `D`，时间写回原句。** 过去给无轴文本打点时会不断多出空白行。现在打开「打轴模式」，选中一行未锁定的无轴歌词，第一次按 `D` 记入点，第二次按 `D` 记出点，随后自动选中下一条可用的无轴歌词。只有开始打点时没有选中可用歌词，才会新建空句。
+- **播放中换行也不会打到别句。** 第一次打点会记住目标。即使播放带动选中行变化，第二次打点仍对应原句。如果这句已删除或媒体发生变化，程序会取消这次入点并提示重新打点。
+- **减少改字时约 0.3 秒的闪动。** 以前重新排版时，字幕可能先跳回默认位置，或短暂出现布局提示。现在同一段歌词会在原位置显示新文字，排版完成后再更新位置。两句、三句同屏的预显行也会保留。进入空白间隔或换媒体时会清掉旧字幕，贴着画面上边缘的零坐标也能保留。
+- **播放本句。** 鼠标停在播放本句按钮上可看到当前快捷键。默认是 `Shift+Space`，自定义后提示随之更新。
+
+### 特效、同屏歌词与 ASS 输出
+
+- **折叠后可以直接改原文。** 过去折叠光晕层和主字层后，拖动原文边缘或改字可能反复提示「请先完成当前编辑操作」。现在可以直接修改，关联图层一起更新。
+- **同一句可以叠加多层光晕。** 在光晕面板勾选「叠加新层」即可保留已有光晕。选中光晕层时调整渐变，颜色会写到对应的主字层。替换或清除渐变会保留同一段动画中的旋转、缩放和裁剪。
+- **光晕跟随主字变化。** 先加光晕再做淡入淡出、旋转透视或裁剪遮罩，或者先做这些效果再加光晕，都能让关联图层一起变化，展开图层也适用。
+- **修复「2 句 KTV」「3 句滚动」切换报错。** 多句同屏和分层字幕不再因正常共存而误标重叠。预显下一句时，多层光晕跟主字同时出现，各层保留原来的位置偏移，导出 ASS 也使用相同的出场时间。
+- **切分后保留逐字轴。** 在折叠组里分句或用剃刀切分时，逐字时间和对齐信息会分给相应的文字，避免把同一份字轴重复写到光晕层或丢掉同一时段的独立声部。切开的句子会回到待核对状态，撤销可恢复切分前的数据。
+
+### 歌词导入与双语配对
+
+- **补齐没有结束时间的 LRC 末句。** 先加载媒体，再把 LRC 导入主时间轴。缺少结束时间且仍在媒体范围内的末句会补到开唱后 4 秒或媒体结尾，以较早者为准。同一时间开唱的多条末句都会处理。超出媒体时长的条目会保留原时间并提示数量，方便核对歌词和音视频是否为同一版本。
+- **「与原文配对」不再从空白开始。** 已有带轴参考原文且主轴没有可用原文时，配对草稿会自动载入参考原文。也可以从左栏手动载入。点击「应用到主轴」才会写回工程。移出后再拖回的原文按时间归位，窗口加宽以减少右侧按钮被裁切。
+- **多句原文可以共用一句译文。** 用 `Ctrl` 或 `Shift` 选中相邻原文槽，右键选择「合并选中原文槽（多句合对一句）」。合并时保留原句顺序、逐字时间与对齐信息。
+
+### 窗口、启动与工程保护
+
+- **改善独立播放器置顶和多视图预览的稳定性。** 针对部分电脑在预览或切换置顶时出现的 `dxgi.dll` 闪退，隐藏的预览区会释放视频输出，各窗口分别接收视频帧，切换置顶时避免重建窗口。
+- **避免冷启动时连按回车开出多个实例。** 普通桌面模式下，重复启动会唤起已有主窗口，减少多个进程同时占用播放资源造成的卡顿。
+- **异常退出后更容易找回工程。** 检测到有效的自动备份时，首页会显示「恢复上次未保存工程」。恢复后请另存为。若恢复后又意外中断，仍会保留上一次可恢复的备份。
+- **更新前再次检查未保存内容。** 如果在等待文件保存时又改了歌词，程序会再次检查新改动，先前选择的放弃保存不会自动套用到之后的编辑。
+
+如在手动编辑或切换独立播放器时仍遇到闪屏、闪退，可在设置的「图形渲染模式」中选择「OpenGL 兼容」或「软件渲染」，重启后再试。反馈时请注明显卡、渲染模式、同屏句数和触发操作。
+
+[完整更新说明及文件校验值](https://github.com/YukokuSuzuko/Lyria/releases/tag/v0.7.3) · [历史版本](https://github.com/YukokuSuzuko/Lyria/releases)
 
 ## v0.7.2 变更
 

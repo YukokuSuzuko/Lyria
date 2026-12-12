@@ -42,7 +42,9 @@ if ($RunFullDesktopTests) {
 if ($LASTEXITCODE -ne 0) { throw 'Tests failed; packaging stopped.' }
 # The unittest aggregate does not collect pytest function tests. Run the Qt
 # suites separately instead of silently losing their coverage in packaging.
-$qtTestFiles = @(Get-ChildItem -LiteralPath 'tests' -Filter 'test_qt_*.py' | ForEach-Object { $_.FullName })
+$qtTestFiles = @(Get-ChildItem -LiteralPath 'tests' -File | Where-Object {
+    $_.Name -like 'test_qt_*.py' -or $_.Name -like 'test_v073_*.py'
+} | ForEach-Object { $_.FullName })
 if ($qtTestFiles.Count -eq 0) { throw 'No Qt contract tests found.' }
 & $buildPython -m pytest @qtTestFiles -q ('--junitxml=' + (Join-Path $validation 'windows-qt-contracts.xml'))
 if ($LASTEXITCODE -ne 0) { throw 'Qt contract tests failed; packaging stopped.' }

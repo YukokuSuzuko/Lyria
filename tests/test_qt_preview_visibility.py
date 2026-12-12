@@ -162,6 +162,10 @@ def pixels(image):
 
 
 def painted_text_inside_frame(ui, label, name):
+    # The independent 140 ms toolbar fade otherwise contributes ~2700 changed
+    # pixels outside the video. Compare only after it reaches its final opacity.
+    scope = find(ui, 'previewDragScopePill')
+    wait_until(lambda: scope.opacity() >= .9999)
     assert label.isVisible()
     delay(35)
     with_text = pixels(shot(ui, name))

@@ -179,7 +179,7 @@ Panel {
                                 {id: "2", label: "2 句 KTV", tip: "经典 KTV 上下双行交替预显"},
                                 {id: "3", label: "3 句滚动", tip: "同屏维持三行滚动上下文"}
                             ]
-                            onSelected: id => panel.cmd("settings.set", {key: "simultaneousLines", value: Number(id)})
+                            onSelected: id => panel.cmd("settings.set", {key: "simultaneousLines", value: parseInt(id, 10)})
                         }
                     }
                     Flow {

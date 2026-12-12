@@ -23,6 +23,7 @@ Rectangle {
     property int glowAlpha: 0
     property real glowOffsetX: 0
     property real glowOffsetY: 0
+    property bool glowStackMode: false
 
     property string gradStart: "#FF9EC4"
     property string gradEnd: "#B58CFF"
@@ -371,7 +372,9 @@ Rectangle {
                                     studio.gradEnd = pr.end_color || "#B58CFF"
                                     studio.gradMode = pr.grad_mode || "char_1c"
                                     if (!studio.ensureTargetCue()) return
-                                    studio.cmd("ass.applyPreset", {presetId: modelData.id, scope: "selected"})
+                                    var applyPayload = {presetId: modelData.id, scope: "selected"}
+                                    if (modelData.category === "glow" && studio.glowStackMode) applyPayload.stack = true
+                                    studio.cmd("ass.applyPreset", applyPayload)
                                 }
                             }
                         }
@@ -437,7 +440,9 @@ Rectangle {
                                         studio.fadeOutMs = pr.fade_out_ms !== undefined ? pr.fade_out_ms : 200
                                     }
                                     if (!studio.ensureTargetCue()) return
-                                    studio.cmd("ass.applyPreset", {presetId: modelData.id, scope: "selected"})
+                                    var applyPayload = {presetId: modelData.id, scope: "selected"}
+                                    if (modelData.category === "glow" && studio.glowStackMode) applyPayload.stack = true
+                                    studio.cmd("ass.applyPreset", applyPayload)
                                 }
                             }
                         }
@@ -513,6 +518,16 @@ Rectangle {
                             text: "色盘"; compact: true; implicitHeight: 22; focusPolicy: Qt.NoFocus
                             onClicked: studio.openColorWheel("glow", studio.glowColor, "选择底层发光颜色", glowColorSwatch)
                         }
+                        Check {
+                            objectName: "glowStackCheck"
+                            text: "叠加新层"
+                            checked: studio.glowStackMode
+                            font.pixelSize: 11
+                            ToolTip.visible: hovered
+                            ToolTip.text: "开启后点击光晕预设或「应用所选」会新增一层发光层（保留现有发光层，可多重叠加）"
+                            ToolTip.delay: 450
+                            onToggled: studio.glowStackMode = checked
+                        }
                         Item { Layout.fillWidth: true }
                     }
 
@@ -530,7 +545,8 @@ Rectangle {
                                     scope: "selected", blur: studio.glowBlur, bord: studio.glowBord,
                                     glowColor: studio.glowColor, glowAlpha: studio.glowAlpha,
                                     topColor: studio.glowTopColor, stripTopOutline: studio.glowStripTopOutline,
-                                    offsetX: studio.glowOffsetX, offsetY: studio.glowOffsetY
+                                    offsetX: studio.glowOffsetX, offsetY: studio.glowOffsetY,
+                                    stack: studio.glowStackMode
                                 })
                             }
                         }

@@ -13,7 +13,10 @@ from PySide6.QtCore import Qt, QMimeData, QSize, QPointF
 from PySide6.QtGui import QColor, QDrag, QPainter, QTextDocument, QAbstractTextDocumentLayout, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QListWidget,
     QListWidgetItem, QFileDialog, QMessageBox, QAbstractItemView, QStyledItemDelegate, QStyle, QPushButton, QToolButton, QMenu)
-from lyricsync.capsule_pairing import state, sources, operate, auto_prepair as sequential_draft
+from lyricsync.capsule_pairing import (
+    state, sources, operate, auto_prepair as sequential_draft,
+    seed_sources_from_reference_lyrics, merge_source_groups,
+)
 from lyricsync.graphemes import utf16_to_codepoint
 
 MIME = 'application/x-lyria-pairing-capsule-v022'
@@ -147,6 +150,10 @@ class CapsuleList(QListWidget):
                 merge = menu.addAction('合并选中配对槽')
                 merge.setEnabled(len(self.selectedItems()) >= 2)
                 merge.triggered.connect(lambda: self.owner.change('merge_groups', ids=self.identities()))
+            else:
+                merge_src = menu.addAction('合并选中原文槽（多句合对一句）')
+                merge_src.setEnabled(len(self.selectedItems()) >= 2)
+                merge_src.triggered.connect(lambda: self.owner.merge_selected_sources(self.identities()))
             action = menu.addAction('解除配对 / 移回两侧')
             action.setEnabled(bool(self.selectedItems()))
             action.triggered.connect(lambda: self.owner.change('remove', ids=self.identities()))
@@ -180,10 +187,11 @@ class CapsulePairingDialog(QDialog):
         self.finished.connect(lambda _:setattr(self,'_dismissed',True))
         title=pairing_label(self._draft)
         self.setWindowTitle(title); self.setObjectName('capsulePairingDialog')
-        self.resize(1040,632)
+        self.setMinimumSize(980, 560)
+        self.resize(1180, 660)
         layout=c.layout(self)
         bar=QFrame();bar.setObjectName('pairToolbar');layout.addWidget(bar)
-        top=self.top=c.layout(bar,False,(16,9,16,9),8)
+        top=self.top=c.layout(bar,False,(14,9,14,9),6)
         self.heading=c.label(title,'title');top.addWidget(self.heading)
         vline=QFrame();vline.setObjectName('carbonLineV');vline.setFixedSize(1,16);top.addWidget(vline)
         self.intro=c.Elide('先导入译文，再拖入中间配对；Ctrl / Shift 多选，右键合并或解除配对','muted')
@@ -234,6 +242,10 @@ class CapsulePairingDialog(QDialog):
             box.addStretch();view.viewport().installEventFilter(self)
             return panel,actions
         self.middle_hint,_=empty_box(self.middle,'配对区为空','把左侧原文拖到这里，再将右侧译文拖到对应卡片上\n即可配对；也可点击左上角「全部加入」。','join',False)
+        self.source_hint,self.source_empty_actions=empty_box(self.left,'暂无带轴原文','若已导入参考原文可直接载入，或从磁盘导入带时间轴的 ASS / SRT / LRC 文件。','import',True)
+        self.seed_ref_btn=c.button('载入已导入参考原文',self.load_reference_sources,'primary','seedReferenceLyricsButton')
+        self.import_source_btn=c.button('导入原文文件…',self.choose_source_file,'','emptySourceImportButton')
+        self.source_empty_actions.addWidget(self.seed_ref_btn);self.source_empty_actions.addWidget(self.import_source_btn);self.source_empty_actions.addStretch()
         self.pool_hint,actions=empty_box(self.right,'尚未导入译文','支持 TXT、LRC、SRT、ASS 字幕文件，或\n直接将文件拖入此区域。','import',True)
         self.empty_actions=actions
         self.empty_pool=c.button('导入译文文件…',self.choose_pool_file,'primary','emptyTranslationImport')
@@ -261,6 +273,17 @@ class CapsulePairingDialog(QDialog):
             QToolButton#translationRazor:hover {background:#f2ecfa;}
             QToolButton#translationRazor:checked {background:#67458f;color:#ffffff;}
             """)
+        self._auto_seeded_count = 0
+        if not hasattr(self, 'session'):
+            from lyricsync.model import valid_time as _valid_time
+            has_timed_main = any(_valid_time(r.start, r.end) for r in self._draft.mappings)
+            has_timed_ref = any(_valid_time(l.start, l.end) for l in self._draft.lyrics)
+            if not sources(self._draft) and not has_timed_main and has_timed_ref:
+                try:
+                    self._draft = seed_sources_from_reference_lyrics(self._draft)
+                    self._auto_seeded_count = len(self._draft.mappings)
+                except (ValueError, RuntimeError):
+                    pass
         self.refresh()
         if not hasattr(self, 'session') and auto_prepair is not False:
             try:
@@ -269,6 +292,8 @@ class CapsulePairingDialog(QDialog):
                     self.prepair()
             except ValueError as exc:
                 self.status.setText(str(exc))
+        if self._auto_seeded_count:
+            self.status.setText(f'已自动载入参考原文时间轴（{self._auto_seeded_count} 句），请核对后点「应用到主轴」（关闭不会改动原工程）。')
 
     def prepair(self):
         try:
@@ -301,9 +326,10 @@ class CapsulePairingDialog(QDialog):
     def eventFilter(self, watched, event):
         from PySide6.QtCore import QEvent
         if event.type() in (QEvent.Type.Show,QEvent.Type.Resize):
-            for listing,overlay in ((getattr(self,'right',None),getattr(self,'pool_hint',None)),
+            for listing,overlay in ((getattr(self,'left',None),getattr(self,'source_hint',None)),
+                                    (getattr(self,'right',None),getattr(self,'pool_hint',None)),
                                     (getattr(self,'middle',None),getattr(self,'middle_hint',None))):
-                if overlay is not None and watched is listing.viewport():
+                if overlay is not None and listing is not None and watched is listing.viewport():
                     overlay.setGeometry(watched.rect().adjusted(7,7,-7,-7))
                     if overlay is getattr(self,'pool_hint',None) and hasattr(self,'paste_pool'):
                         actions=self.empty_actions
@@ -311,6 +337,12 @@ class CapsulePairingDialog(QDialog):
                         vertical=overlay.width()<needed
                         actions.setDirection(QBoxLayout.TopToBottom if vertical else QBoxLayout.LeftToRight)
                         for button in (self.empty_pool,self.paste_pool):
+                            button.setMinimumWidth(button.sizeHint().width())
+                            actions.setAlignment(button,Qt.AlignHCenter)
+                    elif overlay is getattr(self,'source_hint',None) and hasattr(self,'import_source_btn'):
+                        actions=self.source_empty_actions
+                        actions.setDirection(QBoxLayout.TopToBottom)
+                        for button in (self.seed_ref_btn,self.import_source_btn):
                             button.setMinimumWidth(button.sizeHint().width())
                             actions.setAlignment(button,Qt.AlignHCenter)
         return super().eventFilter(watched,event)
@@ -335,6 +367,64 @@ class CapsulePairingDialog(QDialog):
         self.pool_hint.setVisible(not has_pool);self.pending.setVisible(not has_pool);self.razor.setVisible(has_pool)
         self.import_pool.setVisible(has_pool);self.paste_header.setVisible(has_pool)
         self.middle_hint.setVisible(not self.middle.count())
+        if hasattr(self, 'source_hint'):
+            is_ocr = hasattr(self, 'session')
+            no_sources = (not is_ocr) and (self.left.count() == 0 and self.middle.count() == 0)
+            self.source_hint.setVisible(no_sources)
+            if no_sources and hasattr(self, 'seed_ref_btn'):
+                ref_count = len(self._draft.lyrics)
+                self.seed_ref_btn.setVisible(ref_count > 0)
+                if ref_count > 0:
+                    self.seed_ref_btn.setText(f'载入参考原文（{ref_count} 句）')
+
+    def load_reference_sources(self):
+        try:
+            self.guard()
+            seeded = seed_sources_from_reference_lyrics(self._draft)
+            if self._draft.translations and not any(g['piece_ids'] for g in state(seeded)['groups']):
+                seeded = sequential_draft(seeded)
+            self.record(seeded)
+            self.status.setText(f'已载入 {len(seeded.mappings)} 句参考原文到配对台，核对后点击「应用到主轴」。')
+        except (ValueError, RuntimeError) as exc:
+            self.status.setText(str(exc))
+
+    def choose_source_file(self):
+        from lyricsync.subtitles import import_original
+        try:
+            self.guard()
+            identity, revision = self.identity, self.revision
+            path, _ = QFileDialog.getOpenFileName(self, '导入原文轴文件', '', '字幕或歌词 (*.ass *.ssa *.srt *.lrc *.txt)')
+            if not path:
+                return
+            lyrics, warnings = import_original(path)
+            if not lyrics:
+                raise ValueError('所选文件没有可导入的原文内容。')
+            self.guard()
+            if (identity, revision) != (self.identity, self.revision):
+                raise ValueError('工程已变化，请重新选择文件。')
+            draft = deepcopy(self._draft)
+            draft.lyrics = lyrics
+            draft.warnings = list(warnings)
+            draft.inputs['ktv'] = path
+            seeded = seed_sources_from_reference_lyrics(draft)
+            if seeded.translations and not any(g['piece_ids'] for g in state(seeded)['groups']):
+                seeded = sequential_draft(seeded)
+            self.record(seeded)
+            self.status.setText(f'已导入并载入 {len(seeded.mappings)} 句原文，核对后点击「应用到主轴」。')
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.status.setText(str(exc))
+
+    def merge_selected_sources(self, group_ids):
+        try:
+            self.guard()
+            draft = merge_source_groups(self._draft, group_ids)
+            self.guard()
+            self.record(draft)
+            self.status.setText(f'已将 {len(group_ids)} 句相邻原文合并为 1 个配对槽（可 Ctrl+Z 撤销）。')
+            return True
+        except (ValueError, RuntimeError) as exc:
+            self.status.setText(str(exc))
+            return False
 
     def record(self,draft):
         if draft.to_dict()==self._draft.to_dict():return

@@ -399,9 +399,9 @@ def test_inflight_save_cannot_mark_newer_edit_saved(application,bridge,tmp_path,
     import threading
     import desktop_qt.controller as controller
     cue(bridge);captured=bridge.document.revision;released=threading.Event();real=controller.write_document
-    def delayed(snapshot,path):
+    def delayed(snapshot,path,**kwargs):
         assert released.wait(4)
-        return real(snapshot,path)
+        return real(snapshot,path,**kwargs)
     monkeypatch.setattr(controller,'write_document',delayed)
     target=tmp_path/'inflight.lyria'
     try:

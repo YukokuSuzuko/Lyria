@@ -99,8 +99,8 @@ Rectangle {
             Label {
                 required property var modelData
                 width: words.width * .87
-                x: (modelData.xNormalized || .5) * words.width - width / 2
-                y: (modelData.yNormalized || .9) * words.height - (modelData.alignment === 2 ? implicitHeight : 0)
+                x: (modelData.xNormalized ?? .5) * words.width - width / 2
+                y: (modelData.yNormalized ?? .9) * words.height - (modelData.alignment === 2 ? implicitHeight : 0)
                 text: modelData.text || ""; textFormat: Text.PlainText; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
                 color: modelData.color || "white"; style: Text.Outline; styleColor: "#29213A"
                 font.family: modelData.fontFamily || Theme.fontFamily
@@ -111,8 +111,8 @@ Rectangle {
         Label {
             visible: !words.rows.length
             width: words.width * .87
-            x: (words.fallback.x || .5) * words.width - width / 2
-            y: (words.fallback.y || .9) * words.height - (words.fallback.alignment === 8 ? 0 : implicitHeight)
+            x: (words.fallback.x ?? .5) * words.width - width / 2
+            y: (words.fallback.y ?? .9) * words.height - (words.fallback.alignment === 8 ? 0 : implicitHeight)
             text: words.snapshot.subtitleText || ""; textFormat: Text.PlainText; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
             color: "white"; style: Text.Outline; styleColor: "#29213A"
             font.family: words.fallback.font || Theme.fontFamily
@@ -344,7 +344,16 @@ Rectangle {
                     anchors.fill: parent
                     fillMode: VideoOutput.PreserveAspectFit
                     visible: stage.hasVideoPicture && !stage.checkerboardOnly
-                    Component.onCompleted: if (stage.controller && stage.controller.attachVideoSink) stage.controller.attachVideoSink(stageVideo.videoSink)
+                    function syncStageSink() {
+                        if (!stage.controller) return
+                        if (stageVideo.visible) {
+                            if (stage.controller.attachVideoSink) stage.controller.attachVideoSink(stageVideo.videoSink)
+                        } else {
+                            if (stage.controller.detachVideoSink) stage.controller.detachVideoSink(stageVideo.videoSink)
+                        }
+                    }
+                    onVisibleChanged: syncStageSink()
+                    Component.onCompleted: if (visible) syncStageSink()
                     Component.onDestruction: if (stage.controller && stage.controller.detachVideoSink) stage.controller.detachVideoSink(stageVideo.videoSink)
                 }
 
@@ -448,8 +457,8 @@ Rectangle {
                             var centerX = stageBox.width * 0.5
                             var centerY = stageBox.height * 0.5
                             var fallbackStyle = ((stage.state || {}).settings || {}).subtitleFallbackStyle || ({})
-                            var baseAx = (fallbackStyle.x || 0.5) * stageBox.width
-                            var baseAy = (fallbackStyle.y || 0.9) * stageBox.height
+                            var baseAx = (fallbackStyle.x ?? 0.5) * stageBox.width
+                            var baseAy = (fallbackStyle.y ?? 0.9) * stageBox.height
                             stage.globalSnapX = Math.abs((baseAx + gdx) - centerX) <= (stage.globalSnapX ? 12 : 8)
                             stage.globalSnapY = Math.abs((baseAy + gdy) - centerY) <= (stage.globalSnapY ? 12 : 8)
                             if (stage.globalSnapX) gdx = centerX - baseAx
@@ -909,7 +918,7 @@ Rectangle {
             }
             ActionButton {
                 objectName: "fullStagePlayCueBtn"
-                text: "播本句"; compact: true; tip: "按当前倍速试听本句"
+                text: "播本句"; compact: true; tip: "按当前倍速试听本句" + ((stage.state.shortcuts || {}).auditionHint || "")
                 focusPolicy: Qt.NoFocus
                 enabled: !!stage.media.ready && !!stage.currentCue.cueId
                 onClicked: stage.controller.command("media.playCue", {})
@@ -1011,7 +1020,16 @@ Rectangle {
                         anchors.fill: parent
                         fillMode: VideoOutput.PreserveAspectFit
                         visible: enlargedModal.visible && stage.hasVideoPicture && !stage.checkerboardOnly
-                        Component.onCompleted: if (stage.controller && stage.controller.attachVideoSink) stage.controller.attachVideoSink(modalVideo.videoSink)
+                        function syncModalSink() {
+                            if (!stage.controller) return
+                            if (modalVideo.visible) {
+                                if (stage.controller.attachVideoSink) stage.controller.attachVideoSink(modalVideo.videoSink)
+                            } else {
+                                if (stage.controller.detachVideoSink) stage.controller.detachVideoSink(modalVideo.videoSink)
+                            }
+                        }
+                        onVisibleChanged: syncModalSink()
+                        Component.onCompleted: if (visible) syncModalSink()
                         Component.onDestruction: if (stage.controller && stage.controller.detachVideoSink) stage.controller.detachVideoSink(modalVideo.videoSink)
                     }
                     PreviewPanel.AudioWaveStage {

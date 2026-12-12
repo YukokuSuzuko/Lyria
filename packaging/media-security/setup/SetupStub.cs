@@ -15,10 +15,10 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyProduct("Lyria STUDIO")]
-[assembly: System.Reflection.AssemblyTitle("Lyria v0.7.2 测试版安装程序")]
-[assembly: System.Reflection.AssemblyVersion("0.7.2.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.7.2.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("v0.7.2 测试版")]
+[assembly: System.Reflection.AssemblyTitle("Lyria v0.7.3 测试版安装程序")]
+[assembly: System.Reflection.AssemblyVersion("0.7.3.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.7.3.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("v0.7.3 测试版")]
 
 namespace LyriaSetup {
     static class Program {
@@ -131,7 +131,7 @@ namespace LyriaSetup {
                 using (var br = new BinaryReader(fs, Encoding.UTF8, true)) {
                     byte[] magic = br.ReadBytes(16);
                     for (int i = 0; i < 16; i++) {
-                        if (magic[i] != Magic[i]) throw new InvalidDataException("未检测到有效的 Lyria v0.7.2 安装载荷头。");
+                        if (magic[i] != Magic[i]) throw new InvalidDataException("未检测到有效的 Lyria v0.7.3 安装载荷头。");
                     }
                     long offset = br.ReadInt64();
                     long length = br.ReadInt64();
@@ -347,7 +347,7 @@ namespace LyriaSetup {
             }
 
             string runId = Guid.NewGuid().ToString("N").Substring(0, 12);
-            string tempZip = Path.Combine(Path.GetTempPath(), "lyria-v072-setup-" + runId + ".zip");
+            string tempZip = Path.Combine(Path.GetTempPath(), "lyria-v073-setup-" + runId + ".zip");
             string stageDir = Path.Combine(targetDir, ".lyria-setup-stage-" + runId);
             string backupDir = Path.Combine(targetDir, ".lyria-setup-backup-" + runId);
             bool preserveBackupOnFailure = false;
@@ -507,7 +507,7 @@ namespace LyriaSetup {
                     PruneEmptyRetiredDirs(targetDir, retiredFiles);
                 }
 
-                progress(100, "Lyria v0.7.2 测试版安装完成！");
+                progress(100, "Lyria v0.7.3 测试版安装完成！");
             } finally {
                 try { if (File.Exists(tempZip)) File.Delete(tempZip); } catch { }
                 try { if (Directory.Exists(stageDir)) Directory.Delete(stageDir, true); } catch { }
@@ -535,8 +535,8 @@ namespace LyriaSetup {
                 using (var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64))
                 using (var key = baseKey.CreateSubKey(subkey, true)) {
                     if (key == null) return;
-                    key.SetValue("DisplayName", "Lyria STUDIO v0.7.2 测试版");
-                    key.SetValue("DisplayVersion", "0.7.2");
+                    key.SetValue("DisplayName", "Lyria STUDIO v0.7.3 测试版");
+                    key.SetValue("DisplayVersion", "0.7.3");
                     key.SetValue("Publisher", "Lyria STUDIO");
                     key.SetValue("InstallLocation", cleanDir);
                     key.SetValue("DisplayIcon", exePath + ",0");
@@ -546,7 +546,7 @@ namespace LyriaSetup {
 
         static void CreateDesktopShortcut(string exeTarget) {
             string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-            string lnk = Path.Combine(desktop, "Lyria v0.7.2 测试版.lnk");
+            string lnk = Path.Combine(desktop, "Lyria v0.7.3 测试版.lnk");
             string script = Path.Combine(Path.GetTempPath(), "lyria-shortcut-" + Guid.NewGuid().ToString("N") + ".ps1");
             try {
                 File.WriteAllText(script,
@@ -579,7 +579,7 @@ namespace LyriaSetup {
             private bool installing = false;
 
             public SetupForm() {
-                Text = "Lyria v0.7.2 测试版安装向导";
+                Text = "Lyria v0.7.3 测试版安装向导";
                 Width = 600;
                 Height = 360;
                 FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -590,7 +590,7 @@ namespace LyriaSetup {
                 try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
                 var title = new Label {
-                    Text = "Lyria v0.7.2 测试版 · Moonlit Lilac",
+                    Text = "Lyria v0.7.3 测试版 · Moonlit Lilac",
                     Location = new Point(24, 20),
                     AutoSize = true,
                     Font = new Font("Microsoft YaHei UI", 14f, FontStyle.Bold),
@@ -640,7 +640,7 @@ namespace LyriaSetup {
                 };
 
                 shortcutBox = new CheckBox {
-                    Text = "创建桌面快捷方式（Lyria v0.7.2 测试版）",
+                    Text = "创建桌面快捷方式（Lyria v0.7.3 测试版）",
                     Checked = true,
                     Location = new Point(24, 158),
                     AutoSize = true
@@ -692,7 +692,7 @@ namespace LyriaSetup {
                         RegisterUninstall(target, null);
                         string exeTarget = Path.Combine(target, "app", "Lyria.exe");
                         if (mkShortcut && File.Exists(exeTarget)) CreateDesktopShortcut(exeTarget);
-                        MessageBox.Show(this, "Lyria v0.7.2 测试版安装完成！", "安装完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        MessageBox.Show(this, "Lyria v0.7.3 测试版安装完成！", "安装完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
                         if (launch && File.Exists(exeTarget)) {
                             StartProcessDeElevated(exeTarget, Path.GetDirectoryName(exeTarget));
                         }

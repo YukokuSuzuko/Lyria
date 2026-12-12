@@ -399,6 +399,42 @@ Panel {
                         }
                     }
 
+                    Rectangle {
+                        objectName: "graphicsBackendSettingCard"
+                        Layout.fillWidth: true
+                        implicitHeight: Math.max(54, gbTextCol.implicitHeight + 18)
+                        radius: 10; color: Theme.paper; border.color: Theme.lineSoft; border.width: 1
+                        RowLayout {
+                            anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; spacing: 12
+                            ColumnLayout {
+                                id: gbTextCol
+                                Layout.fillWidth: true; spacing: 2
+                                Label {
+                                    textFormat: Text.PlainText
+                                    text: "图形渲染模式（重启生效 · 兼容防闪退）"
+                                    font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.ink
+                                }
+                                Label {
+                                    textFormat: Text.PlainText
+                                    text: "若切换独立预览窗或预览特效时遇到显卡驱动 / dxgi.dll 闪退，可改选 OpenGL 兼容或软件渲染模式"
+                                    font.pixelSize: 11; color: Theme.muted; wrapMode: Text.Wrap; Layout.fillWidth: true
+                                }
+                            }
+                            Md3SegmentedPill {
+                                id: graphicsBackendPill
+                                objectName: "graphicsBackendPill"
+                                compact: true
+                                currentId: page.settings.graphicsBackend || "auto"
+                                model: [
+                                    {id: "auto", label: "自动 (D3D11)", tip: "Windows 默认显卡加速渲染"},
+                                    {id: "opengl", label: "OpenGL 兼容", tip: "规避 D3D11 / dxgi.dll 崩溃，保留硬件加速"},
+                                    {id: "software", label: "软件渲染", tip: "纯 CPU 稳定绘制，彻底隔离显卡驱动故障"}
+                                ]
+                                onSelected: val => page.cmd("settings.set", {key: "graphicsBackend", value: val})
+                            }
+                        }
+                    }
+
                     SettingRow {
                         title: "界面过渡与交互动效"
                         subtitle: "启用面板切换、弹窗弹出与分段滑块的弹簧过渡；关闭后所有切换立即到位，不影响视频与打轴性能"

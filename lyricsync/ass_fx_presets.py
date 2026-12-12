@@ -328,15 +328,52 @@ def _restore_glow_top(entry: dict, state: dict) -> None:
             entry.pop("prefix_tags", None)
 
 
+_GLOW_LINE_GLOBAL_FAMILIES = {
+    "pos": "motion",
+    "move": "motion",
+    "an": "alignment",
+    "a": "alignment",
+    "org": "org",
+    "fad": "fade",
+    "fade": "fade",
+    "clip": "clip",
+    "iclip": "clip",
+}
+_GLOW_SPATIAL_TAGS = frozenset({"frx", "fry", "frz", "fax", "fay", "fscx", "fscy"})
+
+
 def _glow_anchor_tags(prefix: str, text: str) -> str:
-    """Mirror the first line-level position/motion and alignment for export of the duplicate."""
+    """Mirror line-level motion/alignment/fade/clip and leading spatial transforms onto the glow underlay."""
     anchors: dict[str, str] = {}
-    for block in [prefix, *(m[0] for m in _OVERRIDE.finditer(text) if m[0].startswith("{"))]:
+    for token in _split(_inside(prefix)):
+        t = token.strip()
+        name = _name(t)
+        if name in _GLOW_LINE_GLOBAL_FAMILIES:
+            anchors.setdefault(_GLOW_LINE_GLOBAL_FAMILIES[name], t)
+        elif name in _GLOW_SPATIAL_TAGS:
+            anchors.setdefault(name, t)
+    leading = True
+    cursor = 0
+    drawing = False
+    for match in _OVERRIDE.finditer(text):
+        if text[cursor:match.start()].strip():
+            leading = False
+        cursor = match.end()
+        block = match[0]
+        if not block.startswith("{"):
+            leading = False
+            continue
         for token in _split(_inside(block)):
-            name = _name(token)
-            if name in ("pos", "move", "an", "a", "org"):
-                family = "motion" if name in ("pos", "move") else "alignment" if name in ("a", "an") else name
-                anchors.setdefault(family, token)
+            t = token.strip()
+            drawing = _drawing_after(t, drawing)
+            if drawing:
+                leading = False
+                continue
+            name = _name(t)
+            if name in _GLOW_LINE_GLOBAL_FAMILIES:
+                anchors.setdefault(_GLOW_LINE_GLOBAL_FAMILIES[name], t)
+            elif leading and name in _GLOW_SPATIAL_TAGS:
+                anchors.setdefault(name, t)
     return "".join(anchors.values())
 
 
@@ -345,7 +382,7 @@ def apply_glow_layers(
     blur: float = 10.0, bord: float = 0.0, glow_color: str = "#B58CFF",
     glow_alpha: int = 0, offset_x: float = 0.0, offset_y: float = 0.0,
     top_color: str | None = None, strip_top_outline: bool = True,
-    base_layer: int = 0, top_layer: int = 1,
+    base_layer: int = 0, top_layer: int = 1, stack: bool = False,
 ) -> dict[str, Any]:
     _check_scope(scope)
     x = round(_number(offset_x, "横向偏移", -4000, 4000), 2)
@@ -356,6 +393,8 @@ def apply_glow_layers(
     top_bgr = _bgr(top_color) if top_color else None
     if type(strip_top_outline) is not bool:
         raise ValueError("主层去描边必须为布尔值。")
+    if type(stack) is not bool:
+        raise ValueError("叠加新层参数必须为布尔值。")
 
     effects = dict(project.settings.get("cue_ass_effects") or {})
     rows = {row.id: row for row in project.mappings}
@@ -394,11 +433,14 @@ def apply_glow_layers(
     for parent_id in parent_ids:
         parent = rows[parent_id]
         text = mapping_text(project, parent, lookup)
-        row = existing.get(parent_id)
+        existing_row = existing.get(parent_id)
+        row = None if stack else existing_row
         child_effect = _cue_effect(effects, row.id).copy() if row is not None else {}
         effect = _cue_effect(effects, parent_id).copy()
-        if previous := child_effect.get(_TOP_STATE):
-            _restore_glow_top(effect, previous)
+        prev_state = (_cue_effect(effects, existing_row.id).get(_TOP_STATE)
+                      if (stack and existing_row is not None) else child_effect.get(_TOP_STATE))
+        if prev_state:
+            _restore_glow_top(effect, prev_state)
         original = {k: effect[k] for k in ("layer", "prefix_tags") if k in effect}
         changes = {"bord": r"\bord0", "shad": r"\shad0"} if strip_top_outline else {}
         if top_bgr and strip_char_gradient_tags(text, target="1c") == text:
@@ -424,6 +466,8 @@ def apply_glow_layers(
                 cue_id = "glow-" + uuid4().hex[:12]
             row = Mapping(id=cue_id, locked=False, lineage_ids=[parent_id], reasons=["发光底层"], **properties)
             project.mappings.insert(project.mappings.index(parent), row)
+            rows[cue_id] = row
+            existing.setdefault(parent_id, row)
             created.append(cue_id)
         else:
             for key, value in properties.items():
@@ -666,6 +710,32 @@ def _check_times(first: int, last: int) -> tuple[int, int]:
     if last < first:
         raise ValueError("结束时间不能早于开始时间。")
     return first, last
+
+
+def replace_time_gradient(prefix: str, replacement: str = "") -> str:
+    """Edit color channels inside each transform without replacing the transform."""
+    targets = {"1c"} if replacement else {"1c", "3c"}
+
+    def color(tag):
+        return _name(tag) in targets and _INLINE_COLOR.fullmatch(tag.rstrip())
+
+    kept = []
+    for tag in _split(_inside(prefix or "")):
+        if color(tag):
+            continue
+        # Keep the optional time span, acceleration and nested parentheses
+        # (e.g. rectangular clips) exactly where the author put them.
+        transform = re.fullmatch(r"(\\t\s*\([^\\()]*)(\\.*)(\)\s*)", tag, re.I | re.S)
+        if not transform:
+            kept.append(tag)
+            continue
+        head, body, tail = transform.groups()
+        rest = "".join(item for item in _split(body) if not color(item))
+        if rest.strip():
+            kept.append(head + rest + tail)
+    if replacement:
+        kept.append(_inside(replacement))
+    return _block(kept) if "".join(kept).strip() else ""
 
 
 def build_time_gradient_tag(

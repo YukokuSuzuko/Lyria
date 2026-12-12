@@ -582,17 +582,6 @@ def _apply_simultaneous_layout(rows, resolution, simultaneous_lines, lead_in_sec
         if row.get('is_vector') or row.get('anchored_explicit'):
             continue
         if row.get('is_glow'):
-            parent_id = ''
-            eff = str(row.get('effect') or '')
-            if eff.startswith('lyria-glow:'):
-                parent_id = eff.split(':', 1)[1]
-            info = group_slots.get(parent_id)
-            if info is not None:
-                dy_slot, disp_start = info
-                row['effective_y'] = round(float(row['effective_y']) + dy_slot, 6)
-                row['y'] = round(float(row['y']) + dy_slot, 6)
-                row['lead_in_seconds'] = max(0.0, float(row['start']) - disp_start)
-                row['display_start'] = disp_start
             continue
         slot = regular_idx % n_lines
         regular_idx += 1
@@ -618,7 +607,22 @@ def _apply_simultaneous_layout(rows, resolution, simultaneous_lines, lead_in_sec
         row['display_start'] = disp_start
         row['lead_in_seconds'] = max(0.0, orig_start - disp_start)
         row['simultaneous_slot'] = slot
-        group_slots[row['cue_id']] = (dy_slot, disp_start)
+        group_slots[row['cue_id']] = (dy_slot, disp_start, slot)
+
+    # Underlays precede the main glyphs in paint order. Resolve them only when
+    # every parent has a slot, retaining any authored shadow offsets.
+    for row in rows:
+        if not row.get('is_glow') or row.get('is_vector') or row.get('anchored_explicit'):
+            continue
+        parent = str(row.get('effect') or '').removeprefix('lyria-glow:')
+        if parent not in group_slots:
+            continue
+        dy_slot, disp_start, slot = group_slots[parent]
+        row['effective_y'] = round(float(row['effective_y']) + dy_slot, 6)
+        row['y'] = round(float(row['y']) + dy_slot, 6)
+        row['lead_in_seconds'] = max(0.0, float(row['start']) - disp_start)
+        row['display_start'] = disp_start
+        row['simultaneous_slot'] = slot
     return rows
 
 

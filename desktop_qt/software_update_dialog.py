@@ -140,8 +140,10 @@ class UpdateController(QObject):
             and not self.is_museum_install(install_root)
         )
 
-    def apply_in_place_update(self, *, install_root=None, exit_after_launch=True, _confirmed_discard=False) -> bool:
+    def apply_in_place_update(self, *, install_root=None, exit_after_launch=True) -> bool:
         value = self.status
+        if self.closed:
+            return False
         if value.state != 'available' or not value.manifest_url or not value.app_zip_url:
             return False
         root_path = self._target_install_root(install_root)
@@ -153,36 +155,26 @@ class UpdateController(QObject):
         updater = self._locate_updater()
         if updater is None or not Path(updater).is_file():
             return False
-        has_pending = getattr(self.bridge, '_has_close_reasons', None)
-        save_running = bool(getattr(self.bridge, '_save_running', False) or getattr(self.bridge, '_save_pending', False))
-        if _confirmed_discard and save_running:
-            runner = getattr(self.bridge, '_run_after_explicit_saves', None)
-            if callable(runner):
-                runner(lambda: self.apply_in_place_update(
-                    install_root=install_root,
-                    exit_after_launch=exit_after_launch,
-                    _confirmed_discard=True,
-                ))
-            return False
-        if save_running or (not _confirmed_discard and callable(has_pending) and has_pending()):
-            if hasattr(self.bridge, '_show_close'):
-                def _resume_update():
-                    if getattr(self.bridge, '_save_running', False) or getattr(self.bridge, '_save_pending', False):
-                        self.bridge._run_after_explicit_saves(lambda: self.apply_in_place_update(
-                            install_root=install_root,
-                            exit_after_launch=exit_after_launch,
-                            _confirmed_discard=True,
-                        ))
-                    else:
-                        self.apply_in_place_update(
-                            install_root=install_root,
-                            exit_after_launch=exit_after_launch,
-                            _confirmed_discard=True,
-                        )
-                self.bridge._continuation = _resume_update
-                self.bridge._show_close()
-            return False
+        launched = False
 
+        def launch():
+            nonlocal launched
+            if self.closed or self.status != value or self.bridge._shutdown:
+                return
+            try:
+                launched = self._handoff(value, root_path, updater, exit_after_launch)
+            except OSError as exc:
+                self.bridge._error('启动更新程序失败，工程已保留：' + str(exc))
+
+        # Use the same revision, document and input checks as opening a new
+        # project. Autosave alone is drained by normal cooperative shutdown.
+        try:
+            self.bridge._replace_guard(launch)
+        except ValueError as exc:
+            self.bridge._error(str(exc))
+        return launched
+
+    def _handoff(self, value, root_path, updater, exit_after_launch):
         temp_dir = Path(tempfile.gettempdir()) / f'LyriaUpdater-{uuid.uuid4().hex[:12]}'
         temp_dir.mkdir(parents=True, exist_ok=True)
         temp_updater = temp_dir / 'LyriaUpdater.exe'
@@ -211,8 +203,8 @@ class UpdateController(QObject):
             cmd.extend(['--restart-exe', str(root_path / 'app' / 'Lyria.exe')])
         self._launch_updater(cmd)
         if exit_after_launch:
-            quit_fn = getattr(self.bridge, '_begin_quit', self.bridge.shutdown)
-            QTimer.singleShot(50, quit_fn)
+            # Disallow new edits immediately after handing off to the updater.
+            self.bridge._begin_quit()
         return True
 
     def open_download(self):

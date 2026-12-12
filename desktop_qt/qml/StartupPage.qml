@@ -39,6 +39,15 @@ Item {
                         Label { text: "根据手头素材选择入口，可在同一工作台随时预览画面、核对文本并精细修轴。"; color: Theme.label; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
                     }
                 }
+                ActionButton {
+                    objectName: "startupRecoverLast"
+                    visible: !!page.state.startupRecoveryAvailable
+                    enabled: !page.busy
+                    text: "恢复上次未保存工程"
+                    tip: "检测到上次会话留下的自动备份。恢复后请另存为工程，原文件会保留。"
+                    emphasized: true; Layout.fillWidth: true
+                    onClicked: page.cmd("project.recover", {lastSession: true})
+                }
                 ActionButton { objectName: "startupResume"; visible: !!page.state.canResumeProject; text: "返回当前工程"; emphasized: true; Layout.fillWidth: true; onClicked: page.cmd("project.resume"); tip: "返回离开前的页面，保留现有歌词、播放头和任务。" }
                 GridLayout {
                     Layout.fillWidth: true; columns: 3; columnSpacing: 16; rowSpacing: 16

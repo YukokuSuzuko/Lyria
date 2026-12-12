@@ -769,7 +769,7 @@ ApplicationWindow {
                     height: 30; spacing: 6; anchors.horizontalCenter: parent.horizontalCenter
                     TransportButton { glyph: "previous-cue"; tip: "上一句"; onClicked: window.cmd("row.select", {id: ((window.state.selection || {}).previousTimed || {}).cueId}); enabled: !!((window.state.selection || {}).previousTimed || {}).cueId }
                     TransportButton { glyph: window.media.playing ? "pause":"play"; tip: "播放 / 暂停"; onClicked: window.cmd("media.play"); enabled: !!window.media.ready }
-                    TransportButton { glyph: "play-cue"; tip: "试听本句"; onClicked: window.cmd("media.playCue"); enabled: !!window.media.ready }
+                    TransportButton { glyph: "play-cue"; tip: "试听本句" + ((window.state.shortcuts || {}).auditionHint || ""); onClicked: window.cmd("media.playCue"); enabled: !!window.media.ready }
                     Label { text: "F " + (window.media.displayedFrame || 0) + " / " + (window.media.totalFrames || 0); height: parent.height; verticalAlignment: Text.AlignVCenter; color: Theme.label }
                 }
                 Item {
@@ -1251,7 +1251,7 @@ ApplicationWindow {
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
                         font.pixelSize: 11; color: Theme.label; lineHeight: 1.45
-                        text: "Lyria v0.7.2 测试版\n\n" +
+                        text: "Lyria v0.7.3 测试版\n\n" +
                               "【新增功能】\n" +
                               "• 新增了独立悬浮视频预览窗：现在支持从四窗或全宽工作台一键拆出原生级悬浮视频窗口（支持跨显示器拖拽、自由缩放、始终置顶、1×/2.5× 滚轮特写与画面字幕直接拖拽），拆出后主界面内嵌视频栏自动折叠让出更大编辑空间。\n" +
                               "• 新增了 AE + PR + Aegisub 融合快捷键中心：现在支持 Ctrl + [ / ] 调整 ASS 图层、Ctrl + ← / → 逐帧或切点跳转、[ / ] 与 Alt + [ / ] 平移与裁切对齐指针、Aegisub 左手 Q W E D R 边界 500ms 试听，并提供配对式冲突键位左右滑块卡片与全键位录制自定义。\n" +

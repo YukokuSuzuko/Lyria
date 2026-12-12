@@ -277,7 +277,7 @@ Panel {
         var signature = JSON.stringify(values)
         // Keep the exact dragged pixels while the committed layout is built.
         // A different active cue, failure or source must never inherit them.
-        if (subtitleCommitPending && signature === "[]" && media.subtitleLayoutPending &&
+        if (subtitleCommitPending && (signature === "[]" || media.subtitleLayoutBuffered) && media.subtitleLayoutPending &&
                 subtitleCommitCues === JSON.stringify(media.activeCueIds || []) && hasSubtitleStage) return
         var committedLayout = subtitleCommitPending && signature !== "[]"
         if (committedLayout) cancelSubtitleDrag(true)
@@ -413,7 +413,19 @@ Panel {
                 objectName: "videoPreview"
                 anchors.fill: parent
                 fillMode: VideoOutput.PreserveAspectFit
-                Component.onCompleted: panel.controller.attachVideoSink(video.videoSink)
+                property bool sinkReady: false
+                function syncOutput() {
+                    if (!sinkReady || !panel.controller) return
+                    if (visible) panel.controller.attachVideoSink(video.videoSink)
+                    else panel.controller.detachVideoSink(video.videoSink)
+                }
+                Component.onCompleted: { sinkReady = true; syncOutput() }
+                onVisibleChanged: syncOutput()
+                Component.onDestruction: {
+                    sinkReady = false
+                    if (panel.controller && panel.controller.detachVideoSink)
+                        panel.controller.detachVideoSink(video.videoSink)
+                }
             }
             FrameSurface {
                 anchors.fill: video
@@ -578,8 +590,8 @@ Panel {
                 // The stage can contain large letter/pillar boxes. During
                 // asynchronous layout (or its error fallback), keep the text
                 // on the actual picture just like the fully laid-out rows.
-                x: panel.stagePictureRect.x + panel.stagePictureRect.width * (panel.fallbackStyle.x || .5) - width/2 + panel.subtitleDragX
-                y: panel.stagePictureRect.y + panel.stagePictureRect.height * (panel.fallbackStyle.y || .9) - (panel.fallbackStyle.alignment === 8 ? 0 : implicitHeight) + panel.subtitleDragY
+                x: panel.stagePictureRect.x + panel.stagePictureRect.width * (panel.fallbackStyle.x ?? .5) - width/2 + panel.subtitleDragX
+                y: panel.stagePictureRect.y + panel.stagePictureRect.height * (panel.fallbackStyle.y ?? .9) - (panel.fallbackStyle.alignment === 8 ? 0 : implicitHeight) + panel.subtitleDragY
                 width: panel.stagePictureRect.width * 0.87
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
@@ -610,7 +622,7 @@ Panel {
                     Component.onCompleted: _syncHiddenCount()
                     Component.onDestruction: if (_countedHidden) { _countedHidden = false; panel.hiddenRepeaterLabels = Math.max(0, panel.hiddenRepeaterLabels - 1) }
                     width: panel.stagePictureRect.width * 0.87
-                    x: panel.stagePictureRect.x + (modelData.xNormalized || 0.5) * panel.stagePictureRect.width - width / 2 + panel.subtitleDragX
+                    x: panel.stagePictureRect.x + (modelData.xNormalized ?? 0.5) * panel.stagePictureRect.width - width / 2 + panel.subtitleDragX
                     readonly property real sourceTop: panel.stagePictureRect.y + modelData.yNormalized * panel.stagePictureRect.height - (modelData.alignment === 2 ? implicitHeight : 0)
                     y: sourceTop + (panel.subtitlePreviewOffsets[index] || 0) + panel.subtitleDragY
                     onHeightChanged: panel.scheduleSubtitlePreviewLayout()
@@ -774,8 +786,8 @@ Panel {
                     if (panel.subtitleSnapY) dy = cy - startCenter.y
                     // Match the backend anchor limits during the gesture,
                     // so release cannot jump back from an out-of-range preview.
-                    var ax = (panel.fallbackStyle.x || .5) * panel.stagePictureRect.width
-                    var ay = (panel.fallbackStyle.y || .9) * panel.stagePictureRect.height
+                    var ax = (panel.fallbackStyle.x ?? .5) * panel.stagePictureRect.width
+                    var ay = (panel.fallbackStyle.y ?? .9) * panel.stagePictureRect.height
                     panel.subtitleDragX = Math.max(.05 * panel.stagePictureRect.width - ax, Math.min(.95 * panel.stagePictureRect.width - ax, dx))
                     var minY = .05 * panel.stagePictureRect.height - ay, maxY = .95 * panel.stagePictureRect.height - ay
                     // Keep the entire readable overlap group inside the picture.
@@ -858,7 +870,21 @@ Panel {
                         : "正在调整：全曲默认字幕位置（已单句定位的句子除外）"
                 }
             }
-            Badge { objectName: "subtitleLayoutPendingBadge"; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 8; visible: panel.hasSubtitleStage && !!panel.media.subtitleLayoutPending && panel.settings.subtitlePreview !== false; text: "更新字幕预览…" }
+            Badge {
+                id: pendingLayout
+                objectName: "subtitleLayoutPendingBadge"
+                anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 8
+                readonly property bool waiting: panel.hasSubtitleStage && !!panel.media.subtitleLayoutPending && panel.settings.subtitlePreview !== false
+                property bool prolonged: false
+                onWaitingChanged: if (!waiting) prolonged = false
+                Timer {
+                    interval: 400
+                    running: pendingLayout.waiting && !pendingLayout.prolonged
+                    onTriggered: pendingLayout.prolonged = true
+                }
+                visible: waiting && (!panel.media.subtitleLayoutBuffered || prolonged)
+                text: "更新字幕预览…"
+            }
             Row {
                 anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 8; spacing: 3
                 visible: panel.hasSubtitleStage && !panel.media.subtitleLayoutPending && !!panel.media.subtitleLayoutError && panel.settings.subtitlePreview !== false && panel.dismissedLayoutWarning !== panel.layoutWarningKey
@@ -973,7 +999,7 @@ Panel {
                 anchors.left: parent.left
                 y: transportSummary.stacked ? transportButtons.y + transportButtons.height + 3 : transportButtons.y
                 spacing: 2
-                TransportButton { implicitHeight: panel.playerButtonHeight; implicitWidth: transportSummary.width < 350 ? 28 : 32; objectName: "playCurrentCueButton"; glyph: "play-cue"; tip: "播放本句（前后各 5 帧）"; visible: panel.review; enabled: panel.ready && !!panel.selected.cueId; onClicked: panel.cmd("media.playCue") }
+                TransportButton { implicitHeight: panel.playerButtonHeight; implicitWidth: transportSummary.width < 350 ? 28 : 32; objectName: "playCurrentCueButton"; glyph: "play-cue"; tip: "播放本句（前后各 5 帧）" + ((panel.state.shortcuts || {}).auditionHint || ""); visible: panel.review; enabled: panel.ready && !!panel.selected.cueId; onClicked: panel.cmd("media.playCue") }
                 TransportButton { implicitHeight: panel.playerButtonHeight; implicitWidth: transportSummary.width < 350 ? 28 : 32; objectName: "muteButton"; glyph: panel.media.muted ? "volume-muted" : "volume"; tip: panel.media.audioStatus === "无音轨" ? "无音轨" : panel.media.muted ? "取消静音" : "静音"; checkable: true; checked: panel.media.muted === true; enabled: panel.ready && panel.media.audioStatus !== "无音轨"; Accessible.description: panel.media.audioStatus || ""; onClicked: panel.cmd("media.mute", {value: checked}) }
                 TransportButton { implicitHeight: panel.playerButtonHeight; implicitWidth: transportSummary.width < 350 ? 28 : 32; objectName: "addMarkerButton"; glyph: "bookmark"; enabled: panel.ready; tip: "在当前帧添加标记点（M）· 拖至歌词字间可切分句子"; onClicked: panel.cmd("marker.add", {frame: panel.frame}) }
                 ActionButton {

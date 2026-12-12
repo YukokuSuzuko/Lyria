@@ -63,10 +63,13 @@ class EditingProbe(FoundationProbe):
         self.command('history.redo')
         assert self.rows() == changed
         self.record('pure_editing_text_undo_redo')
-        self.command('view.layout', audioHeight=180, audioMode='spectrum')
-        assert b.state['workspaceLayout']['audioMode'] == 'spectrum'
+        from .workspace_layout import DEFAULTS
+        alternate = 'waveform' if DEFAULTS['audioMode'] == 'spectrum' else 'spectrum'
+        self.command('view.layout', audioHeight=180, audioMode=alternate)
+        assert b.state['workspaceLayout']['audioMode'] == alternate
         self.command('view.layout', reset=True)
-        assert b.state['workspaceLayout']['audioMode'] == 'waveform'
+        assert b.state['workspaceLayout']['audioMode'] == DEFAULTS['audioMode']
+        assert b.state['workspaceLayout']['audioHeight'] == DEFAULTS['audioHeight']
         self.record('four_panel_layout_mode_and_reset')
         project = self.root/'no-media.lyria'
         self.command('project.save', path=str(project))

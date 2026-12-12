@@ -35,7 +35,6 @@ Window {
     readonly property bool alwaysOnTop: appSettings.detachedAlwaysOnTop !== false
     flags: Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint
            | (integratedTitlebar ? Qt.FramelessWindowHint : 0)
-           | (alwaysOnTop ? Qt.WindowStaysOnTopHint : 0)
 
     visible: activeOpen
 
@@ -167,6 +166,9 @@ Window {
     function syncWindowChrome() {
         if (win.visible && win.chrome && win.chrome.applyWindowCorners) {
             win.chrome.applyWindowCorners(win)
+        }
+        if (win.visible && win.chrome && win.chrome.setAlwaysOnTop) {
+            win.chrome.setAlwaysOnTop(win, win.alwaysOnTop)
         }
     }
 
@@ -577,8 +579,8 @@ Window {
                         Label {
                             id: detachedSubtitleFallback
                             objectName: "detachedSubtitleFallback"
-                            x: stageBox.width * (win.fallbackStyle.x || 0.5) - width / 2
-                            y: stageBox.height * (win.fallbackStyle.y || 0.9) - (win.fallbackStyle.alignment === 8 ? 0 : implicitHeight)
+                            x: stageBox.width * (win.fallbackStyle.x ?? 0.5) - width / 2
+                            y: stageBox.height * (win.fallbackStyle.y ?? 0.9) - (win.fallbackStyle.alignment === 8 ? 0 : implicitHeight)
                             width: stageBox.width * 0.87
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.Wrap
@@ -599,8 +601,8 @@ Window {
                                 objectName: "detachedSubtitleRow_" + index
                                 textFormat: Text.PlainText
                                 width: stageBox.width * 0.87
-                                x: (modelData.xNormalized || 0.5) * stageBox.width - width / 2
-                                y: (modelData.yNormalized || 0.9) * stageBox.height - (modelData.alignment === 2 ? implicitHeight : 0)
+                                x: (modelData.xNormalized ?? 0.5) * stageBox.width - width / 2
+                                y: (modelData.yNormalized ?? 0.9) * stageBox.height - (modelData.alignment === 2 ? implicitHeight : 0)
                                 text: modelData.text || ""
                                 horizontalAlignment: Text.AlignHCenter
                                 wrapMode: Text.Wrap
@@ -738,8 +740,8 @@ Window {
                                     win.globalDragDy = gdy
                                     if (detachedAssOverlay.visible && detachedAssOverlay.setInteractiveDrag) {
                                         var fallback = appSettings.subtitleFallbackStyle || ({})
-                                        var ax = (fallback.x || 0.5) * win.videoWidth
-                                        var ay = (fallback.y || 0.9) * win.videoHeight
+                                        var ax = (fallback.x ?? 0.5) * win.videoWidth
+                                        var ay = (fallback.y ?? 0.9) * win.videoHeight
                                         detachedAssOverlay.setInteractiveDrag(
                                             ax, ay,
                                             (gdx / Math.max(1, stageBox.width)) * win.videoWidth,
@@ -997,7 +999,7 @@ Window {
                                     objectName: "detachedPlayCueBtn"
                                     implicitHeight: win.playerButtonHeight; implicitWidth: 32
                                     glyph: "play-cue"
-                                    tip: "播放本句（前后各 5 帧）"
+                                    tip: "播放本句（前后各 5 帧）" + ((win.state.shortcuts || {}).auditionHint || "")
                                     enabled: win.ready && !!win.currentCue.cueId
                                     windowActive: win.visible
                                     onClicked: win.cmd("media.playCue")

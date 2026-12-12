@@ -303,6 +303,29 @@ class History:
         return restored,label
 
 
+def split_timing_evidence(original, left, right, cut, *, character=None, text=None, inherited_from=None):
+    """Partition absolute-time evidence once, even for a time-only razor cut."""
+    from .alignment_token_editing import split_tokens
+    from .karaoke import split_cue_karaoke
+
+    left.confirmed = right.confirmed = False
+    # Only remove exact inherited copies on explicitly linked decorations.
+    # Matching words and timing alone do not prove that a voice is decorative.
+    tokens = original.alignment_tokens
+    units = original.karaoke_units
+    if inherited_from is not None:
+        if tokens == inherited_from.alignment_tokens:
+            tokens = []
+        if units == inherited_from.karaoke_units:
+            units = []
+    left.alignment_tokens, right.alignment_tokens, ambiguous = split_tokens(tokens, cut)
+    if ambiguous:
+        left.reasons.append('跨拆分点逐字证据保留原始区间，字符归属待复核')
+    source = text if original.text_role != 'translation' else None
+    left.karaoke_units, right.karaoke_units = split_cue_karaoke(
+        units, cut, character if source is not None else None, source_text=source)
+
+
 def split_mapping(project,mapping_id,character,cut=None):
     m=next(m for m in project.mappings if m.id==mapping_id)
     text=mapping_text(project,m)
@@ -331,15 +354,7 @@ def split_mapping(project,mapping_id,character,cut=None):
     # Preserve literal text (including pre-existing line breaks) independently of provenance.
     a.text_override=text[:character];b.text_override=text[character:]
     a.end=b.start=cut
-    from .alignment_token_editing import split_tokens
-    a.alignment_tokens,b.alignment_tokens,ambiguous=split_tokens(m.alignment_tokens,cut)
-    if m.karaoke_units:
-        from .karaoke import split_cue_karaoke
-        source = text if m.text_role != 'translation' else None
-        a.karaoke_units, b.karaoke_units = split_cue_karaoke(
-            m.karaoke_units, cut, character if source is not None else None, source_text=source)
-    if ambiguous:
-        a.reasons.append('跨拆分点逐字证据保留原始区间，字符归属待复核')
+    split_timing_evidence(m, a, b, cut, character=character, text=text)
     index=project.mappings.index(m);project.mappings[index:index+1]=[a,b]
     _replace_pending(project,{m.id},a.id,b.id)
     return a,b
@@ -629,9 +644,7 @@ class Editor:
             part.lineage_ids=list(dict.fromkeys(original.lineage_ids+[original.id]))
             part.human_edited=True;part.method='human_razor';part.text_segments=segments(candidate,original)
         a.text_override=mapping_text(candidate,original);b.text_override='';a.end=b.start=cut
-        if original.karaoke_units:
-            from .karaoke import split_cue_karaoke
-            a.karaoke_units, b.karaoke_units = split_cue_karaoke(original.karaoke_units, cut)
+        split_timing_evidence(original, a, b, cut)
         position=candidate.mappings.index(original);candidate.mappings[position:position+1]=[a,b]
         _replace_pending(candidate,{identity},a.id,b.id)
         _store_pending(candidate,pending_text_links(candidate)+[{'left':a.id,'right':b.id}])

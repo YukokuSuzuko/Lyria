@@ -103,6 +103,22 @@ class WindowChromeController(QObject):
         except (AttributeError, OSError, TypeError, ValueError):
             return False
 
+    @Slot(QObject, bool, result=bool)
+    def setAlwaysOnTop(self, window, enabled):
+        """Toggle Win32 HWND_TOPMOST in-place via SetWindowPos without recreating the HWND/SwapChain."""
+        if (sys.platform != "win32" or QGuiApplication.platformName() != "windows"
+                or not isinstance(window, QWindow) or not window.isVisible()):
+            return False
+        try:
+            hwnd = int(window.winId())
+            insert_after = -1 if enabled else -2
+            set_pos = ctypes.windll.user32.SetWindowPos
+            set_pos.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint]
+            set_pos.restype = ctypes.c_int
+            return bool(set_pos(hwnd, insert_after, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010))
+        except (AttributeError, OSError, TypeError, ValueError):
+            return False
+
     @Slot(QObject, result=bool)
     def minimize(self, window):
         if self._native_frame and self._enabled:

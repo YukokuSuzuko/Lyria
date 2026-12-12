@@ -205,3 +205,45 @@ def test_invalid_paths_raise_value_error(path):
 def test_svg_malformed_or_non_drawable_xml_is_rejected(content):
     with pytest.raises(ValueError):
         svg.svg_to_ass_override(content)
+
+
+def test_glow_and_fade_transform_clip_nest_both_orders_backend():
+    from lyricsync import export
+
+    parent = Mapping(
+        id="main",
+        start=1.0,
+        end=4.0,
+        translation_ids=[],
+        text_override="测试光晕淡入嵌套",
+    )
+    project = Project(mappings=[parent], video={"width": 1280, "height": 720, "duration": 8.0})
+    project.settings["cue_ass_effects"] = {
+        "main": {
+            "prefix_tags": r"{\fad(200,200)\frz-8\clip(100,200,800,900)}",
+            "layer": 0,
+        }
+    }
+
+    first = fx.apply_glow_layers(project, target_ids=["main"], blur=10.0, offset_x=2.0, offset_y=3.0)
+    [glow_id] = first["created_glow_ids"]
+    # Adjust blur slider afterwards and verify mirrored fade/transform/clip stay intact.
+    second = fx.apply_glow_layers(project, target_ids=["main"], blur=16.0, offset_x=2.0, offset_y=3.0)
+    assert second["updated_glow_ids"] == [glow_id]
+
+    effects = project.settings["cue_ass_effects"]
+    glow_prefix = effects[glow_id]["prefix_tags"]
+    assert r"\fad(200,200)" in glow_prefix
+    assert r"\frz-8" in glow_prefix
+    assert r"\clip(100,200,800,900)" in glow_prefix
+
+    ass_text = export.render_project_ass(project)
+    dialogue_lines = [line for line in ass_text.splitlines() if line.startswith("Dialogue:")]
+    assert len(dialogue_lines) == 2
+    for dlg in dialogue_lines:
+        assert r"\fad(200,200)" in dlg
+        assert r"\frz-8" in dlg
+        assert r"\clip(100,200,800,900)" in dlg
+
+    fx.clear_glow_layers(project, target_ids=["main"], scope="cue_ids")
+    assert project.settings["cue_ass_effects"]["main"]["prefix_tags"] == r"{\fad(200,200)\frz-8\clip(100,200,800,900)}"

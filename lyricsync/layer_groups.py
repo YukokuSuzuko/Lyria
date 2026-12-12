@@ -10,7 +10,7 @@ from typing import Any
 from uuid import uuid4
 
 from .ass_fx_presets import _character_gaps, build_glow_underlay_text
-from .editing import _delete_pending, mapping_text
+from .editing import _delete_pending, mapping_text, split_timing_evidence
 from .export import (_ASS_ESCAPES, _ass_fragments, _ass_prefix, _first_anchor, _map_anchors,
                      _only_ass_drawing, _pos_tag, strip_ass_tags_and_drawings)
 from .model import Mapping, Project, valid_time
@@ -483,6 +483,12 @@ def _split_text(raw: str, plain_index: int) -> tuple[str, str]:
     return raw[:position], _leading_tags(raw) + raw[position:]
 
 
+def split_group_timing(effects, primary, row, left, right, cut, *, character=None, text=None):
+    _, parent = _relation(_effect(effects, row.id))
+    inherited_from = primary if parent == primary.id and row.id != primary.id else None
+    split_timing_evidence(row, left, right, cut, character=character, text=text, inherited_from=inherited_from)
+
+
 def sync_group_split(
     project: Project, cue_id: str, *, split_char_index: int, cut_time: float,
     time_tol: float = 0.002,
@@ -514,13 +520,15 @@ def sync_group_split(
     for row in rows:
         raw = mapping_text(project, row, lookup)
         left_text, right_text = _split_text(raw, gaps[split_char_index])
-        right = deepcopy(row)
+        left, right = deepcopy(row), deepcopy(row)
+        left.end, left.text_override = float(cut_time), left_text
         right.id, right.start, right.text_override = ids[row.id], float(cut_time), right_text
-        right.human_edited = True
-        right.alignment_tokens = []
-        right.karaoke_units = []
+        left.human_edited = right.human_edited = True
+        left.locked = right.locked = True
         right.lineage_ids = list(dict.fromkeys([*row.lineage_ids, row.id]))
-        planned[row.id] = (left_text, right)
+        split_group_timing(effects, primary, row, left, right, cut_time,
+                           character=gaps[split_char_index], text=group.clean_text)
+        planned[row.id] = (left, right)
         if row.id in effects:
             entry = deepcopy(effects[row.id])
             kind, parent_id = _relation(_effect(effects, row.id))
@@ -530,17 +538,7 @@ def sync_group_split(
 
     replacement = []
     for row in project.mappings:
-        replacement.append(row)
-        if row.id in planned:
-            left_text, right = planned[row.id]
-            row.end = float(cut_time)
-            row.text_override = left_text
-            row.human_edited = True
-            row.alignment_tokens = []
-            # Synchronized FX layers do not own independent karaoke timing.
-            if row.id != group.primary_id:
-                row.karaoke_units = []
-            replacement.append(right)
+        replacement.extend(planned.get(row.id, (row,)))
     project.mappings = replacement
     if effects:
         project.settings["cue_ass_effects"] = effects

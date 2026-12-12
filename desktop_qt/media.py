@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from collections import OrderedDict
+from weakref import WeakSet
 from dataclasses import dataclass
 import math
 from pathlib import Path
@@ -350,6 +351,7 @@ class MediaController(QObject):
         self.epoch = self.transport = self.sequence = 0
         self._requested_generation = None
         self._sinks = []
+        self._watched_sinks = WeakSet()
         self._last_image = None
         self._playback_rate = 1.0
         self._preview_quality = "auto"
@@ -411,11 +413,41 @@ class MediaController(QObject):
             self._sinks = [value]
 
     def _push_video_frame(self, video_frame):
+        image = None
+        try:
+            image = video_frame.toImage() if video_frame and video_frame.isValid() else None
+        except Exception:
+            image = None
+        if image is not None and not image.isNull():
+            self._push_video_image(image)
+        else:
+            self._clear_video_sinks()
+
+    def _clear_video_sinks(self):
         alive = []
         for s in self._sinks:
             if _qt_is_valid(s):
-                s.setVideoFrame(video_frame)
-                alive.append(s)
+                try:
+                    s.setVideoFrame(QVideoFrame())
+                    alive.append(s)
+                except RuntimeError:
+                    pass
+        self._sinks = alive
+
+    def _push_video_image(self, image, *, start_us=None, end_us=None):
+        alive = []
+        for s in self._sinks:
+            if _qt_is_valid(s):
+                try:
+                    vf = QVideoFrame(image)
+                    if start_us is not None:
+                        vf.setStartTime(int(start_us))
+                    if end_us is not None:
+                        vf.setEndTime(int(end_us))
+                    s.setVideoFrame(vf)
+                    alive.append(s)
+                except RuntimeError:
+                    pass
         self._sinks = alive
 
     def attach_sink(self, sink):
@@ -427,16 +459,31 @@ class MediaController(QObject):
         self._sinks = [s for s in self._sinks if _qt_is_valid(s)]
         if sink not in self._sinks:
             self._sinks.append(sink)
-            try:
-                sink.destroyed.connect(lambda *_args, target=sink: self.detach_sink(target))
-            except Exception:
-                pass
+            # Visibility changes can reattach the same QML output hundreds of times.
+            if sink not in self._watched_sinks:
+                try:
+                    sink.destroyed.connect(self._prune_destroyed_sinks)
+                    self._watched_sinks.add(sink)
+                except RuntimeError:
+                    self._sinks.remove(sink)
+                    return
         if self._last_image is not None:
-            sink.setVideoFrame(QVideoFrame(self._last_image))
+            try:
+                sink.setVideoFrame(QVideoFrame(self._last_image))
+            except RuntimeError:
+                pass
+
+    def _prune_destroyed_sinks(self, *_):
+        self._sinks = [s for s in self._sinks if _qt_is_valid(s)]
 
     def detach_sink(self, sink):
-        if sink is None:
+        if sink is None or not any(s is sink for s in self._sinks):
             return
+        if _qt_is_valid(sink):
+            try:
+                sink.setVideoFrame(QVideoFrame())
+            except RuntimeError:
+                pass
         self._sinks = [s for s in self._sinks if s is not sink and _qt_is_valid(s)]
 
     def clear(self):
@@ -444,7 +491,7 @@ class MediaController(QObject):
         self.path=''; self.index=None; self.metadata={}; self._last_image=None
         self.player.setSource(QUrl()); self.worker.open('',self.epoch);self.frameReady.emit(QImage())
         self._audio_frame_drain.setVideoFrame(QVideoFrame())
-        self._push_video_frame(QVideoFrame())
+        self._clear_video_sinks()
         self._state.update(ready=False,loaded=False,displayedFrame=0,requestedFrame=0,totalFrames=0,positionSeconds=0.,durationSeconds=0.,playing=False,status='未导入视频',width=0,height=0,fpsLabel='—',audioStatus='未载入',clock='none')
         self.changed.emit()
 
@@ -455,7 +502,7 @@ class MediaController(QObject):
         self.pause(); self.epoch+=1; self.transport+=1
         self.path=path; self.index=None; self.metadata={}; self._last_image=None; self._audio_failed=False
         self.frameReady.emit(QImage())
-        self._push_video_frame(QVideoFrame())
+        self._clear_video_sinks()
         self._state.update(ready=False,loaded=False,displayedFrame=0,requestedFrame=0,
                            totalFrames=0,positionSeconds=0.,durationSeconds=0.,status='正在建立视频帧索引…')
         self.player.setSource(QUrl.fromLocalFile(path))
@@ -695,10 +742,11 @@ class MediaController(QObject):
         self._last_image=image
         self.frameReady.emit(image)
         if any(_qt_is_valid(s) for s in self._sinks):
-            video_frame=QVideoFrame(image)
-            video_frame.setStartTime(round(stamp*1_000_000))
-            video_frame.setEndTime(round(self.index.interval(request.frame,request.frame)[1]*1_000_000))
-            self._push_video_frame(video_frame)
+            self._push_video_image(
+                image,
+                start_us=round(stamp * 1_000_000),
+                end_us=round(self.index.interval(request.frame, request.frame)[1] * 1_000_000),
+            )
         self._state.update(metrics)
         self._state.update(displayedFrame=request.frame,positionSeconds=stamp,
                            status="播放中" if self._state['playing'] else '已定位',

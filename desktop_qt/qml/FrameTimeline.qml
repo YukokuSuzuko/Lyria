@@ -497,7 +497,17 @@ Panel {
         var target = editBoundary + snapDelta([editBoundary], raw, minimum, maximum, lastDragModifiers)
         editFrame = target - (editEdge === "last" ? 1 : 0)
     }
-    function commit() { if (editing) cmd("row.setBoundary", {id: editId, edge: editEdge, frame: editFrame}); cancelEdgeEdit() }
+    function commit() {
+        if (editing) {
+            var targetId = editId
+            var targetEdge = editEdge
+            var targetFrame = editFrame
+            cancelEdgeEdit()
+            cmd("row.setBoundary", {id: targetId, edge: targetEdge, frame: targetFrame})
+        } else {
+            cancelEdgeEdit()
+        }
+    }
     onCurrentChanged: { if (keyboardEditing && current.cueId !== keyboardId) endKeyboardEdit(); if (editing && current.cueId !== editId) cancelEdgeEdit(); Qt.callLater(follow) }
     // Initial lazy evaluation of total can originate inside ScrollBar.size.
     // Fitting there would change span while that same binding is evaluating.
@@ -648,7 +658,7 @@ Panel {
                 rightPadding: foldHeader.compactBar ? 0 : 2
                 visible: !timeline.readOnly && !timeline.karaokeMode
                 ToolTip.visible: hovered
-                ToolTip.text: "打轴模式：按 D 键打入点，再按 D 键打出点（与逐字精修互斥）"
+                ToolTip.text: "打轴模式：按 D 键打入点，再按 D 键打出点（选中无轴句时直接落轴并自动跳下一无轴句，否则新建空句；与逐字精修互斥）"
                 ToolTip.delay: 650
                 text: "打轴模式"
                 checked: !!(timeline.state.manualTiming || {}).enabled

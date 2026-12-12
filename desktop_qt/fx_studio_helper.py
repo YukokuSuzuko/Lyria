@@ -553,11 +553,11 @@ def apply_glow_layers(
     strip_top_outline: bool = True,
     base_layer: int = 0,
     top_layer: int = 1,
+    stack: bool = False,
 ) -> dict[str, Any]:
     mod = _track_a_fx()
     if mod is not None and hasattr(mod, 'apply_glow_layers') and _has_kwarg(mod.apply_glow_layers, 'top_color'):
-        return mod.apply_glow_layers(
-            project,
+        kwargs = dict(
             target_ids=target_ids,
             scope=scope,
             blur=blur,
@@ -571,6 +571,9 @@ def apply_glow_layers(
             base_layer=base_layer,
             top_layer=top_layer,
         )
+        if _has_kwarg(mod.apply_glow_layers, 'stack'):
+            kwargs['stack'] = stack
+        return mod.apply_glow_layers(project, **kwargs)
 
     if scope not in ('selected', 'cue_ids', 'all'):
         raise ValueError('无效的作用范围。')
@@ -654,7 +657,7 @@ def apply_glow_layers(
         if not glow_plain:
             glow_plain = _strip_color_tags_preserving_drawings(raw_text).strip() or raw_text
 
-        glow_row = existing_glow_by_parent.get(parent.id)
+        glow_row = None if stack else existing_glow_by_parent.get(parent.id)
         if glow_row is not None:
             glow_row.start = parent.start
             glow_row.end = parent.end
@@ -705,10 +708,17 @@ def apply_glow_layers(
             'offset_x': round(float(offset_x), 2),
             'offset_y': round(float(offset_y), 2),
         }
-        # Inherit explicit \pos if parent already has manual placement
-        parent_pos = re.search(r'\\pos\s*\([^)]+\)', str(p_fx.get('prefix_tags', '') or ''))
-        if parent_pos:
-            glow_fx_entry['prefix_tags'] = merge_override_tags(glow_fx_entry['prefix_tags'], {'pos': parent_pos.group(0)})
+        # Inherit line-level anchors, fade, clip, and spatial transforms from parent prefix
+        parent_prefix = str(p_fx.get('prefix_tags', '') or '').strip()
+        if parent_prefix.startswith('{') and parent_prefix.endswith('}'):
+            parent_prefix = parent_prefix[1:-1]
+        mirror_updates: dict[str, str | None] = {}
+        for tok in _split_top_level_tags(parent_prefix):
+            key = _tag_key(tok)
+            if key in ('pos', 'move', 'an', 'a', 'org', 'fad', 'fade', 'clip', 'iclip', 'frx', 'fry', 'frz', 'fax', 'fay', 'fscx', 'fscy'):
+                mirror_updates[key] = tok
+        if mirror_updates:
+            glow_fx_entry['prefix_tags'] = merge_override_tags(glow_fx_entry['prefix_tags'], mirror_updates)
         effects_map[glow_row.id] = glow_fx_entry
 
     project.settings['cue_ass_effects'] = effects_map

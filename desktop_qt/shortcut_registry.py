@@ -151,6 +151,7 @@ def default_ui_preferences() -> dict[str, Any]:
         "previewQuality": "auto",
         "dragScopeMode": "global",
         "detachedAlwaysOnTop": True,
+        "graphicsBackend": "auto",
         "shortcutBasePreset": "ae_pr",
         "shortcutConflicts": dict(DEFAULT_CONFLICTS),
         "shortcutOverrides": {},
@@ -169,6 +170,9 @@ def sanitize_ui_preferences(raw: Any) -> dict[str, Any]:
         prefs["dragScopeMode"] = ds
     if isinstance(raw.get("detachedAlwaysOnTop"), bool):
         prefs["detachedAlwaysOnTop"] = raw["detachedAlwaysOnTop"]
+    gb = str(raw.get("graphicsBackend") or "auto").strip().lower()
+    if gb in ("auto", "d3d11", "opengl", "software"):
+        prefs["graphicsBackend"] = gb
     preset = str(raw.get("shortcutBasePreset") or "ae_pr").strip().lower()
     if preset in ("ae_pr", "aegisub", "classic"):
         prefs["shortcutBasePreset"] = preset
@@ -283,9 +287,11 @@ def resolve_shortcuts(prefs: dict[str, Any]) -> dict[str, Any]:
             ae_count += 1
         conflict_rows.append({**g, "side": side})
 
+    audition = " / ".join(key for key in (bindings["auditionLine"], bindings["auditionLineAlt"]) if key)
     return {
         "basePreset": base_preset,
         "bindings": bindings,
+        "auditionHint": (" · " + audition) if audition else "",
         "items": items,
         "conflictGroups": conflict_rows,
         "allAePr": aeg_count == 0,

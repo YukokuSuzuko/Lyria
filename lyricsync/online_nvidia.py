@@ -96,7 +96,7 @@ def _https_handlers():
     return ()
 
 def _build_request(url, start_byte=0):
-    headers = {'Accept-Encoding': 'identity', 'User-Agent': 'Lyria/0.7.2'}
+    headers = {'Accept-Encoding': 'identity', 'User-Agent': 'Lyria/0.7.3'}
     if start_byte > 0:
         headers['Range'] = f'bytes={start_byte}-'
     return Request(safe_url(url), headers=headers)

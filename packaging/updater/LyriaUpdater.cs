@@ -19,13 +19,13 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyProduct("Lyria STUDIO")]
 #if PATCH_FROM_064
-[assembly: System.Reflection.AssemblyTitle("Lyria v0.7.2 离线增量更新器（支持 v0.6.4 / v0.7.x）")]
+[assembly: System.Reflection.AssemblyTitle("Lyria v0.7.3 离线增量更新器（支持 v0.6.4 / v0.7.x）")]
 #else
 [assembly: System.Reflection.AssemblyTitle("Lyria STUDIO 原地增量更新器")]
 #endif
-[assembly: System.Reflection.AssemblyVersion("0.7.2.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.7.2.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("v0.7.2 测试版")]
+[assembly: System.Reflection.AssemblyVersion("0.7.3.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.7.3.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("v0.7.3 测试版")]
 
 namespace LyriaUpdater {
     internal sealed class ManifestEntry {
@@ -84,7 +84,7 @@ namespace LyriaUpdater {
         };
 
         public static string NormalizeCleanVersion(string raw) {
-            if (string.IsNullOrWhiteSpace(raw)) return "0.7.2";
+            if (string.IsNullOrWhiteSpace(raw)) return "0.7.3";
             string s = raw.Trim();
             if (s.StartsWith("v", StringComparison.OrdinalIgnoreCase)) s = s.Substring(1);
             int sp = s.IndexOf(' ');
@@ -367,7 +367,7 @@ namespace LyriaUpdater {
                     req.AllowAutoRedirect = false;
                     req.Timeout = 20000;
                     req.ReadWriteTimeout = 30000;
-                    req.UserAgent = "Lyria-STUDIO-Updater/0.7.2";
+                    req.UserAgent = "Lyria-STUDIO-Updater/0.7.3";
                     if (forceDirect) {
                         req.Proxy = null;
                     } else {
@@ -386,7 +386,7 @@ namespace LyriaUpdater {
                         directReq.AllowAutoRedirect = false;
                         directReq.Timeout = 20000;
                         directReq.ReadWriteTimeout = 30000;
-                        directReq.UserAgent = "Lyria-STUDIO-Updater/0.7.2";
+                        directReq.UserAgent = "Lyria-STUDIO-Updater/0.7.3";
                         directReq.Proxy = null;
                         resp = (HttpWebResponse)directReq.GetResponse();
                     } else {
@@ -1178,6 +1178,7 @@ namespace LyriaUpdater {
                 add(Path.Combine(progs, "Lyria-v0.6.4-Beta"));
                 add(Path.Combine(progs, "Lyria-v0.7.0-Beta"));
                 add(Path.Combine(progs, "Lyria-v0.7.1-Beta"));
+                add(Path.Combine(progs, "Lyria-v0.7.2-Beta"));
                 try {
                     if (Directory.Exists(progs)) {
                         foreach (string d in Directory.GetDirectories(progs, "Lyria*")) add(d);
@@ -1271,7 +1272,7 @@ namespace LyriaUpdater {
                 string mfText = File.ReadAllText(mfFile, Encoding.UTF8);
                 UpdateManifest manifest = ParseManifest(mfText);
                 if (!IsRuntimeUpToDate(installRoot, manifest, allowLegacy064: true, progress: progress)) {
-                    throw new IOException("当前目录共享运行库不完整或已与新版不再兼容，请下载完整 v0.7.2 安装包进行安装。");
+                    throw new IOException("当前目录共享运行库不完整或已与新版不再兼容，请下载完整 v0.7.3 安装包进行安装。");
                 }
                 ApplyInPlace(installRoot, manifest, mfText, appZip, null, opts.RegistrySubkey, progress, stop);
                 progress(100, "已成功将 Lyria 原地升级至 " + manifest.DisplayVersion + "！");
@@ -1352,7 +1353,7 @@ namespace LyriaUpdater {
         private bool running = false;
 
         public PatchForm(Options opts) {
-            Text = "Lyria v0.7.2 测试版 · 离线增量更新向导";
+            Text = "Lyria v0.7.3 测试版 · 离线增量更新向导";
             Width = 600;
             Height = 320;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -1363,7 +1364,7 @@ namespace LyriaUpdater {
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
             var title = new Label {
-                Text = "Lyria 离线增量升级（支持 v0.6.4 / v0.7.x → v0.7.2）",
+                Text = "Lyria 离线增量升级（支持 v0.6.4 / v0.7.x → v0.7.3）",
                 Location = new Point(22, 18),
                 AutoSize = true,
                 Font = new Font("Microsoft YaHei UI", 13.5f, FontStyle.Bold),
@@ -1376,7 +1377,7 @@ namespace LyriaUpdater {
                 ForeColor = Color.FromArgb(108, 96, 123)
             };
             var dirLabel = new Label {
-                Text = "请选择本机已有的 Lyria 安装目录或便携版根目录（支持 v0.6.4 / v0.7.0 / v0.7.1）：",
+                Text = "请选择本机已有的 Lyria 安装目录或便携版根目录（支持 v0.6.4 / v0.7.0 / v0.7.1 / v0.7.2）：",
                 Location = new Point(22, 86),
                 AutoSize = true
             };
@@ -1392,7 +1393,7 @@ namespace LyriaUpdater {
                     if (fbd.ShowDialog(this) == DialogResult.OK) dirBox.Text = fbd.SelectedPath;
                 }
             };
-            launchBox = new CheckBox { Text = "升级完成后启动 Lyria v0.7.2 测试版", Checked = true, Location = new Point(22, 152), AutoSize = true };
+            launchBox = new CheckBox { Text = "升级完成后启动 Lyria v0.7.3 测试版", Checked = true, Location = new Point(22, 152), AutoSize = true };
             bar = new ProgressBar { Location = new Point(22, 186), Size = new Size(540, 22) };
             statusLabel = new Label {
                 Text = "未自动发现现有安装目录，请点击「浏览…」手动选择。",
@@ -1408,7 +1409,7 @@ namespace LyriaUpdater {
                 }
                 string detectedVer = UpdateCore.DetectExistingInstallVersion(rawText);
                 if (!string.IsNullOrEmpty(detectedVer)) {
-                    statusLabel.Text = "已识别目标目录当前版本：" + detectedVer + "，点击下方按钮即可离线升级至 v0.7.2 测试版。";
+                    statusLabel.Text = "已识别目标目录当前版本：" + detectedVer + "，点击下方按钮即可离线升级至 v0.7.3 测试版。";
                 } else {
                     statusLabel.Text = "未在该目录识别到有效的 Lyria 安装或便携版，请确认选择了含 app 或 v0.6.4 与 shared-runtime 的根目录。";
                 }
@@ -1450,7 +1451,7 @@ namespace LyriaUpdater {
                             statusLabel.Text = msg;
                         }));
                     }, CancellationToken.None));
-                    MessageBox.Show(this, "Lyria 已原地升级至 v0.7.2 测试版！", "升级完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show(this, "Lyria 已原地升级至 v0.7.3 测试版！", "升级完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     if (launch) {
                         string exe = Path.Combine(UpdateCore.NormalizeExistingInstallRoot(selected), @"app\Lyria.exe");
                         if (File.Exists(exe)) UpdateCore.StartProcessDeElevated(exe, Path.GetDirectoryName(exe));
